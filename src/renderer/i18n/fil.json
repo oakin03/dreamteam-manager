@@ -4196,5 +4196,6 @@
   "Extra targets": "Mga dagdag na target",
   "Every extra target runs an Auto Trade of its own with itself as main: the chosen accounts and the Harcayıcı accounts are split evenly by role among the targets; one that ends or fails does not stop the others. Hazırlık is done on the first target only.": "Bawat dagdag na target ay may sariling Auto Trade na ito mismo ang main: pantay na hinahati ayon sa role ang mga napiling account at Harcayıcı sa mga target; ang natapos o pumalya ay hindi pumipigil sa iba. Ang Hazırlık ay sa unang target lang.",
   "Other targets": "Ibang mga target",
-  "{accounts} accounts · {bought} bought · {converted} cards · {trades} trades": "{accounts} account · {bought} nabili · {converted} card · {trades} trade"
+  "{accounts} accounts · {bought} bought · {converted} cards · {trades} trades": "{accounts} account · {bought} nabili · {converted} card · {trades} trade",
+  "Total time of this target: from Start to the end": "Kabuuang oras ng target na ito: mula Start hanggang matapos"
 }

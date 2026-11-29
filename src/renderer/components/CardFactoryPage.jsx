@@ -10,7 +10,7 @@ const api = window.dreamteam;
 const TEXT = {
   tr: {
     title: 'Kart Fabrikası', subtitle: 'Yan hesaplar ucuz oyuncu alır, hedef hesaba verir, hedef hepsini karta çevirir',
-    target: 'Hedef hesap', targets: 'Hedef hesaplar', multiHint: 'Birden fazla hedef: yan hesaplar rollerine göre hedeflere eşit bölünür; her hedef kendi sayacıyla ayrı çalışır, biri bitince ya da hata verince diğerleri devam eder. Oyuncu sayısı ve fiyat her hedef için ayrıdır.', chooseTarget: 'Hedef hesabı seç…', maxPrice: 'Maksimum fiyat (TK)', goal: 'Kaç oyuncu', parallel: 'Aynı anda yan hesap',
+    target: 'Hedef hesap', targets: 'Hedef hesaplar', clockHint: 'Bu hedefin toplam süresi: Başlat\'a bastığından bitene kadar', multiHint: 'Birden fazla hedef: yan hesaplar rollerine göre hedeflere eşit bölünür; her hedef kendi sayacıyla ayrı çalışır, biri bitince ya da hata verince diğerleri devam eder. Oyuncu sayısı ve fiyat her hedef için ayrıdır.', chooseTarget: 'Hedef hesabı seç…', maxPrice: 'Maksimum fiyat (TK)', goal: 'Kaç oyuncu', parallel: 'Aynı anda yan hesap',
     sides: 'Yan hesaplar', selectAll: 'Tümünü seç', clear: 'Temizle', sidesN: '{n} yan hesap seçili',
     hint: 'Scout fiyatı maksimum fiyat ve altındaki her oyuncu alınır (rol bakılmaz; Satılabilir / Stok / ekstra kart rolü yok). Her hesap kendi Scout’unu, ücretsiz yenilemelerini (Callback eşyası kullanılmaz) ve arkadaşlarının Scout’larını kullanır; yer kalırsa diğer hesaplarımızı arkadaş ekleyip onların Scout’larından da alır. Kadrosu dolan yan hesap hedefe takas eder (odalar sırayla), hedef kadrosu dolunca karta çevirir. Hedef de kendi Scout’undan alır. Sadece bu servisin aldığı oyuncular takas edilir ve karta çevrilir.',
     tk: 'TK kontrolü', tkCheck: 'TK’yı kontrol et', tkOk: 'Hedefte {funds} TK var · kalan {remaining} oyuncu için en fazla {need} TK gerekiyor · yeterli', tkShort: 'Hedefte {funds} TK var · kalan {remaining} oyuncu için en fazla {need} TK gerekiyor · yetmiyor (~{covers} oyuncuya yeter). Başlatılmaz.',
@@ -26,7 +26,7 @@ const TEXT = {
   },
   en: {
     title: 'Card Factory', subtitle: 'Side accounts sign cheap players, give them to the target, the target turns them all into cards',
-    target: 'Target account', targets: 'Target accounts', multiHint: 'Several targets: the side accounts are split evenly by role among the targets; every target runs with its own count, one that ends or fails does not stop the others. The player count and the price are for each target.', chooseTarget: 'Choose the target…', maxPrice: 'Max price (TK)', goal: 'How many players', parallel: 'Side accounts at once',
+    target: 'Target account', targets: 'Target accounts', clockHint: 'Total time of this target: from Start to the end', multiHint: 'Several targets: the side accounts are split evenly by role among the targets; every target runs with its own count, one that ends or fails does not stop the others. The player count and the price are for each target.', chooseTarget: 'Choose the target…', maxPrice: 'Max price (TK)', goal: 'How many players', parallel: 'Side accounts at once',
     sides: 'Side accounts', selectAll: 'Select all', clear: 'Clear', sidesN: '{n} side account(s) chosen',
     hint: 'Every player with a Scout price at or under the max price is signed (no roles; no Satılabilir / Stok / extra card role). Every account uses its own Scout, its free callbacks (no Callback items) and its friends’ Scouts; with room left it befriends our other accounts and signs off their Scouts too. A side with a full roster trades to the target (one room after another), the target turns a full bench into cards. The target signs off its own Scout too. Only players this service signed are traded and made into cards.',
     tk: 'TK check', tkCheck: 'Check TK', tkOk: 'The target has {funds} TK · the remaining {remaining} players need up to {need} TK · enough', tkShort: 'The target has {funds} TK · the remaining {remaining} players need up to {need} TK · not enough (~{covers} players). It does not start.',
@@ -85,11 +85,13 @@ export default function CardFactoryPage({ state, t, toast, msgText }) {
       <div className="modal-actions"><button className="btn ghost" onClick={() => setAsk(false)}>{x.cancel}</button><button className="btn danger-soft" autoFocus onClick={() => start(true)}>{x.yes}</button></div>
     </div></div>}
 
-    {(cf.targets?.length ? cf.targets : [cf]).map(v => <CfTarget key={v.targetId || 'one'} cf={v} running={Boolean(v.running)} many={(cf.targets || []).length > 1} accounts={accounts} form={form} x={x} t={t} msgText={msgText} />)}
+    {(cf.targets?.length ? cf.targets : [cf]).map(v => <CfTarget part="progress" key={v.targetId || 'one'} cf={v} running={Boolean(v.running)} many={(cf.targets || []).length > 1} accounts={accounts} form={form} x={x} t={t} msgText={msgText} />)}
 
     <div className="panel cf-form">
+      <div className="cf-targets"><b>{x.targets}</b>{form.targetIds.length > 1 && <small className="muted-text">{x.multiHint}</small>}
+        <div className="pvp-picks"><GroupedPicks storeKey="cf-targets" accounts={accounts} selected={form.targetIds} disabled={running} onSet={ids => set({ targetIds: ids, sideIds: form.sideIds.filter(id => !ids.includes(id)) })} render={a => <button key={a.id} type="button" disabled={running} className={form.targetIds.includes(a.id) ? 'selected' : ''} onClick={() => { const ids = form.targetIds.includes(a.id) ? form.targetIds.filter(v => v !== a.id) : [...form.targetIds, a.id]; set({ targetIds: ids, sideIds: form.sideIds.filter(id => !ids.includes(id)) }); }}><span>{a.name}</span></button>} /></div>
+      </div>
       <div className="cf-fields">
-        <div className="cf-targets"><span>{x.targets}</span><GroupedPicks storeKey="cf-targets" accounts={accounts} selected={form.targetIds} disabled={running} onSet={ids => set({ targetIds: ids, sideIds: form.sideIds.filter(id => !ids.includes(id)) })} render={a => <label key={a.id} className={form.targetIds.includes(a.id) ? 'on' : ''}><input type="checkbox" disabled={running} checked={form.targetIds.includes(a.id)} onChange={() => { const ids = form.targetIds.includes(a.id) ? form.targetIds.filter(v => v !== a.id) : [...form.targetIds, a.id]; set({ targetIds: ids, sideIds: form.sideIds.filter(id => !ids.includes(id)) }); }} /><b>{a.name}</b></label>} />{form.targetIds.length > 1 && <small className="muted-text">{x.multiHint}</small>}</div>
         <label><span>{x.maxPrice}</span><input type="number" min="1" value={form.maxPrice} disabled={running} onChange={e => set({ maxPrice: e.target.value })} /></label>
         <label><span>{x.goal}</span><input type="number" min="1" value={form.goal} disabled={running} onChange={e => set({ goal: e.target.value })} /></label>
         <label><span>{x.parallel}</span><input type="number" min="1" max="20" value={form.parallel} disabled={running} onChange={e => set({ parallel: e.target.value })} /></label>
@@ -105,11 +107,12 @@ export default function CardFactoryPage({ state, t, toast, msgText }) {
       <div className="pvp-picks"><GroupedPicks storeKey="cf-sides" accounts={accounts.filter(a => !form.targetIds.includes(a.id))} selected={sides} disabled={running} onSet={ids => set({ sideIds: ids })} render={a => <button key={a.id} type="button" disabled={running} className={sides.includes(a.id) ? 'selected' : ''} onClick={() => set({ sideIds: sides.includes(a.id) ? sides.filter(v => v !== a.id) : [...sides, a.id] })}><span>{a.name}</span></button>} /></div>
     </div>
 
+    {(cf.targets?.length ? cf.targets : [cf]).map(v => <CfTarget part="table" key={(v.targetId || 'one') + '-t'} cf={v} running={Boolean(v.running)} many={(cf.targets || []).length > 1} accounts={accounts} form={form} x={x} t={t} msgText={msgText} />)}
   </div>;
 }
 
 // One target's factory: its progress and its accounts
-function CfTarget({ cf, running, many, accounts, form, x, t, msgText }) {
+function CfTarget({ part, cf, running, many, accounts, form, x, t, msgText }) {
   const grp = useGroupedRows('cf-rows');
   const run = cf.run;
   const made = cf.made || 0;
@@ -129,12 +132,22 @@ function CfTarget({ cf, running, many, accounts, form, x, t, msgText }) {
   const stepText = run?.status === 'running' && run.step ? fill(x.step[run.step] || '', { t: run.stepParams?.at ? new Date(run.stepParams.at).toLocaleTimeString() : '' }) : '';
 
   const targetName = name(cf.targetId || run?.config?.targetId || '');
+  // total time of this target's run, from the start to the end (user 2026-11-29)
+  const [, tick] = useState(0);
+  useEffect(() => { if (!running) return undefined; const id = setInterval(() => tick(n => n + 1), 1000); return () => clearInterval(id); }, [running]);
+  const started = Date.parse(run?.startedAt || '');
+  const ended = Date.parse(run?.finishedAt || '');
+  const secs = Number.isFinite(started) ? Math.max(0, Math.round(((running || !Number.isFinite(ended) ? Date.now() : ended) - started) / 1000)) : null;
+  const clock = n => `${String(Math.floor(n / 3600)).padStart(2, '0')}:${String(Math.floor(n / 60) % 60).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+  if (part === 'table') return rows.length > 0 ? <>{many && <h3 className="section-title">{targetName}</h3>}<div className="panel table-panel"><SortTable><thead><tr><th>{x.acc.account}</th><th>{x.acc.role}</th><th>{x.acc.status}</th><th>{x.acc.signed}</th><th>{x.acc.traded}</th><th>{x.acc.spent}</th><th>{x.acc.note}</th></tr></thead>
+      <tbody>{targetRow.map(row)}{grp(sideRows, row, groupRowOf(7, g => <><td /><td /><td className="num">{sumOf(g, r => r.signed)}</td><td className="num">{sumOf(g, r => r.traded)}</td><td className="num">{sumOf(g, r => r.spent)}</td><td /></>))}</tbody></SortTable></div></> : null;
   return <>
     <div className="panel cf-progress">
       <div className="cf-progress-head">
         <span className={`pill ${run?.status === 'error' ? 'bad' : running ? 'ok' : 'muted'}`}><i />{x.status[running ? 'running' : run?.status || 'idle'] || run?.status}</span>
         <b>{many ? `${targetName} · ` : ''}{fill(x.progress, { made, goal })}</b>
         <span className="muted-text">{fill(x.onTarget, { n: cf.onTarget || 0 })} · {fill(x.onSides, { n: cf.onSides || 0 })}</span>
+        {secs != null && <span className="cf-clock" title={x.clockHint}>⏱ {clock(secs)}</span>}
         {run?.ratePerHour ? <span className="muted-text">{fill(x.rate, { n: run.ratePerHour })}{run.etaHours != null ? ' · ' + fill(x.eta, { t: dur(run.etaHours) }) : ''}</span> : null}
       </div>
       <div className="cf-bar"><i style={{ width: `${pct}%` }} /></div>
@@ -142,7 +155,5 @@ function CfTarget({ cf, running, many, accounts, form, x, t, msgText }) {
       {run?.status === 'error' && run.error && <span className="bad-text">{msgText ? msgText(t, run.error.code || 'cf.failed', { ...(run.error.params || {}), error: run.error.message }, run.error.message) : run.error.message}</span>}
     </div>
 
-    {rows.length > 0 && <div className="panel table-panel"><SortTable><thead><tr><th>{x.acc.account}</th><th>{x.acc.role}</th><th>{x.acc.status}</th><th>{x.acc.signed}</th><th>{x.acc.traded}</th><th>{x.acc.spent}</th><th>{x.acc.note}</th></tr></thead>
-      <tbody>{targetRow.map(row)}{grp(sideRows, row, groupRowOf(7, g => <><td /><td /><td className="num">{sumOf(g, r => r.signed)}</td><td className="num">{sumOf(g, r => r.traded)}</td><td className="num">{sumOf(g, r => r.spent)}</td><td /></>))}</tbody></SortTable></div>}
   </>;
 }

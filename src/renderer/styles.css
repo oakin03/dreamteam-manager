@@ -1295,8 +1295,8 @@ tr.b3-broken td{background:color-mix(in srgb, var(--bg-fff0ee) 70%, transparent)
 .card-factory .cf-progress-head>b{font-size:16px}
 .card-factory .cf-bar{height:10px;border-radius:999px;background:var(--d-line);overflow:hidden}
 .card-factory .cf-bar i{display:block;height:100%;background:var(--d-accent);transition:width .4s}
-.card-factory .cf-form{display:grid;gap:12px}
-.card-factory .cf-fields{display:grid;grid-template-columns:minmax(220px,2fr) repeat(3,minmax(140px,1fr));gap:12px}
+.card-factory .cf-form{display:grid;gap:12px}.card-factory .cf-targets{display:grid;gap:6px}.card-factory .cf-targets b{font-size:12px}.cf-clock{font-family:var(--f-mono,monospace);font-weight:800;color:var(--d-ink)}
+.card-factory .cf-fields{display:grid;grid-template-columns:repeat(3,minmax(140px,1fr));gap:12px}
 @media (max-width:900px){.card-factory .cf-fields{grid-template-columns:1fr 1fr}}
 .card-factory .cf-fields label{display:grid;gap:5px}
 .card-factory .cf-fields label span{font-size:11px;color:var(--d-ink-2);font-weight:800}
