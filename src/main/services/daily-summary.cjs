@@ -93,11 +93,19 @@ function amountOf(code, params = {}) {
   return spec.count ? spec.count(params) : 1;
 }
 
+// the money sums one entry adds (sales APK / TIX…), kept in the tally too
+function sumsOf(code, params = {}) {
+  const out = {};
+  for (const key of BY_CODE.get(code) || []) for (const [name, fn] of Object.entries(STATS[key].sums || {})) out[`${key}.${name}`] = fn(params) || 0;
+  return out;
+}
+
 // counted-only entries of the day (logs/YYYY-MM-DD.tally.json)
 function addTally(s, tally) {
   for (const [code, c] of Object.entries(tally?.codes || {})) {
     for (const key of BY_CODE.get(code) || []) {
       s.stats[key].n += Number(c.n) || 0;
+      for (const [k, v] of Object.entries(c.sums || {})) { const [sk, name] = k.split('.'); if (sk === key) s.stats[key].sums[name] = (s.stats[key].sums[name] || 0) + (Number(v) || 0); }
       const seen = (s._acc[key] ||= new Set());
       for (const [name, v] of Object.entries(c.acc || {})) {
         seen.add(name);
@@ -181,4 +189,4 @@ async function summarizeFile(file) {
   return finishSummary(s);
 }
 
-module.exports = { summarize, summarizeFile, STATS, ACCOUNT_KEYS, amountOf, addTally };
+module.exports = { summarize, summarizeFile, STATS, ACCOUNT_KEYS, amountOf, sumsOf, addTally };

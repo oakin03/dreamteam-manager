@@ -61,7 +61,9 @@ test('routine entries are only counted: no line, the Daily Summary still sees th
     act.add({ level: 'info', accountName: 'D1', taskName: 'Rotasyon', code: 'rt.sub', params: { count: 3 }, message: 'x' });
     act.tally('qp.own', 'D1'); act.tally('qp.own', 'D2');
     act.add({ level: 'info', accountName: 'D1', taskName: 'PVP', code: 'pvp.matchStarted', message: 'x' });
-    assert.equal(list.length, 1, 'only the PVP entry is listed');
+    act.add({ level: 'success', accountName: '', taskName: 'PVP', code: 'pvp.summary', message: 'x' });
+    act.add({ level: 'info', accountName: 'D1', taskName: 'Tower', code: 'tw.pausedTask', message: 'x' });
+    assert.equal(list.length, 1, 'only the run summary is listed');
     act.flushArchive();
     const day = act.days()[0];
     const s = await summarizeFile(path.join(dir, `${day}.jsonl`));

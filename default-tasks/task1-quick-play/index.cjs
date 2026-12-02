@@ -210,7 +210,7 @@ async function doSocketAction(ctx, prepared) {
     ctx.setState({ opponent: opponent || null, opponentOwn: own });
     // paired with one of our accounts (Dummy accounts play each other all day): counted, no line
     if (own) ctx.log('info', `Quick Play started · vs ${opponent} (own account)`, { tally: 'qp.own' });
-    else ctx.log('success', `Quick Play started${opponent ? ` · vs ${opponent}` : ''}.`);
+    else ctx.log('success', `Quick Play started${opponent ? ` · vs ${opponent}` : ''}.`, { tally: 'qp.started' });
     return true;
   }
 
@@ -220,6 +220,9 @@ async function doSocketAction(ctx, prepared) {
   if (response?.code === 'PK_DAILY_LIMIT' || /PK limit/i.test(reason)) return 'limit';
   // a match of this account is still running (often our own previous one): wait for its end
   if (/already in a match/i.test(reason)) return 'inMatch';
+  // the game dropped this account's session (2026-12-01: 199 682 lines in two hours, every account
+  // asking again every few seconds on the dead session): sign in again instead
+  if (/not logged in|login required|authentication required|session expired/i.test(reason)) return 'relogin';
   // an injured starter (2026-11-18): the shared guard swaps in a bench player or heals; when it
   // cannot, Quick Play waits for it instead of asking again every few seconds
   if (/injured and not healed/i.test(reason)) {
@@ -351,6 +354,7 @@ async function run(ctx, prepared) {
 
   let browserFailures = 0;
   let capTries = 0;
+  let reloginTries = 0;
   while (!ctx.signal.aborted) {
     if (ctx.gameHealth?.isDown()) { await waitForGame(); continue; }
     let success = false;
@@ -409,6 +413,28 @@ async function run(ctx, prepared) {
       ctx.alert?.('injured', error.message);
       throw error;
     }
+    if (success === 'relogin') {
+      // a fresh sign-in and socket; while the game keeps refusing, the next try waits longer
+      // (30 s, 1 min … 5 min, spread out) and only the first time is written to Activity
+      reloginTries += 1;
+      ctx.setState({ message: 'Signing in again' });
+      if (reloginTries === 1) ctx.log('warning', 'The game says this account is not logged in · signing in again');
+      if (reloginTries > 1) await ctx.sleep(Math.min(5 * 60000, 30000 * (reloginTries - 1)) + Math.floor(Math.random() * 10000));
+      // over HTTP only: with every account refused at once a Chromium fallback each would be a storm
+      try {
+        if (ctx.httpLogin) {
+          const auth = await ctx.httpLogin();
+          const socket = await openSocket(ctx, auth);
+          await disposePrepared(prepared);
+          for (const k of ['session', 'owner', 'accountId', 'browserRelease', 'button']) delete prepared[k];
+          Object.assign(prepared, { mode: 'socket', socket, userId: auth.userId });
+        }
+      } catch (e) {
+        if (e?.name === 'AbortError') throw e;
+      }
+      continue;
+    }
+    if (success && success !== 'relogin' && reloginTries) { reloginTries = 0; }
     if (success === 'inMatch') {
       ctx.setState({ message: 'Waiting for the running match to end' });
       await waitMatchEnd(ctx, prepared);

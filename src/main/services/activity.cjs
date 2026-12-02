@@ -14,8 +14,26 @@ const TALLY_ONLY = new Set([
   'eq.enhanced', 'eq.enhanceFailed',                    // every enhance step (eq.enhanceDone stays)
   'rt.timeout', 'rt.strategy', 'rt.sub', 'rt.attached', // rotation details (rt.done stays)
   'gu.queued', 'gu.matchStarted',                       // Go-up steps (gu.matchDone stays)
-  'st.levelUp', 'mk.scanned', 'sy.ok'                   // per-account routine successes
+  'st.levelUp', 'mk.scanned', 'sy.ok',                  // per-account routine successes
+  // user 2026-12-02: "test aşaması bitti, aktivite loglarını minimalize et" — every per-match /
+  // per-item step; the runs' own summaries, the warnings that matter and every error stay
+  'qp.started',                                         // Quick Play matches
+  'pvp.matchStarted', 'pvp.matchDone', 'pvp.waitMatch', 'pvp.findFailed', 'pvp.resultDone', 'pvp.resultCut',
+  'tw.matchStarted', 'tw.won', 'tw.lost', 'tw.waitMatch', 'tw.stopped', 'tw.result', 'tw.accountDone',
+  'gu.matchDone', 'gu.waitMatch', 'gu.noReply', 'gu.resultDone', 'gu.resultCut', 'gu.findFailed',
+  'bo.matchStarted', 'bo.matchWon', 'bo.matchLost', 'bo.waitMatch',
+  'ea.matchStarted', 'ea.matchWon', 'ea.matchLost', 'ea.waitMatch',
+  'pf.matchStarted', 'pf.matchWon', 'pf.matchLost',
+  'rt.done', 'dw.claimed', 'dw.completed', 'qz.done', 'ds.spun', 'mk.relisted', 'mk.claimed',
+  'dr.signIn', 'dr.signIn600', 'dr.signInAlready', 'dr.signIn600Already', 'dr.tasksAlready', 'dr.tasksStarted', 'dr.start', 'dr.done',
+  'dr.fmCreated', 'dr.fmJoined', 'dr.fmDone', 'dr.gmCreated', 'dr.gmJoined', 'dr.gmFind', 'dr.gmMatched', 'dr.gmLeft', 'dr.gmDone', 'dr.rewardsClaimed',
+  'at2.opened', 'at2.signed', 'at2.friendSigned', 'at2.spenderSigned', 'at2.secretSigned', 'at2.converted', 'at2.traded', 'at2.callback', 'at2.sideTurn', 'at2.leftForSpender', 'at2.listed', 'fn.added', 'fn.progress',
+  'sc.stopped', 'sc.restarted', 'ml.claimed', 'b3.started', 'b3.bonus', 'eq.crafted', 'eq.eventReward',
+  'tl.autoResumed', 'tn.waitLookOn', 'tn.waitBlank', 'tn.accountDone'
 ]);
+// an Auto Play pause / restart around another service, on every account (…pausedTask, …resumedTask,
+// …servicePaused, …serviceResumed): counted only
+const TALLY_SUFFIX = /\.(pausedTask|resumedTask|servicePaused|serviceResumed)$/;
 const TALLY_FLUSH_MS = 10000;
 const trDay = (ms = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date(ms));
 
@@ -38,7 +56,7 @@ class ActivityService {
   // `code` + `params` let the page show the entry in the selected language;
   // `message` stays as the English fallback.
   add({ level = 'info', accountId = null, accountName = '', taskId = null, taskName = '', message, alertType = null, code = null, params = null }) {
-    if (code && TALLY_ONLY.has(code) && level !== 'error') { this.tally(code, accountName, params); return; }
+    if (code && (TALLY_ONLY.has(code) || TALLY_SUFFIX.test(code)) && level !== 'error') { this.tally(code, accountName, params); return; }
     const settings = this.store.getSettings();
     const max = Number(settings.maxActivityEntries || 500);
     const items = this.store.getActivity();
@@ -68,12 +86,14 @@ class ActivityService {
   // Counts one routine entry of the day (no line in the list or the archive).
   tally(code, accountName = '', params = null) {
     if (!this.logDir || this.store.frozen) return;
-    const { amountOf } = require('./daily-summary.cjs');
+    const { amountOf, sumsOf } = require('./daily-summary.cjs');
     const n = amountOf(code, params || {});
+    const sums = sumsOf(code, params || {});
     const day = trDay();
     const t = this.tallies.get(day) || { codes: {} };
     const c = (t.codes[code] ||= { n: 0, acc: {} });
     c.n += n;
+    for (const [k, v] of Object.entries(sums)) { c.sums ||= {}; c.sums[k] = (c.sums[k] || 0) + v; }
     if (accountName) c.acc[accountName] = (c.acc[accountName] || 0) + n;
     this.tallies.set(day, t);
     if (!this.tallyTimer) { this.tallyTimer = setTimeout(() => this.flushTallies(), TALLY_FLUSH_MS); this.tallyTimer.unref?.(); }
@@ -92,6 +112,7 @@ class ActivityService {
       for (const [code, c] of Object.entries(add.codes)) {
         const into = (cur.codes[code] ||= { n: 0, acc: {} });
         into.n += c.n;
+        for (const [k, v] of Object.entries(c.sums || {})) { into.sums ||= {}; into.sums[k] = (into.sums[k] || 0) + v; }
         for (const [name, v] of Object.entries(c.acc)) into.acc[name] = (into.acc[name] || 0) + v;
       }
       try { fs.writeFileSync(file + '.tmp', JSON.stringify(cur)); fs.renameSync(file + '.tmp', file); } catch {}

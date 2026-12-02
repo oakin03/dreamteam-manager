@@ -599,10 +599,10 @@ test('a task that does not end after Stop counts as stopped after the wait, and 
   const took = Date.now() - t0;
   assert.ok(took >= 9000 && took < 12000, `took ${took} ms`);
   assert.ok(!engine.workers.has('a1'), 'no longer listed as running');
-  assert.equal(logs.filter(m => /stopped\.$/.test(m)).length, 1);
+  assert.equal(logs.filter(m => /stopped\.$/.test(m)).length, 0, 'no "stopped" line any more (status only, 2026-12-02)');
   await new Promise(r => setTimeout(r, 6000));
   assert.equal(actions, 1, 'the late task did nothing after the Stop');
-  assert.equal(logs.filter(m => /stopped\.$/.test(m)).length, 1, 'stopped is logged once');
+  assert.equal(logs.filter(m => /stopped\.$/.test(m)).length, 0, 'still no line');
 }, { timeout: 30000 });
 
 test('Quick Play search queues: the main lane one at a time, Dummy accounts (no lane) all at once', async () => {

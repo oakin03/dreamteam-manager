@@ -295,14 +295,8 @@ class TaskEngine {
     this.onChanged?.();
 
     const account = this.accountById(accountId);
-    this.activity.add({
-      level: 'success',
-      accountId,
-      accountName: account.name,
-      taskId: worker.taskId,
-      taskName: worker.taskName,
-      message: `${worker.taskName} started.`
-    });
+    // "… started." / "… stopped." were thousands of lines a day (pauses around other services):
+    // the account's status shows it; Activity keeps the errors (user 2026-12-02)
 
     worker.donePromise = (async () => {
       try {
@@ -348,14 +342,6 @@ class TaskEngine {
             (this.stops ||= new Map()).set(accountId, { status: 'error', taskId: worker.taskId, taskName: worker.taskName, mode: '', message: worker.message, code: 'injured', params: worker.errorParams || {}, stoppedAt: new Date().toISOString() });
           }
           if (worker.status !== 'error') {
-            this.activity.add({
-              level: 'info',
-              accountId,
-              accountName: account.name,
-              taskId: worker.taskId,
-              taskName: worker.taskName,
-              message: `${worker.taskName} stopped.`
-            });
           }
           this.onChanged?.();
         }
@@ -505,7 +491,6 @@ class TaskEngine {
       this.workers.delete(accountId);
       clearTimeout(worker.beforeRunTimer);
       const account = this.accountById(accountId);
-      this.activity.add({ level: 'info', accountId, accountName: account?.name || '', taskId: worker.taskId, taskName: worker.taskName, message: `${worker.taskName} stopped.` });
       this.onChanged?.();
     }
   }
