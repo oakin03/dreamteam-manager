@@ -6,6 +6,22 @@ const { io } = require('socket.io-client');
 const SOCKET_URL = 'https://dreamteamph.com';
 const DEFAULT_TIMEOUT_MS = 15000;
 
+// Since the game update of 2026-12-01 the simulation and event sockets refuse every write
+// (quickPlay, findPvpMatch, Boss, Ascent, Go-up, Tower, Friendly / Group, registerMultiplayer…)
+// with "You are not logged in" unless that socket sent `register {userId}` — the game's own page
+// does it on every (re)connect. A registration belongs to one socket and one user; no heartbeat
+// is needed (1147 accounts failed 12-01..12-02 without it). Any new match mode gets it here.
+const REGISTER_PATH = /^\/(simulation-socket|event-socket)\/$/;
+const cookieUsers = new Map(); // session cookie -> userId (GameSessions tells)
+function noteSession(cookie, userId) { if (cookie && userId) cookieUsers.set(String(cookie), String(userId)); }
+// Sends register now (if connected) and after every reconnect. `raw` is a socket.io socket.
+function autoRegister(raw, userId) {
+  if (!raw || !userId) return;
+  const send = () => { try { raw.emit('register', { userId }); } catch {} };
+  raw.on('connect', send);
+  if (raw.connected) send();
+}
+
 function abortError() { const e = new Error('Aborted'); e.name = 'AbortError'; return e; }
 
 class GameSocket {
@@ -30,13 +46,15 @@ class GameSocket {
     }
   }
 
-  static _openOnce({ createSocket = (url, options) => io(url, options), path = '/socket/', cookie = null, signal = null, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  static _openOnce({ createSocket = (url, options) => io(url, options), path = '/socket/', cookie = null, userId = null, signal = null, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) return reject(abortError());
       const socket = createSocket(SOCKET_URL, {
         path, transports: ['websocket'], reconnection: true, reconnectionDelay: 1000, reconnectionDelayMax: 5000,
         ...(cookie ? { withCredentials: true, extraHeaders: { Cookie: cookie } } : {})
       });
+      // a signed-in sim / event socket registers its user before the caller's first write
+      if (REGISTER_PATH.test(path) && cookie) autoRegister(socket, userId || cookieUsers.get(String(cookie)));
       const timer = setTimeout(() => finish(new Error('Game socket connection timed out.')), timeoutMs);
       const onConnect = () => finish();
       const onError = error => finish(new Error(`Game socket could not connect: ${error?.message || error}`));
@@ -229,4 +247,4 @@ GameSocket._resetKicks = () => { registrants.clear(); kickTimes.clear(); };
 // tries after a refused connection (tests that simulate an outage set 0)
 GameSocket.retries = 3;
 
-module.exports = { GameSocket, SOCKET_URL };
+module.exports = { GameSocket, SOCKET_URL, autoRegister, noteSession };

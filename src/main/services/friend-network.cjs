@@ -12,6 +12,21 @@ const { GameSocket } = require('./game-socket.cjs');
 //     the signer pays its own TK, the player is marked signed on the friend's board.
 // Main's friends list is never changed (user 2026-11-05); the one-time setup only adds friendships
 // between Harcayıcı (spender) accounts and the other accounts.
+// Game update 2026-12: a friend's Scout can only be signed from in the LAST 10 minutes before it
+// resets (it resets every 30 minutes). The refusal reads "You can sign from a friend's board only in
+// the last 10 minutes before it resets. Opens in N min." (seen in the logs 2026-12-02). The reset time
+// is `refreshesIn` (seconds) of getFriendFreeAgents (an anonymous getFreeAgent has cooldownEnds, ms).
+const FRIEND_WINDOW_S = 10 * 60;
+const WINDOW_RE = /only in the last 10 minutes|last 10 minutes before it resets/i;
+// seconds until the signing window of a board opens (0 = open now or unknown)
+function windowOpensIn(refreshesIn) { const r = Number(refreshesIn) || 0; return r > FRIEND_WINDOW_S ? r - FRIEND_WINDOW_S : 0; }
+// the refusal of a signing outside the window: { opensInMs } (null for any other refusal)
+function windowRefusal(r) {
+  const m = String(r?.message || r?.error || '');
+  if (!WINDOW_RE.test(m)) return null;
+  const min = Number(m.match(/opens in (\d+)\s*min/i)?.[1]);
+  return { opensInMs: Number.isFinite(min) ? Math.max(1, min) * 60 * 1000 : 60 * 1000 };
+}
 const TIMEOUT_MS = 12000;
 const FRIENDS_TTL_MS = 10 * 60 * 1000;
 const MAX_FRIENDS = 50;
@@ -94,7 +109,8 @@ class FriendNetwork {
     const c = await this.plain(viewerId, signal);
     const r = await c.gs.ack('getFriendFreeAgents', { userId: c.userId, friendId: ownerUserId }, { signal, timeoutMs: TIMEOUT_MS });
     if (!r?.success) throw new Error(r?.error || r?.message || 'The board could not be read.');
-    return { freeAgents: r.freeAgents || [], refreshesIn: Number(r.refreshesIn) || 0 };
+    const refreshesIn = Number(r.refreshesIn) || 0;
+    return { freeAgents: r.freeAgents || [], refreshesIn, opensIn: windowOpensIn(refreshesIn), signable: windowOpensIn(refreshesIn) === 0 };
   }
 
   // `buyerId` signs `playerId` off the board of the friend `ownerUserId` with its own TK.
@@ -265,4 +281,4 @@ class FriendNetwork {
   }
 }
 
-module.exports = { FriendNetwork, MAX_FRIENDS };
+module.exports = { FriendNetwork, MAX_FRIENDS, FRIEND_WINDOW_S, windowOpensIn, windowRefusal };

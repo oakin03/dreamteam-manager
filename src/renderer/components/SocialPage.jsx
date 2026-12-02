@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { filOf } from '../i18n-fil';
 import { GroupedPicks } from './AccountGroups';
+import BattlePassTab from './BattlePassTab';
 
 const api = window.dreamteam;
 const SITE = 'https://www.dreamteamph.com';
@@ -12,9 +13,9 @@ const rewardMails = mails => (mails || []).filter(m => !m.isClaimed && Array.isA
 const TEXT = {
   tr: {
     title: 'Sosyal', subtitle: 'Gelen kutusu, arkadaşlar, sohbet, istekler ve engellenenler · hesap oyundan atılmaz',
-    claimAll: 'Tüm hesapların gelen kutusunu topla', claimAllN: 'Tüm gelen kutularını topla ({n} posta)', claimingAll: 'Toplanıyor… {done}/{total}', claimedAll: '{mails} posta toplandı · {accounts} hesap', claimedNone: 'Toplanacak ödül yok', claimAllFailed: '{n} posta toplanamadı',
+    claimAll: 'Tüm hesapların gelen kutusunu topla', claimAllN: 'Tüm gelen kutularını topla ({n} posta)', claimingAll: 'Toplanıyor… {done}/{total}', claimedAll: '{mails} posta toplandı · {accounts} hesap', claimedNone: 'Toplanacak ödül yok', claimAllFailed: '{n} posta toplanamadı', claimedPass: '{rewards} Battle Pass ödülü toplandı · {accounts} hesap', claimedAllHint: 'Gelen kutularındaki ödüller ve Battle Pass ücretsiz ödülleri birlikte toplanır',
     account: 'Hesap', refresh: 'Yenile', loading: 'Yükleniyor…', loadedAt: '{t} güncellendi', notReady: 'Bu sayfa uygulama yeniden başlatılınca çalışır.',
-    tabs: { mail: 'Gelen Kutusu', friends: 'Arkadaşlar', chat: 'Sohbet', requests: 'İstekler', blocked: 'Engellenenler' },
+    tabs: { mail: 'Gelen Kutusu', friends: 'Arkadaşlar', chat: 'Sohbet', requests: 'İstekler', blocked: 'Engellenenler', pass: 'Battle Pass' },
     overview: 'Hesaplar', badgeHint: '{r} istek · {u} okunmamış mesaj · {m} ödüllü posta',
     mail: { claimAll: 'Hepsini topla ({n})', claim: 'Topla', claimed: 'Toplandı', noRewards: 'Ödül yok', empty: 'Gelen kutusu boş.', system: 'Sistem', expires: '{t} tarihinde silinir', rewards: 'Ödüller', subject: 'Konu', date: 'Tarih', status: 'Durum' },
     scout: { open: 'Scout', title: '{name} · Scout', refresh: '{m} dk sonra yenilenir', sign: 'İmzala', signed: 'İmzalandı', empty: 'Panoda oyuncu yok.', close: 'Kapat', price: 'Fiyat', done: '{name} imzalandı' },
@@ -26,9 +27,9 @@ const TEXT = {
   },
   en: {
     title: 'Social', subtitle: 'Inbox, friends, chat, requests and blocked players · the account is not signed out of the game',
-    claimAll: "Claim every account's inbox", claimAllN: 'Claim every inbox ({n} mails)', claimingAll: 'Claiming… {done}/{total}', claimedAll: '{mails} mail(s) claimed · {accounts} account(s)', claimedNone: 'No rewards to claim', claimAllFailed: '{n} mail(s) could not be claimed',
+    claimAll: "Claim every account's inbox", claimAllN: 'Claim every inbox ({n} mails)', claimingAll: 'Claiming… {done}/{total}', claimedAll: '{mails} mail(s) claimed · {accounts} account(s)', claimedNone: 'No rewards to claim', claimAllFailed: '{n} mail(s) could not be claimed', claimedPass: '{rewards} Battle Pass reward(s) claimed · {accounts} account(s)', claimedAllHint: 'Inbox rewards and the free Battle Pass rewards are claimed together',
     account: 'Account', refresh: 'Refresh', loading: 'Loading…', loadedAt: 'updated {t}', notReady: 'This page works after the app is restarted.',
-    tabs: { mail: 'Inbox', friends: 'Friends', chat: 'Chat', requests: 'Requests', blocked: 'Blocked' },
+    tabs: { mail: 'Inbox', friends: 'Friends', chat: 'Chat', requests: 'Requests', blocked: 'Blocked', pass: 'Battle Pass' },
     overview: 'Accounts', badgeHint: '{r} request(s) · {u} unread message(s) · {m} mail(s) with rewards',
     mail: { claimAll: 'Claim all ({n})', claim: 'Claim', claimed: 'Claimed', noRewards: 'No rewards', empty: 'The inbox is empty.', system: 'System', expires: 'deleted on {t}', rewards: 'Rewards', subject: 'Subject', date: 'Date', status: 'Status' },
     scout: { open: 'Scout', title: '{name} · Scout', refresh: 'refreshes in {m} min', sign: 'Sign', signed: 'Signed', empty: 'No players on the board.', close: 'Close', price: 'Price', done: '{name} signed' },
@@ -149,8 +150,8 @@ export default function SocialPage({ state, t, toast }) {
       <div><h1>{x.title}</h1><span className="subtitle">{x.subtitle}</span></div>
       <div className="toolbar">
         {/* every account's mailbox at once (user 2026-11-13) */}
-        <button className="btn success" disabled={Boolean(state.social?.claimingAll)} title={x.claimAll} onClick={async () => { try { const r = await api.social.claimAllMail(); toast(r.mails ? String(x.claimedAll).replace('{mails}', r.mails).replace('{accounts}', r.accounts) : x.claimedNone, r.mails ? 'success' : 'info'); if (r.failed) toast(String(x.claimAllFailed).replace('{n}', r.failed), 'error'); } catch (e) { toast(e.message, 'error'); } }}>
-          {state.social?.claimingAll ? String(x.claimingAll).replace('{done}', state.social.claimingAll.done).replace('{total}', state.social.claimingAll.total) : (state.social?.totals?.mail ? String(x.claimAllN).replace('{n}', state.social.totals.mail) : x.claimAll)}
+        <button className="btn success" disabled={Boolean(state.social?.claimingAll)} title={x.claimedAllHint} onClick={async () => { try { const r = await api.social.claimAllMail(); toast(r.mails ? String(x.claimedAll).replace('{mails}', r.mails).replace('{accounts}', r.accounts) : (r.pass?.rewards ? '' : x.claimedNone), r.mails || r.pass?.rewards ? 'success' : 'info'); if (r.pass?.rewards) toast(String(x.claimedPass).replace('{rewards}', r.pass.rewards).replace('{accounts}', r.pass.accounts), 'success'); if (r.failed || r.pass?.failed) toast(String(x.claimAllFailed).replace('{n}', (r.failed || 0) + (r.pass?.failed || 0)), 'error'); } catch (e) { toast(e.message, 'error'); } }}>
+          {state.social?.claimingAll ? String(x.claimingAll).replace('{done}', (state.social.claimingAll.phase === 'pass' && state.social.passRun) ? state.social.passRun.done : state.social.claimingAll.done).replace('{total}', (state.social.claimingAll.phase === 'pass' && state.social.passRun) ? state.social.passRun.total : state.social.claimingAll.total) : (state.social?.totals?.mail ? String(x.claimAllN).replace('{n}', state.social.totals.mail) : x.claimAll)}
         </button>
         <label className="so-account"><span>{x.account}</span>
           <select value={accountId || ''} onChange={e => setAccountId(e.target.value)}>
@@ -189,6 +190,8 @@ export default function SocialPage({ state, t, toast }) {
         </details>; })}
       </div>}
     </div>}
+
+    {tab === 'pass' && <BattlePassTab state={state} t={t} toast={toast} />}
 
     {tab === 'friends' && <div className="panel so-panel">
       <div className="so-panel-head"><b>{fill(x.friends.count, { n: friends.length })}</b></div>

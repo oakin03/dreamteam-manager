@@ -24,11 +24,17 @@ const TALLY_ONLY = new Set([
   'bo.matchStarted', 'bo.matchWon', 'bo.matchLost', 'bo.waitMatch',
   'ea.matchStarted', 'ea.matchWon', 'ea.matchLost', 'ea.waitMatch',
   'pf.matchStarted', 'pf.matchWon', 'pf.matchLost',
+  'sa.matchStarted', 'sa.matchWon', 'sa.matchLost', 'sa.waitMatch',
   'rt.done', 'dw.claimed', 'dw.completed', 'qz.done', 'ds.spun', 'mk.relisted', 'mk.claimed',
+  // user 2026-12-03: "Autoplayde her hesap için tek tek aktivite kaydı oluşmasın" (warnings too;
+  // errors are never counted-only)
+  'dr.donateNoAlliance', 'dr.donateNoFunds', 'dr.donateNewMember', 'dr.donated', 'dr.fmNotStarted', 'dr.fmRaced',
+  'dr.fmJoinFailed', 'dr.partial', 'dr.friendlyFailed', 'dr.groupFailed', 'inj.blocked', 'inj.needsHelp',
   'dr.signIn', 'dr.signIn600', 'dr.signInAlready', 'dr.signIn600Already', 'dr.tasksAlready', 'dr.tasksStarted', 'dr.start', 'dr.done',
   'dr.fmCreated', 'dr.fmJoined', 'dr.fmDone', 'dr.gmCreated', 'dr.gmJoined', 'dr.gmFind', 'dr.gmMatched', 'dr.gmLeft', 'dr.gmDone', 'dr.rewardsClaimed',
   'at2.opened', 'at2.signed', 'at2.friendSigned', 'at2.spenderSigned', 'at2.secretSigned', 'at2.converted', 'at2.traded', 'at2.callback', 'at2.sideTurn', 'at2.leftForSpender', 'at2.listed', 'fn.added', 'fn.progress',
-  'sc.stopped', 'sc.restarted', 'ml.claimed', 'b3.started', 'b3.bonus', 'eq.crafted', 'eq.eventReward',
+  'sh.queued', 'sh.waitDropped', 'inj.friendWindow',
+  'sc.stopped', 'sc.restarted', 'ml.claimed', 'bp.claimed', 'b3.started', 'b3.bonus', 'eq.crafted', 'eq.eventReward',
   'tl.autoResumed', 'tn.waitLookOn', 'tn.waitBlank', 'tn.accountDone'
 ]);
 // an Auto Play pause / restart around another service, on every account (…pausedTask, …resumedTask,

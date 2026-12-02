@@ -284,8 +284,12 @@ class BuyService {
   }
 
   // One purchase on an open connection. { ok, entryId, swapped, balance } or { ok: false, message }.
-  async _buyCore(conn, accountId, t, { source = 'hall', autoList = false, signal = null, task = 'Trading Hall' } = {}) {
-    let r = await this._write(conn, 'market:buyPlayer', { userId: conn.userId, ticketId: t.id }, 'market:buyResult', signal);
+  // make: the game's own "Buy & Make" (December 2026 update): the listing price is paid and a Lv1
+  // star card of the player comes instead of the player — the roster does not change, so an
+  // already-owned player needs no swap. Result { ok, entryId, made }.
+  async _buyCore(conn, accountId, t, { source = 'hall', autoList = false, signal = null, task = 'Trading Hall', make = false } = {}) {
+    let r = await this._write(conn, 'market:buyPlayer', make ? { userId: conn.userId, ticketId: t.id, makeStarCard: true } : { userId: conn.userId, ticketId: t.id }, 'market:buyResult', signal);
+    const made = Boolean(make && r?.success && r?.madeStarCard);
     // "Already own this player": park the roster copy (equipment, skill and lineup are
     // remembered), buy, park the bought one, then bring the original back.
     let swap = null;
@@ -307,14 +311,15 @@ class BuyService {
       return { ok: false, message };
     }
     const data = this._data();
-    const entry = { id: crypto.randomUUID(), accountId, playerId: t.playerId, name: t.name, position: t.position, grade: t.grade, salary: t.salary, base: t.base, boughtPrice: t.price, currency: t.currency, ticketId: t.id, source, boughtAt: new Date(this.now()).toISOString(), state: 'owned', listPrice: null, listCurrency: null };
+    const entry = { id: crypto.randomUUID(), accountId, playerId: t.playerId, name: t.name, position: t.position, grade: t.grade, salary: t.salary, base: t.base, boughtPrice: t.price, currency: t.currency, ticketId: t.id, source, boughtAt: new Date(this.now()).toISOString(), state: made ? 'converted' : 'owned', listPrice: null, listCurrency: null };
+    if (made) entry.convertedAt = entry.boughtAt;
     data.bought = [entry, ...data.bought].slice(0, MAX_BOUGHT);
     this._save(data);
     this._log('success', 'by.bought', { name: t.name, price: t.price, currency: t.currency }, `${t.name} bought · ${t.price} ${t.currency}`, accountId, task);
     try { this.onBought?.(t.id || t.ticketId); } catch {}
     const balance = await this._balance(accountId, conn, signal).catch(() => null);
     if (autoList) await this._sell(conn, entry.id, PARK_PRICE, 'TIX', signal, task).catch(error => this._log('warning', 'by.parkFailed', { name: t.name, error: error.message }, `${t.name} could not be listed: ${error.message}`, accountId, task));
-    return { ok: true, entryId: entry.id, swapped: Boolean(swap), balance };
+    return { ok: true, entryId: entry.id, swapped: Boolean(swap), made, balance };
     } finally {
       if (swap) {
         const back = await swap.os.restore(swap.record).catch(error => ({ ok: false, message: error.message }));
@@ -325,7 +330,9 @@ class BuyService {
 
   // Trading Hall bulk buy (user 2026-11-08): the selected listings one by one on one account,
   // as far as its APK / TIX pays — at the first one it cannot pay it stops. With `convert`
-  // each bought player is turned into a star card 1 s after its purchase, before the next buy.
+  // each listing is bought with the game's "Buy & Make" (makeStarCard): the price is paid and a
+  // Lv1 star card comes instead of the player (no roster change, owned players work). Should the
+  // reply not say madeStarCard, the old way follows: Make 1 s after the buy.
   async bulkBuy(accountId, tickets, { convert = false } = {}) {
     if (this.bulk?.status === 'running') throw new Error('A bulk buy is already running.');
     if (!this._accounts().some(a => a.id === accountId)) throw new Error('Account not found.');
@@ -355,12 +362,14 @@ class BuyService {
           this.busy[t.id] = true;
           this.onChanged();
           try {
-            const r = await this._queueBuy(async () => this._buyCore(await this._conn(accountId, ctrl.signal), accountId, t, { source: 'hall', signal: ctrl.signal, task }))
+            const r = await this._queueBuy(async () => this._buyCore(await this._conn(accountId, ctrl.signal), accountId, t, { source: 'hall', signal: ctrl.signal, task, make: convert }))
               .catch(error => ({ ok: false, message: error.message }));
             if (r.ok) {
               b.bought += 1;
               bal = r.balance || { ...bal, [key]: (bal[key] ?? 0) - t.price };
-              if (convert) {
+              if (convert && r.made) b.converted += 1;
+              else if (convert) {
+                // the game did not make the card itself: the old way, buy then Make
                 if (r.swapped) this._log('warning', 'by.bulkNoCard', { name: t.name }, `${t.name} is already in the roster: not turned into a card`, accountId, task);
                 else {
                   await sleep(CONVERT_WAIT_MS);

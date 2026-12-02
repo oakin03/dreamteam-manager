@@ -1,4 +1,5 @@
 const { io } = require('socket.io-client');
+const { autoRegister } = require('./game-socket.cjs');
 const { isFull } = require('../edition.cjs');
 
 // Tournaments (game: Match -> Multi Player) live on the game's /event-socket/.
@@ -29,6 +30,10 @@ const AUTH_CONCURRENCY = Infinity;
 // edition does them all at once (user 2026-11-21).
 const ONE_BY_ONE = !isFull;
 const FULL_RETRY_MS = 30000;
+// Registration goes 5 accounts at a time with a short random gap between the groups (user
+// 2026-12-03: all at once is noticeable).
+const REGISTER_GROUP = 5;
+const REGISTER_GAP_MS = [400, 1500];
 
 function abortError() { const e = new Error('Aborted'); e.name = 'AbortError'; return e; }
 function sleep(ms, signal) {
@@ -136,6 +141,7 @@ function planAccount(events, { level, userId, knownTypes, refused = new Set(), f
 class TournamentService {
   constructor({ store, credentials, browserService, accountProfile, activity, onChanged, sessions = null, createSocket = (url, options) => io(url, options), pollMs = {}, oneByOne = ONE_BY_ONE }) {
     this.oneByOne = Boolean(oneByOne);
+    this.registerGapMs = () => (pollMs.registerGap ?? (REGISTER_GAP_MS[0] + Math.floor(Math.random() * (REGISTER_GAP_MS[1] - REGISTER_GAP_MS[0]))));
     this.store = store;
     this.credentials = credentials;
     this.browser = browserService;
@@ -260,6 +266,7 @@ class TournamentService {
       reconnection: true, reconnectionDelay: 1000, reconnectionDelayMax: 5000,
       extraHeaders: { Cookie: auth.cookieHeader }
     });
+    autoRegister(socket, auth.userId); // registerMultiplayer is refused without it (2026-12-01)
     sockets.add(socket);
     await waitForConnect(socket, signal);
     await emitAck(socket, 'MultiRegistrationJoinRoom', null).catch(() => null);
@@ -401,8 +408,13 @@ class TournamentService {
             this.log(entry.joined.length ? 'success' : 'info', `Finished · ${summary || 'nothing to register'}.`, entry.account, 'tn.accountDone', { outcome: result.outcome, details: result.reason });
           }
         };
-        // every account at once (user 2026-11-09); one by one in the shared editions
-        if (this.oneByOne) { for (const entry of active) await one(entry); } else await Promise.all(active.map(one));
+        // 5 at a time with a short gap (user 2026-12-03); one by one in the shared editions
+        if (this.oneByOne) { for (const entry of active) await one(entry); } else {
+          for (let i = 0; i < active.length; i += REGISTER_GROUP) {
+            if (i) await sleep(this.registerGapMs(), signal);
+            await Promise.all(active.slice(i, i + REGISTER_GROUP).map(one));
+          }
+        }
 
         if (!entries.some(entry => !entry.done)) break;
         if (Date.now() - startedAt > MAX_WAIT_MS) {

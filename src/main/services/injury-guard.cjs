@@ -1,5 +1,6 @@
 const { GameSocket } = require('./game-socket.cjs');
 const { WIDE, eachWithSocket, eachAtOnce } = require('./wide.cjs');
+const { windowRefusal } = require('./friend-network.cjs');
 
 // Injuries (user 2026-11-18): the game now refuses every match while a starter is injured and not
 // healed ("Cannot start quick play / create match / ...: The following starter players are injured
@@ -24,6 +25,7 @@ const FIX_GAP_MS = 5 * 60 * 1000;
 // injuredAction: what happens to the injured starter that is replaced: 'fire' | 'list'
 const SETTINGS_DEFAULT = { autoSwap: true, autoHeal: false, healAccounts: [], replaceAuto: false, injuredAction: 'fire' };
 const ROSTER_MAX = 11;
+const FRIEND_WINDOW_MS = 10 * 60 * 1000; // a friend's Scout is signable only in the last 10 minutes before it resets (game 2026-12)
 const BOARD_TTL_MS = 60 * 1000; // our accounts' Scout boards are read once a minute for every replacement
 const PARK_PRICE = 999999; // an injured starter waits on the market at this price (nobody buys it)
 const salaryOf = p => Number(p?.signedSalary ?? p?.salary ?? p?.baseSalary) || 0;
@@ -112,10 +114,21 @@ class InjuryGuard {
     const list = Array.isArray(inv) ? inv : (inv?.inventory || inv?.items || []);
     const anesthesia = list.filter(x => (x.itemId || x.item?.id) === ANESTHESIA_ID).reduce((n, x) => n + (Number(x.quantity) || 0), 0);
     this.teams[id] = {
-      players: all.map(p => ({ id: pid(p), name: p.visualName || p.name, position: p.position, rating: p.rating, starter: isStarter(p), slot: slotOf(p) || null, injured: Boolean(p.isInjured), healed: Boolean(p.isHealed), healedUntil: p.healedUntil || null, hurt: hurt(p) })),
+      players: all.map(p => ({ id: pid(p), name: p.visualName || p.name, position: p.position, rating: p.rating, starter: isStarter(p), slot: slotOf(p) || null, injured: Boolean(p.isInjured), healed: Boolean(p.isHealed), healedUntil: p.healedUntil || null, hurt: hurt(p), ...(p.isInjured ? this._priceInfo(id, p) : {}) })),
       anesthesia, readAt: new Date(this.now()).toISOString(), error: null
     };
     return all;
+  }
+
+  // value / salary / Base / the Auto Trade list price of an injured player (the decision table)
+  _priceInfo(id, p) {
+    let base = null, listPrice = null, listCur = null;
+    try {
+      if (!this._baseMap) { this._baseMap = new Map(); for (const q of this.store.getPlayersData?.()?.players || []) if (q?.id && Number(q.base) > 0) this._baseMap.set(q.id, Number(q.base)); setTimeout(() => { this._baseMap = null; }, 60000).unref?.(); }
+      base = this._baseMap.get(pid(p)) ?? null;
+    } catch {}
+    try { const pr = this.priceOf?.({ id: pid(p), value: p.baseSalary, salary: salaryOf(p) }, id); if (pr?.price) { listPrice = Number(pr.price); listCur = pr.currency || null; } } catch {}
+    return { value: Number(p.baseSalary) || null, salary: salaryOf(p) || null, base, listPrice, listCur };
   }
 
   // Every account's (or the given ones') roster and Anesthesia count, no sign-in.
@@ -394,7 +407,9 @@ class InjuryGuard {
   // When nothing fits, the bench swap is the second choice.
   // By hand (Bag → Anesthesia): the injured starters of these accounts get a new player now;
   // `action` ('fire' | 'list') is what happens to the injured one (the user chose it there).
-  async replace(accountIds, action = this.settings().injuredAction) {
+  // `decisions` (decision table): Map "accountId:playerId" -> 'list' | 'fire' | 'none'; only those
+  // players are touched (an injured starter is replaced, a bench player just leaves).
+  async replace(accountIds, action = this.settings().injuredAction, decisions = null) {
     const results = {};
     if (!this._replacing) this._claimed = new Set();
     this._replacing = (this._replacing || 0) + 1;
@@ -406,8 +421,18 @@ class InjuryGuard {
       try {
         const all = await this._roster(id);
         let ok = true;
-        for (const p of all.filter(x => isStarter(x) && hurt(x))) if (!(await this._replaceOne(id, p, action))) ok = false;
-        if (!ok && this.settings().autoSwap) ok = await this._swap(id).catch(() => false);
+        if (decisions) {
+          for (const p of all.filter(x => hurt(x))) {
+            const act = decisions.get(`${id}:${pid(p)}`);
+            if (act !== 'list' && act !== 'fire') continue;
+            if (isStarter(p)) { if (!(await this._replaceOne(id, p, act))) ok = false; }
+            else if (!(await this._leaveBench(id, p, act))) ok = false;
+          }
+          if (!ok && this.settings().autoSwap && (await this._roster(id)).some(x => isStarter(x) && hurt(x))) ok = await this._swap(id).catch(() => false);
+        } else {
+          for (const p of all.filter(x => isStarter(x) && hurt(x))) if (!(await this._replaceOne(id, p, action))) ok = false;
+          if (!ok && this.settings().autoSwap) ok = await this._swap(id).catch(() => false);
+        }
         results[id] = { ok };
         if (ok) this._clear(id);
       } catch (e) { results[id] = { ok: false, error: e.message }; this._log(id, 'warning', 'replaceFailed', { error: e.message }, `Injured starter could not be replaced: ${e.message}`); }
@@ -415,6 +440,28 @@ class InjuryGuard {
     }, 10);
     } finally { this._replacing -= 1; }
     return { results, ...this.snapshot() };
+  }
+
+  // An injured bench player leaves by itself: listed at the Auto Trade price or fired.
+  async _leaveBench(id, p, action) {
+    const name = p.visualName || p.name;
+    let t = null;
+    try {
+      t = await this._conn(id);
+      if (action === 'list') {
+        const pr = this.priceOf?.({ id: pid(p), value: p.baseSalary, salary: salaryOf(p) }, id);
+        if (!pr?.price) { this._log(id, 'warning', 'leaveFailed', { name, error: 'no price' }, `${name}: no Auto Trade price to list it at`); return false; }
+        const r = await this._sell(t, pid(p), pr.price, pr.currency);
+        if (!r?.success) { this._log(id, 'warning', 'leaveFailed', { name, error: r?.message || r?.error || '' }, `${name} could not be listed: ${r?.message || r?.error || 'refused'}`); return false; }
+        this._log(id, 'info', 'injuredListed', { name, price: pr.price, currency: pr.currency }, `${name} (injured) listed at ${pr.price} ${pr.currency}`);
+      } else {
+        const r = await this._write(t, 'firePlayer', { userId: t.userId, playerId: pid(p) });
+        if (!r?.success) { this._log(id, 'warning', 'leaveFailed', { name, error: r?.message || r?.error || '' }, `${name} could not be fired: ${r?.message || r?.error || 'refused'}`); return false; }
+        this._log(id, 'info', 'injuredFired', { name }, `${name} (injured) fired`);
+      }
+      return true;
+    } catch (e) { this._log(id, 'warning', 'leaveFailed', { name, error: e.message }, `${name}: ${e.message}`); return false; }
+    finally { if (t?.own) { try { t.gs.close(); } catch {} } }
   }
 
   // Automatic (daily player refresh, Anesthesia page opened, a refused match), user 2026-11-24: the
@@ -459,7 +506,7 @@ class InjuryGuard {
         for (let k; (k = i++) < accs.length;) {
           const [accId, u] = accs[k];
           const r = await gs.ack('getFreeAgent', { userId: u }, { timeoutMs: READ_TIMEOUT_MS }).catch(() => null);
-          if (r?.freeAgents?.length) boards.set(u, { accId, agents: r.freeAgents });
+          if (r?.freeAgents?.length) boards.set(u, { accId, agents: r.freeAgents, cooldownEnds: Number(r.cooldownEnds) || 0 });
         }
       }));
       this._boardCache = { at: this.now(), boards };
@@ -473,7 +520,7 @@ class InjuryGuard {
     const me = this._userId(id);
     const ours = await this._ourBoards(gs);
     const own = ours.get(me);
-    out.push({ owner: null, ownerId: id, agents: own?.agents || [] });
+    out.push({ owner: null, ownerId: id, agents: own?.agents || [], opensAt: 0 }); // own Scout: always signable
     let friends = null;
     if (this.friendNet) friends = await this.friendNet.friendsOf(id).catch(() => null);
     const friendIds = friends?.ids || new Set();
@@ -481,9 +528,9 @@ class InjuryGuard {
     const others = [...friendIds].filter(u => !ours.has(u));
     for (let k = 0; k < others.length && this.friendNet; k += 4) {
       const got = await Promise.all(others.slice(k, k + 4).map(u => this.friendNet.board(id, u).then(b => [u, b]).catch(() => [u, null])));
-      for (const [u, b2] of got) if (b2) out.push({ owner: u, ownerId: null, agents: b2.freeAgents || [], friend: true });
+      for (const [u, b2] of got) if (b2) out.push({ owner: u, ownerId: null, agents: b2.freeAgents || [], friend: true, opensAt: b2.opensIn > 0 ? this.now() + b2.opensIn * 1000 : 0 });
     }
-    for (const [u, b2] of ours) if (u !== me) out.push({ owner: u, ownerId: b2.accId, agents: b2.agents, friend: friendIds.has(u) });
+    for (const [u, b2] of ours) if (u !== me) out.push({ owner: u, ownerId: b2.accId, agents: b2.agents, friend: friendIds.has(u), opensAt: b2.cooldownEnds > this.now() + FRIEND_WINDOW_MS ? b2.cooldownEnds - FRIEND_WINDOW_MS : 0 });
     return out;
   }
 
@@ -501,17 +548,20 @@ class InjuryGuard {
       const have = new Set(roster.map(pid));
       const boards = await this._boards(id, gs);
       const cands = [];
+      let soonest = 0; // a friend board that would fit but is outside its window: when it opens
       for (const b of boards) for (const a of b.agents) {
         const price = Number(a.baseSalary) || 0;
         if (a.isSigned || a.isSecret || a.isInjured || have.has(a.id) || !plays(a, slot)) continue;
         if (this._claimed.has(`${b.owner || this._userId(id)}:${a.id}`)) continue;
         if (price <= 0 || price > room || (Number.isFinite(funds) && price > funds)) continue;
+        if (b.opensAt > this.now()) { soonest = soonest ? Math.min(soonest, b.opensAt) : b.opensAt; continue; }
         cands.push({ a, price, b });
       }
       cands.sort((x, y) => y.price - x.price);
       // taken for this account: the others of the run look further down the list
       if (cands[0]) this._claimed.add(`${cands[0].b.owner || this._userId(id)}:${cands[0].a.id}`);
-      if (!cands[0]) this._log(id, 'info', 'noReplacement', { name, slot, room }, `${name} (${slot}): no healthy ${slot} on the Scouts within the salary cap (${room} TK free)`);
+      if (!cands[0] && soonest) { const min = Math.max(1, Math.ceil((soonest - this.now()) / 60000)); this._log(id, 'info', 'friendWindow', { name, slot, min }, `${name} (${slot}): the only fitting players are on friends' Scouts, which can be signed in the last 10 minutes before they reset · the first opens in ${min} min (own Scout has none)`); }
+      else if (!cands[0]) this._log(id, 'info', 'noReplacement', { name, slot, room }, `${name} (${slot}): no healthy ${slot} on the Scouts within the salary cap (${room} TK free)`);
       return cands[0] || null;
     } finally { try { gs.close(); } catch {} }
   }
@@ -541,7 +591,10 @@ class InjuryGuard {
       const sign = async () => {
         if (!pick.b.owner) return this._write(t, 'signFreeAgent', { userId: t.userId, playerId: a.id });
         if (!pick.b.friend && this.friendNet) { await this.friendNet._befriend(id, pick.b.ownerId); this._log(id, 'info', 'befriended', { name: this._name(pick.b.ownerId) }, `${this._name(pick.b.ownerId)} added as a friend to reach its Scout`); }
-        return this.friendNet.signFrom(id, pick.b.owner, a.id);
+        const fr = await this.friendNet.signFrom(id, pick.b.owner, a.id);
+        const closed = !fr?.success && windowRefusal(fr);
+        if (closed) return { success: false, message: `${fr.message || fr.error} (friend's Scout window: opens in about ${Math.ceil(closed.opensInMs / 60000)} min)` };
+        return fr;
       };
       // `inId` into `slot`; whoever stood there goes to the bench
       const lineup = async inId => {

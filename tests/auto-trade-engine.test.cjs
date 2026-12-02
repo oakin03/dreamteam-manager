@@ -780,11 +780,12 @@ test('a friend board is read once until its refresh, not by every side again', a
     A: { funds: 90000, lists: [[]], friends: ['F'] },
     B: { funds: 80000, lists: [[]], friends: ['F'] }
   }, { accounts: ['M', 'A', 'B', 'F'], friends: true });
-  // B's turn comes 11 minutes later: still before the board's 30-minute refresh
+  // the board is in its signing window (9 minutes left); B's turn comes 4 minutes later: still before its refresh
+  world.options.friendRefreshesIn = 540;
   let skew = 0;
   engine.now = () => Date.now() + skew;
   const add = engine.activity.add;
-  engine.activity = { add: e => { add(e); if (e.code === 'at2.sideTurn' && e.params?.name === 'B') skew = 11 * 60 * 1000; } };
+  engine.activity = { add: e => { add(e); if (e.code === 'at2.sideTurn' && e.params?.name === 'B') skew = 4 * 60 * 1000; } };
   await engine.start({ accountIds: ['M', 'A', 'B'], mainToSideRoleIds: ['sellable'], sideToMainRoleIds: ['card'], maxPrice: 70, parallelSides: 1 });
   assert.equal((await finish(engine)).status, 'done');
   assert.equal((world.boardReads || []).filter(([, o]) => o === 'F').length, 1);
@@ -1105,4 +1106,19 @@ test('Make calls stay under the game limit: at most 8 in a minute, then a wait (
   assert.equal(state, 'AbortError');
   now = 60000; // a minute later the old ones are out of the window
   await engine._makeSlot(null);
+});
+
+test('a friend board outside its 10-minute window is left alone and read again exactly when the window opens', async () => {
+  const { world, engine, logs } = setup({
+    M: { funds: 50000, lists: [[]], friends: [] },
+    F: { funds: 1, name: 'Friendly', lists: [[player('f1', 40)]], friends: ['A'] },
+    A: { funds: 90000, lists: [[]], friends: ['F'] }
+  }, { accounts: ['M', 'A', 'F'], friends: true });
+  world.options.friendRefreshesIn = 1500; // 25 min left: the window opens in 15 minutes
+  await engine.start({ accountIds: ['M', 'A'], mainToSideRoleIds: ['sellable'], sideToMainRoleIds: ['card'], maxPrice: 70, parallelSides: 1 });
+  assert.equal((await finish(engine)).status, 'done');
+  assert.equal((world.friendSigns || []).length, 0, 'nothing signed outside the window');
+  assert.ok(!logs.some(l => l.code === 'at2.signFailed'), 'no refusal was provoked');
+  const wake = engine._boardSeen.get('uF') || [...engine._boardSeen.entries()].find(([u]) => /F/.test(u))?.[1];
+  assert.ok(wake > Date.now() + 14 * 60e3 && wake < Date.now() + 16 * 60e3, 'the board is read again when the window opens');
 });

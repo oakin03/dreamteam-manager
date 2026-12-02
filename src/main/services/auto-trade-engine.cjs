@@ -4,6 +4,7 @@ const { isNetError } = require('./game-health.cjs');
 const { TradeGameAccount, sleep, abortError } = require('./trade-game-client.cjs');
 const { OwnedSwap } = require('./owned-swap.cjs');
 const R = require('./trade-rules.cjs');
+const { windowRefusal } = require('./friend-network.cjs');
 const { AsyncLocalStorage } = require('node:async_hooks');
 
 const TRADE_MIN_LEVEL = 10; // the game opens trading at level 10
@@ -2061,6 +2062,9 @@ this._log('info', 'at2.leftovers', { count: spenders, cheap, kept, seconds: Math
       const board = boards.get(ownerUser);
       if (!board) continue;
       const untilRefresh = () => { if (board.refreshesIn > 0) seen.set(ownerUser, this.now() + board.refreshesIn * 1000); };
+      // a friend's Scout is signable only in the last 10 minutes before it resets (game 2026-12): outside
+      // it the board is left and read again exactly when the window opens (other work goes on meanwhile)
+      if (board.opensIn > 0) { seen.set(ownerUser, this.now() + board.opensIn * 1000 + 3000); continue; }
       if (!board.freeAgents.some(a => !a.isSigned && R.classify(a, this.state.config, roleMap))) { untilRefresh(); continue; }
       const ownerName = friends.names.get(ownerUser) || '?';
       // shown while the board is worked on: looking for a Harcayıcı can take a while without a log
@@ -2131,6 +2135,8 @@ this._log('info', 'at2.leftovers', { count: spenders, cheap, kept, seconds: Math
     const r = await this.friendNet.signFrom(buyerId, ownerUser, agent.signId || agent.id, signal);
     if (!r?.success) {
       const m = String(r?.message || r?.error || 'refused');
+      const closed = windowRefusal(r);
+      if (closed) { (this._boardSeen ||= new Map()).set(ownerUser, this.now() + closed.opensInMs + 5000); return false; } // not in the window yet: quiet, back when it opens
       if (/limit|daily|today|maximum|too many/i.test(m)) this._block(buyerId, m);
       else if (!/not available|already signed/i.test(m)) this._log('warning', 'at2.signFailed', { player: agent.name, error: m }, `${agent.name} could not be signed`, buyerId);
       return false;

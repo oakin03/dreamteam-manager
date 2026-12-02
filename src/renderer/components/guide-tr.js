@@ -134,7 +134,7 @@ export const GUIDE_TR = {
       what: "Her hesabın gelen kutusu, arkadaşları, özel sohbetleri, arkadaşlık istekleri ve engellediği oyuncular tek sayfada.",
       steps: [
         "Üstteki hesap şeridinden bir hesap seç. Kırmızı sayı istek + okunmamış mesajı, ✉ ödüllü postayı gösterir.",
-        "Sekmelerden ne yapacağını seç: Gelen Kutusu, Arkadaşlar, Sohbet, İstekler, Engellenenler."
+        "Sekmelerden ne yapacağını seç: Gelen Kutusu, Arkadaşlar, Sohbet, İstekler, Engellenenler, Battle Pass."
       ],
       buttons: [
         ["Gelen Kutusu · Topla / Hepsini topla", "Postadaki ödülleri toplar; postaya tıklayınca içeriği açılır."],
@@ -142,10 +142,13 @@ export const GUIDE_TR = {
         ["Arkadaşlar · Scout", "O arkadaşın serbest oyuncu panosunu (6 oyuncu, 30 dakikada bir yenilenir) açar; oradan oyuncu imzalanabilir."],
         ["Sohbet", "Soldan arkadaş seç, mesajları oku ve yaz."],
         ["İstekler", "Gelen istekleri kabul et ya da reddet; gönderdiğin bekleyen istekleri iptal et. Arama, oyunun kendi aramasıyla her takımı adına göre ve kendi hesaplarını bulur."],
-        ["Engellenenler · Engeli kaldır", "Engellediğin oyuncunun engelini kaldırır."]
+        ["Engellenenler · Engeli kaldır", "Engellediğin oyuncunun engelini kaldırır."],
+        ["Battle Pass · Hesapları oku", "Bütün hesapların aylık Battle Pass durumunu okur (giriş yapmadan, aynı anda): ortak seviye ve XP, Season ve Forge ücretsiz ödül sayısı, günlük / haftalık görevler ve toplanabilir ödül sayısı. Satırdaki Aç düğmesi o hesabın görevlerini (günlük 9, haftalık 3) ilerlemesiyle gösterir."],
+        ["Battle Pass · Ücretsiz ödülleri topla / Topla", "Seviyesi gelmiş ÜCRETSİZ ödüllerin hepsini toplar (hepsi için ya da satırdaki tek hesap için)."]
       ],
       rules: [
-        "\"Tüm hesapların gelen kutusunu topla\": bütün hesapların ödüllü postalarını aynı anda toplar (giriş yapmadan okur, kimse oyundan atılmaz).",
+        "\"Tüm hesapların gelen kutusunu topla\": bütün hesapların ödüllü postalarını aynı anda toplar (giriş yapmadan okur, kimse oyundan atılmaz); ardından bütün hesapların Battle Pass ÜCRETSİZ ödüllerini de toplar. Sonuç bildiriminde ikisi de görünür.",
+        "Battle Pass: Season ve Forge aynı XP'yi paylaşır (30 seviye, seviye başı 150 XP). XP: giriş 20; PK maçı 10 (günde 5); Professional 10 (günde 2); PVP 5 (günde 6); Friendly, Group, Draft, serbest oyuncu imzası günde bir kez 10; üretim / geliştirme / rafine / büyü 10 (günde 2). Haftalık görev 100 XP (20 PK, 15 PVP, 10 ekipman işlemi). Ücretli kısım ve biletler ASLA kullanılmaz; yalnızca ücretsiz ödüller toplanır.",
         "Okumalar giriş yapmadan yapılır; mesaj gönderme ve istek kabul etme hesabın kendi oturumuyla yapılır, hesap oyundan atılmaz.",
         "Uygulama her dakika bütün hesaplarda yeni istek, okunmamış mesaj ve ödüllü posta arar; varsa sol menüde sayı çıkar, Aktivite'ye yazılır ve Windows bildirimi gelir.",
         "Oyun sohbet geçmişini her gün 19:00 civarında siler; uygulama gördüğü mesajları saklar, böylece önceki günün sohbeti de okunabilir.",
@@ -363,7 +366,7 @@ export const GUIDE_TR = {
     },
     {
       id: "daily", icon: "📅", name: "Günlük İşler",
-      what: "Günlük modların hepsi bir sayfada, sekmeler halinde: Go-up, Professional, Daily Boss, Elite Ascent, Big 3 (Magic Team), Prop, Daily Quiz, Cheer, Chat ve Daily Slot. Hepsi tarayıcı açmadan çalışır.",
+      what: "Günlük modların hepsi bir sayfada, sekmeler halinde: Go-up, Professional, Daily Boss, Elite Ascent, Secret Arena, Big 3 (Magic Team), Prop, Daily Quiz, Cheer, Chat ve Daily Slot. Hepsi tarayıcı açmadan çalışır.",
       steps: [
         "Üstten sekmeyi seç.",
         "Hesapları seç ve sekmenin Başlat düğmesine bas.",
@@ -371,12 +374,14 @@ export const GUIDE_TR = {
       ],
       buttons: [
         ["Seçili hesapların ilerlemesini sıfırla","Tablonun altındaki düğme. Elite Ascent'te seçili hesaplar 1. kata döner; Professional'da konferans seçimi ve 82 maçlık yeni sezon baştan başlar (playoff'taysa önce playoff sıfırlanır). Önce hesapların listesiyle “Emin misin?” diye sorar; seçili hesapların hepsinde aynı anda yapılır. Geri alınamaz; o mod çalışırken kullanılamaz."],
+        ["Son 3 gün G / M ve mağlubiyete göre seç","Elite Ascent tablosundaki sütun, her hesabın son 3 oyun gününde (bugün dahil; gün 19:00 TR'de döner) kazandığı / kaybettiği maçları sayar; maçı sekme, Toplu Başlat ya da zamanlama başlatsa da sayılır. Tablonun altındaki “Son 3 günde [N] ve üzeri mağlubiyet alan hesapları seç” düğmesi (N: 1-6, hatırlanır) o kadar ya da daha çok mağlubiyeti olan hesapları seçer; seçimi sıfırlama ve başlatma düğmeleriyle kullanabilirsin."],
         ["Toplu Başlat", "Her hesap tikli sistemleri yukarıdan aşağıya sırayla yapar; bir sistemi biten hesap diğerlerini beklemeden kendi sıradaki sistemine geçer, bu yüzden aynı anda birden çok sistem çalışabilir ve her satırda kaç hesabın bittiği görünür. Her satırdaki “Hesaplar” düğmesiyle o sisteme ayrı hesap listesi seçilir (ör. Quiz ve Slot tüm hesaplar, bazı maç modları 20–30 hesap); “Ortak” yazan sistemler en alttaki ortak hesap seçimini kullanır, “Ortak listeyi kullan” kendi listesini kaldırır. Auto Play, hesabın son sistemi bitince yeniden başlar."],
         ["Daily Slot", "Daily Sign-in penceresindeki günlük slot (günde 1 çevirme, 3 ödül). “Durumu tara” hiçbir hesaba giriş yapmadan bugün çevrilip çevrilmediğini ve çevrilmişse kazanılan 3 ödülü gösterir (oyunda kendin çevirdiğin hesaplar dahil). “Hepsini çevir” çevrilmemiş seçili hesaplarda slotu çevirir: hesabın uygulamada açık bağlantısı varsa onu kullanır, Auto Play maçtaysa maç bitince çevirir, yoksa giriş yapar. Üstte bugünün ödüllerinin toplamı, en altta ödül havuzu ve şansları görünür."],
         ["Go-up", "Seçili hesaplar günlük 2 hakkı bitene kadar kuyruğa girip puan maçı yapar; “Tümü aynı anda” ya da “Sırayla” (hesaplar arası bekleme) seçilir. Lig, sezon ve toplam puan tabloda."],
         ["Professional", "Sezon ve playoff maçlarını günlük hak bitene kadar oynar; hak bitince maç kartıyla Props yenilemesi yapılır (günde en fazla 2). Hall of Fame'de rakibi sen seçersin; playoff şampiyonu hesapta “Hall of Fame'i başlat” ile yeni sezon açılır."],
         ["Daily Boss", "Her hesap seçtiğin boss ile günlük 2 hakkını oynar; seviyesi yetmeyen boss seçilemez. “Hepsine uygula” her hesaba en güçlü uygun boss'u seçer."],
         ["Elite Ascent", "Her hesap bulunduğu kattaki botla oynar, kazanırsa üst kata çıkar; günlük 2 bedava hak."],
+        ["Secret Arena", "Haftalık 10 aşamalı merdiven (Lv 30+, 2 saatlik süre ilk maçla başlar). Her hesap için başlangıç zorluğu seçilir (Normal / Güçlü / X Team; seçilmezse en düşük), \"Seçililere / Hepsine uygula\" yardımcısı vardır. Aşama her maçtan sonra oyundan okunur (bir galibiyet iki aşama atlatabilir). Üst üste kayıp (varsayılan 2) zorluğu bir kademe düşürür ve sayacı sıfırlar; en düşük zorlukta hesap oynamaya devam eder, durdurma sınırında (varsayılan 3) durur. Galibiyet sayacı sıfırlar. İki sayı değiştirilebilir ve hatırlanır. 10. aşama bitince ya da sınıra gelince hesap durur; Lv 30 altı ve haftalık turu bitmiş hesaplar nedeni yazılarak atlanır. 4 / 7 / 10. aşama ödüllerini oyun kendisi verir. Toplu Başlat'ın da bir adımıdır."],
         ["Big 3 (Magic Team)", "Lv 15 ve Ofis'te aktif üçlü MIAMI ve PHILADELPHIA botlarını yener, ödül kendiliğinden alınır."],
         ["Prop", "Maçtaki takımın ilk 5'ine devre arasında su şişesiyle stamina basar: staminası 75 ve altındaysa +30, 76–94 arasındaysa +10; 95'e gelince durur. Örnek: 15 staminalı oyuncuya 3 × +30, 55 staminalıya +30 sonra +10."],
         ["Prop · toplu seçim", "Soldaki kutularla hesapları seç (ya da “Tümünü seç”), “Seçilenlere bas” hepsinde aynı anda prop basmayı başlatır; “Seçilenleri durdur” çalışanları durdurur."],
@@ -506,17 +511,17 @@ export const GUIDE_TR = {
         "Ne aktarılacağını seç (APK, TIX ya da ikisi), en az APK / TIX değerini ve main'in alacağı oyuncuların en yüksek maaşını (varsayılan 50 TK) gir.",
         "“Aktarımı başlat”a bas; canlı durumdan ve sonra rapordan takip et."
       ],
-      buttons: [["Hesaplama / Hesapla","Seçimlere göre kaç APK / TIX aktarılacağını anında gösterir: uygun hesap sayısı, gönderilecek toplam, kesinti (oyun her satıştan max(3, %5) keser) ve main'e geçecek miktar. Başta uygulamadaki bakiyeler kullanılır; “Hesapla” seçili bütün hesapları aynı anda canlı okur ve bekleyen satışları da katar. Hesap ayrıntısı açılır tabloda."], ["Aktarımı başlat", "Seçili hesaplardaki Auto Play'i durdurur, aktarımı yapar, bitince yeniden başlatır."], ["Durdur", "Yarıda durdurur; o ana kadarki aktarımlar ve bakiyeler raporda görünür."], ["Scout yetmezse Harcayıcılardan takasla al", "Açıksa main'in Scout'u ve arkadaşlarının Scout'ları yetmediğinde Harcayıcılar sırayla açılır ve ucuz oyuncu verir."]],
+      buttons: [["Hesaplama / Hesapla","Seçimlere göre kaç APK / TIX aktarılacağını anında gösterir: uygun hesap sayısı, gönderilecek toplam, kesinti (oyun her satıştan max(3, %5) keser) ve main'e geçecek miktar. Başta uygulamadaki bakiyeler kullanılır; “Hesapla” seçili bütün hesapları aynı anda canlı okur ve bekleyen satışları da katar. Hesap ayrıntısı açılır tabloda."], ["Aktarımı başlat", "Seçili hesaplardaki Auto Play'i durdurur, aktarımı yapar, bitince yeniden başlatır."], ["Durdur", "Yarıda durdurur; o ana kadarki aktarımlar ve bakiyeler raporda görünür."], ["Scout yetmezse diğer tüm hesaplardan takasla al", "Açıksa main'in Scout'u ve arkadaşlarının Scout'ları yetmediğinde diğer bütün hesaplar (yalnız Harcayıcılar değil; seçili yan hesaplar da) en çok 200'er hesaplık gruplar halinde açılır, kendi ve arkadaşlarının Scout'larından ucuz oyuncu alıp main'e takasla verir. Auto Trade'in kullandığı hesaplar atlanır; bu hesapların Auto Play'i yalnızca yardım ettikleri sürece durdurulur."], ["Yan hesaplara geçen oyuncuları karta çevir", "Varsayılan kapalı. Açıksa satışlar toplanmadan hemen önce yan hesapların aldığı oyuncular takasla main'e geri verilir ve main onları yıldız karta çevirir. Main'in TK'si oyuncuların maaşına yetmelidir, kadrosunda yer olmalıdır; olmayanlar yan hesapta kalır. Seçim hatırlanır."]],
       rules: [
         "Önce seçili bütün hesapların satışları toplanır (toplanan oyuncular raporun altındaki tabloda görünür), sonra bakiyeler okunur.",
         "En az değerin altında kalan ya da kadrosu dolu olan hesap uygun sayılmaz ve atlanır; seçim yaparken “şu anki bakiyelere göre uygun” sayısı görünür.",
         "Her uygun hesap için main'in bir ucuz oyuncusu, o hesabın bütün bakiyesi kadar fiyata pazara konur. Hangi hesabın hangi ilanı alacağı baştan bellidir; aynı bakiyeli hesaplar karışmaz.",
-        "Ucuz oyuncular sırasıyla: main'in kendi Scout'u (Callback hiç kullanılmaz), main'in arkadaşlarının Scout'ları, sonra Harcayıcılar (kendi ve arkadaşlarının Scout'larından alıp main'e takasla verir).",
+        "Ucuz oyuncular sırasıyla: main'in kendi Scout'u (Callback hiç kullanılmaz), main'in arkadaşlarının Scout'ları, sonra diğer bütün hesaplar (Harcayıcılar önce; kendi ve arkadaşlarının Scout'larından alıp main'e takasla verir). Eskiden yalnızca seçili olmayan Harcayıcılar kullanılıyordu; hepsi yan hesap seçilince hiçbiri yardım etmiyordu.",
         "Main her oyuncuyu hemen listelediği için kadrosu hiç dolmaz; 20 hesaptan aktarım da yapılabilir. Main'de en az 1 boş yer olmalı.",
         "Bütün hesaplar kendi ilanlarını aynı anda alır; almadan önce ilanın main'e ait, doğru oyuncu ve doğru fiyat olduğu kontrol edilir. Sonra main satışları toplar.",
         "Oyun her satıştan max(3, %5) keser. Rapordaki “Main'e geçen” ve “Kesinti” oyunun bildirdiği gerçek rakamlardır; gönderilenlerin toplamı main'e geçenle aynı değildir.",
         "Kartlar sayfasında rolü olan oyuncular (Kart, Satılabilir, Stok…) bu iş için kullanılmaz.",
-        "Alınan ucuz oyuncular alan hesapların kadrosunda kalır. Kimsenin almadığı ilan pazardan geri çekilir.",
+        "Alınan ucuz oyuncular alan hesapların kadrosunda kalır (karta çevirme seçeneği açıksa main'e geri verilip karta çevrilir). Kimsenin almadığı ilan pazardan geri çekilir.",
         "Seçtiğin değerler bir dahaki sefere hatırlanır."
       ],
       tips: ["Rapor: üstte para birimi başına main'e geçen net miktar, gönderilen ve toplam kesinti; altında hesap başına önce → sonra bakiyeler, her aktarımın oyuncusu ve kaynağı, en altta baştaki satışlar."],
@@ -624,6 +629,8 @@ export const GUIDE_TR = {
         ["✎ (fiyat)","Oyuncunun normal ve %5 indirimli fiyatını, “indirimsizse kov” seçeneğiyle birlikte buradan değiştirir. Fiyat Auto Trade fiyatlandırmasına yazılır; Auto Trade de aynı fiyatı kullanır."],
         ["Lv30+ hesap alsın","Oyuncuyu yalnızca 30. seviye ve üstü bir hesap alır (%5 maaş indirimi şansı)."],
         ["Adet","Bu oyuncudan en fazla kaç tane alınacağı; boş bırakılırsa sınırsız."],
+        ["Bekleyenler","Arkadaş Scout'undan oyuncu yalnızca Scout yenilenmeden önceki son 10 dakikada alınabilir (Scout 30 dakikada bir yenilenir; oyun aksi halde “yalnızca son 10 dakikada imzalayabilirsin” diye reddeder). Listendeki oyuncu bu aralık dışında görülünce burada bekler: oyuncu, Scout sahibi, alacak hesap ve pencereye kalan süre. Yenilenme zamanı oyundan bir kez okunur, sonra tek bir zamanlayıcı sayar (sürekli sorgu yok, çok hesapta da hafif). Pencere açılınca Scout bir kez okunur: oyuncu hâlâ varsa alınıp her zamanki gibi listelenir, yoksa ya da Scout yenilendiyse tablodan çıkar."],
+        ["Start · hesap seçimi","Start'a basınca iki seçim sorulur ve hatırlanır: hangi hesaplarla çalışılacağı (Scout'ları izlenir, oyuncuyu onlar alır) ve hangi hesapların pazara listeleyebileceği. Listeleyemeyen bir hesap aldığı oyuncuyu takasla listeleyebilen bir hesaba verir (Main → yan hesap ile aynı takas), o koyar."],
         ["Alınamayanlar","Görülüp alınamayan oyuncular ve sebebi (uygun hesap yok, Lv30+ arkadaş yok, hata)."]
       ],
       rules: ["Oyuncu imzalayabilecek bütün hesapların kadrosunda zaten varsa (oyun aynı oyuncuyu ikinci kez almaya izin vermez) “kadroda var” yöntemi kullanılır: önce yan hesaplar, Main en son. Seçilen hesap kendi kopyasının ekipmanını, skill'ini ve dizilişini not edip çıkarır, kopyayı 9.999.999 TIX'e pazara park eder, yeni oyuncuyu imzalayıp pazara koyar (ya da yan hesaba verir), sonra kendi kopyasını pazardan geri alıp ekipmanını, skill'ini ve dizilişini geri takar.", "Scout'lar giriş yapmadan okunur (kimse oyundan atılmaz); her Scout 30 dakikada yenilendiği anda tekrar bakılır.","Alıcı sırası: Scout bizim hesabımızınsa ve TK'sı yetiyorsa o; yetmezse TK'sı yeten bir arkadaş hesabımız; o da yoksa TK'sı yeten bir hesabımız onunla arkadaş olup alır. Başka birinin Scout'undan yalnızca onun arkadaşı olan hesabımız alabilir; yoksa alınmaz ve uyarı yazılır.","Ana hesap mevcut arkadaşlıklarıyla ve kendi Scout'uyla alabilir; ana hesabın arkadaş listesi değiştirilmez. Auto Trade'in o an kullandığı ya da Auto Play'i tarayıcıda çalışan hesaplar alıcı olmaz.","Secret oyuncular fiyatlarından tanınır. Uygulama kapanıp açılınca Scout Avcısı kaldığı yerden devam eder.", "Scout sayfası artık Scout Avcısı'nın \"Scout\" sekmesi.", "“Alınamayanlar” tablosu gerçek sebebi yazar: Scout'un sahibi bizden değil ve arkadaşı da yoksa bunu, aksi halde kaç hesabın TK'sının yetmediğini, kaçının başka işte meşgul olduğunu, kaçının kadrosunun dolu olduğunu."],
@@ -647,6 +654,7 @@ export const GUIDE_TR = {
         ["Anestezi · Seçililere Anestezi kullan","Seçili sakat oyunculara (Tümünü seç / Sadece ilk beş) oyuncu başına girilen adette Anestezi kullanır; seçili hesapların hepsinde aynı anda. Anestezisi olmayan hesabın satırında “Anestezi yok” yazar ve seçilemez. İyileştirme geçicidir."],
         ["Anestezi · Sakat hesapları sırayla aç","İlk beşinde sakat oyuncu olan hesapları (ya da seçtiğin satırların hesaplarını) görünür tarayıcıda, kayıtlı şifreyle açar; “Aynı anda” kadar pencere açık kalır, birini kapatınca sıradaki açılır. Açık hesabın diğer işleri pencere kapanana kadar bekler, böylece uygulama oturumu kapatmaz. “Durdur” sırayı boşaltır ve açık pencereleri kapatır."],
         ["Anestezi · Yedekle değiştir","Seçili hesaplarda ilk beşteki sakat oyuncuyu yedekteki sağlam bir oyuncuyla değiştirir (o mevkiyi oynayabilen önce). Oyuncu iyileşince ilk beşe geri konur."],
+        ["Anestezi · Karar tablosu","Her sakat oyuncunun satırında değer, maaş, Base ve Auto Trade pazar fiyatı görünür; satırdan “pazara at / kov / hiçbir şey” seçilir. “S- ve üzeri → pazara at, diğerleri → kov” gibi toplu kural düğmeleri seçili satırlara (seçili yoksa hepsine) uygulanır; not sırası D- … S+. “Kararları uygula” ilk beşteki sakatın yerine yeni oyuncu alır (önce kendi Scout'u; arkadaş Scout'u yalnızca yenilenmeye son 10 dakika kala alınabildiği için, uygun oyuncu yalnızca onlardaysa kayda “ilk pencere N dk sonra” yazılır ve yedekle değiştirme denenir), yedekteki sakatı doğrudan pazara koyar ya da kovar."],
         ["Anestezi · Otomatik ayarlar","“Sakat ilk beş oyuncuyu sağlam yedekle otomatik değiştir” varsayılan açık. “Anesteziyi otomatik kullan” varsayılan kapalı; açınca hangi hesaplarda kullanılacağını sorar. Bir maç sakatlık yüzünden başlamazsa uygulama bunları kendisi dener."]
       ],
       rules: ["Sakatlık: ilk beşte iyileştirilmemiş sakat oyuncu varken oyun hiçbir maçı başlatmaz. Uygulama bunu tanır; hatayı bir kez kaydeder, önce otomatik çözüm dener (yedekle değiştirme, açıksa Anestezi). Çözemezse o hesabın Auto Play'i hata vererek durur: satırında kırmızı “Sakat oyuncu” ve “Anesteziye git” düğmesi görünür, ekranda da duran hesapları listeleyen bir uyarı açılır. İyileştirdikten ya da ilk beşe sağlıklı oyuncu koyduktan sonra Auto Play'i tekrar başlat.", "Uygulamanın kullandığı eşyaların bitiş saati saklanır, kalan süre giriş yapmadan görünür.","Okuma ve kullanma bütün hesaplarda aynı anda yapılır (141 hesabın çantası ~2–3 saniyede okunur). Tarayıcı açılmadığı için RAM harcamaz; PVP, Go-up, Boss, Ofis, Kadrolar, Pazar, Cheer ve Slot da artık böyle çalışır."],
@@ -670,6 +678,7 @@ export const GUIDE_TR = {
       rules: [
         "Koleksiyon parçayı yalnızca tam istenen + seviyesinde kabul eder.",
         "Basma sırasında Refine Stone biterse işlem durur ve “Son basma raporu” çıkar.",
+        "Enhance sınırı +20 (her seviye +%10). Deneme başına taş: +1..+12 için 1, +13..+15 için 10, +16..+20 için 15; başarısız deneme de aynı taşı harcar. Koleksiyon Hazırla planı ve toplu basma bu tarifeye göre taş yetip yetmediğini hesaplar.",
         "Bilet isteyen shuffle ve slot açma hiç kullanılmaz.",
         "Ekipman işleri hesaba giriş ister; o hesap oyunda açıksa oradan çıkar.",
         "Materyal yükseltmede Uncommon'daki tarif Common'ı Uncommon yapar, Rare'deki Uncommon'ı Rare yapar: Fabric 10'a 1, Refine Stone Common'dan Rare'e kadar 4'e 1, sonrasında 10'a 1.",
@@ -715,7 +724,7 @@ export const GUIDE_TR = {
         //@only(basic) ["Hazır filtreler ve filtre grupları", "Oyuncu, Maaş, Fiyat ve Base başlıkları; Sıfırla hepsini temizler."],
         ["Satın Al ▾", "Hesaplar ilanın para birimine göre çoktan aza sıralanır; parası yetmeyen soluk görünür."],
         ["Satın alınanlar", "Fiyat ve para birimi verip listele; pazardaysa fiyatı güncellenir. Hepsini temizle, listedeki kayıtları siler (oyunculara dokunmaz)."],
-        ["Hepsini al / Hepsini al ve karta çevir", "Yalnızca seçili ilanlar için çalışır (seçim yokken görünmez). Basınca alacak hesabı seçersin; her hesabın kaç ilana yettiği yazar. İlanlar sırayla tek tek alınır; hesabın APK / TIX'i bir ilana yetmeyince orada durur. Karta çevir seçeneğinde her oyuncu alındıktan 1 saniye sonra yıldız karta çevrilir, sonra sıradaki alınır; oyun \"bekle\" derse söylediği süre kadar bekleyip yeniden dener. Durdur ile yarıda kesebilirsin."],
+        ["Hepsini al / Hepsini al ve karta çevir", "Yalnızca seçili ilanlar için çalışır (seçim yokken görünmez). Basınca alacak hesabı seçersin; her hesabın kaç ilana yettiği yazar. İlanlar sırayla tek tek alınır; hesabın APK / TIX'i bir ilana yetmeyince orada durur. Karta çevir seçeneğinde oyunun \"Satın al ve Make\" yolu kullanılır: ilan fiyatı ödenir, oyuncu yerine Lv1 yıldız kartı gelir; kadro değişmez, kadroda zaten olan oyuncu da alınabilir (eski \"al, sonra karta çevir\" yolu yalnızca oyun yanıtında kartı bildirmezse yedek olarak kalır). Oyun \"bekle\" derse söylediği süre kadar bekleyip yeniden dener. Durdur ile yarıda kesebilirsin."],
         ["Karta çevir", "Yalnızca Main ile alınanlarda; maaşı değerinin çok altındaysa ya da Base oyuncuysa önce uyarır."],
         ["Auto Buy etiketleri", "Şartı karşılayanlar, İzleniyor · maaş eşleşti, İzleniyor, İzlenmeyenler."] // @strip(basic)
       ],

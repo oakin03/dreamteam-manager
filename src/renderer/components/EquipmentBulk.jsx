@@ -121,7 +121,7 @@ export function ManyPanel({ mode, gear, t, busy, last }) {
     <b>{x.manyTitle[mode]}</b>
     <p className="eq-hint">{x.manyHint[mode]}</p>
     <div className="eq-row">
-      <label><span>{x.target[mode]}</span><input type="number" min="1" max={mode === 'enhance' ? 12 : 100} value={target} onChange={e => setTarget(e.target.value)} /></label>
+      <label><span>{x.target[mode]}</span><input type="number" min="1" max={mode === 'enhance' ? 20 : 100} value={target} onChange={e => setTarget(e.target.value)} /></label>
       {mode === 'enchant' && <label><span>{x.maxTries}</span><input type="number" min="1" value={maxTries} onChange={e => setMaxTries(e.target.value)} /></label>}
       <button className="btn primary" disabled={busy || !ordered.length || !(Number(target) >= 1)} onClick={() => api.equipment.many({ ids: ordered, mode, target: Number(target), maxTries: Number(maxTries) }).catch(() => {})}>{fill(x.manyRun, { n: ordered.length })}</button>
     </div>

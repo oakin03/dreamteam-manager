@@ -40,7 +40,7 @@ const TEXT = {
     craftGear: 'Ekipman üret', craftMaterial: 'Materyal yükselt', count: 'Adet', craft: 'Üret', needs: 'Gerekenler', have: 'var', exclusive: 'Oyuncuya özel',
     pickItem: 'Ekipman seç', current: 'Şu an', successRate: 'Başarı', oneTry: '1 kez bas', untilLevel: '+{level} olana kadar bas', target: 'Hedef',
     enchantHint: 'Sadece Epic, Legendary ve Mythic ekipman. Her deneme 1 Scroll of Enhancement harcar; değerler rastgele değişir.', noRecipes: 'Bu tür ve nadirlikte tarif yok.', doEnchant: 'Enchant', lastEnchant: 'Son sonuç: %{pct} · ATK {off} · DEF {def}',
-    enhanceHint: 'Her deneme ekipmanın nadirliğindeki Refine Stone\'u harcar. Başarısız deneme seviyeyi düşürmez.', reportTitle: 'Son basma raporu', reportLine: '+{from} → +{level} · {tries} deneme · {fails} başarısız', reportNoStone: '{rarity} Refine Stone bitti; basma burada durdu. Taş ekleyince kaldığın yerden devam edebilirsin.', reportOk: 'Hedef seviyeye ulaşıldı.', eventRewards: 'Etkinlik ödülü alınan basma: {count}',
+    enhanceHint: 'Her deneme ekipmanın nadirliğindeki Refine Stone\'u harcar: +1..+12 için 1, +13..+15 için 10, +16..+20 için 15 taş (en çok +20). Başarısız deneme seviyeyi düşürmez, taşı yine harcar.', reportTitle: 'Son basma raporu', reportLine: '+{from} → +{level} · {tries} deneme · {fails} başarısız', reportNoStone: '{rarity} Refine Stone bitti; basma burada durdu. Taş ekleyince kaldığın yerden devam edebilirsin.', reportOk: 'Hedef seviyeye ulaşıldı.', eventRewards: 'Etkinlik ödülü alınan basma: {count}',
     refineHint: 'Refine Ore harcar. Yüksek seviyelerde başarısız olursa seviye düşebilir.', nextRefine: 'Sonraki: Refine {level} · başarı %{rate} · {cost} Ore · düşme şansı %{down}', doRefine: 'Refine',
     setsDone: 'Tamamlanan', setsOpen: 'Devam eden', setsReady: 'Teslime hazır', search: 'Ara', bonus: 'Bonus', status: 'Durum', register: 'Teslim et', prepare: 'Hazırla',
     complete: 'Tamamlandı', ready: '{count} parça teslime hazır', open: '{done}/{total} teslim edildi',
@@ -58,7 +58,7 @@ const TEXT = {
     craftGear: 'Craft equipment', craftMaterial: 'Upgrade materials', count: 'Count', craft: 'Craft', needs: 'Needs', have: 'owned', exclusive: 'Player exclusive',
     pickItem: 'Select equipment', current: 'Now', successRate: 'Success', oneTry: 'Enhance once', untilLevel: 'Enhance until +{level}', target: 'Target',
     enchantHint: 'Epic, Legendary and Mythic gear only. Each try uses 1 Scroll of Enhancement; the values change randomly.', noRecipes: 'No recipes for this type and rarity.', doEnchant: 'Enchant', lastEnchant: 'Last result: {pct}% · ATK {off} · DEF {def}',
-    enhanceHint: 'Each try uses a Refine Stone of the item\'s rarity. A failed try keeps the level.', reportTitle: 'Last enhance report', reportLine: '+{from} → +{level} · {tries} tries · {fails} failed', reportNoStone: '{rarity} Refine Stone ran out; enhancing stopped here. Add stones to continue from this level.', reportOk: 'Target level reached.', eventRewards: 'Tries with an event reward: {count}',
+    enhanceHint: 'Each try uses Refine Stones of the item\'s rarity: 1 for +1..+12, 10 for +13..+15, 15 for +16..+20 (max +20). A failed try keeps the level and still costs the stones.', reportTitle: 'Last enhance report', reportLine: '+{from} → +{level} · {tries} tries · {fails} failed', reportNoStone: '{rarity} Refine Stone ran out; enhancing stopped here. Add stones to continue from this level.', reportOk: 'Target level reached.', eventRewards: 'Tries with an event reward: {count}',
     refineHint: 'Uses Refine Ore. At high levels a failure can lower the level.', nextRefine: 'Next: Refine {level} · {rate}% success · {cost} Ore · {down}% downgrade', doRefine: 'Refine',
     setsDone: 'Completed', setsOpen: 'In progress', setsReady: 'Ready to register', search: 'Search', bonus: 'Bonus', status: 'Status', register: 'Register', prepare: 'Prepare',
     complete: 'Completed', ready: '{count} piece(s) ready', open: '{done}/{total} registered',
@@ -276,7 +276,7 @@ function EnhanceTab({ gear, m, x, busy, run, selected, setSelected, eventRewards
       <p>{x.current}: <b>+{g.level}</b> · {x.successRate}: <b>{rate == null ? '…' : `%${rate}`}</b> · {rarityName(g.rarity)} {x.stone}: <b>{num(m.stone[g.rarity] || 0)}</b></p>
       <div className="eq-row">
         <button className="btn primary" disabled={busy || rate === 0} onClick={() => run(() => window.dreamteam.equipment.enhance(g.id, null))}>{x.oneTry}</button>
-        <label><span>{x.target}</span><input type="number" min={g.level + 1} max="12" value={target} placeholder={`+${g.level + 1}`} onChange={e => setTarget(e.target.value)} /></label>
+        <label><span>{x.target}</span><input type="number" min={g.level + 1} max="20" value={target} placeholder={`+${g.level + 1}`} onChange={e => setTarget(e.target.value)} /></label>
         <button className="btn success" disabled={busy || rate === 0} onClick={() => run(() => window.dreamteam.equipment.enhance(g.id, goal))}>{fill(x.untilLevel, { level: goal })}</button>
       </div>
     </>}

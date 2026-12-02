@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useGroupedRows, groupRowOf } from './AccountGroups';
 import SortTable from './SortTable';
 import { filOf } from '../i18n-fil';
 import InjuryMark from './InjuryMark';
@@ -25,6 +26,8 @@ const TEXT = {
     accountsN: '{n} hesap', edit: 'Hesapları seç', pickTitle: 'Hangi hesaplarda kullanılsın?', selectAllAcc: 'Tümünü seç', selectNone: 'Hiçbiri', saveAcc: 'Kaydet', accSearch: 'Hesap ara…',
     editPrice: 'Fiyatı düzenle', priceTitle: '{name} · fiyat', priceNote: 'Auto Trade fiyatlandırmasına kaydedilir; Auto Trade de bu fiyatı kullanır.', fireOpt: 'İndirimsizse kov (yalnızca %5 indirimli fiyat kullanılır)',
     reasons: { noLv30: 'Bu Scout\'un sahibinin TK\'sı yeten Lv30+ arkadaşı yok', noBuyer: 'Alabilecek hesap yok', noFriend: 'Bu Scout\'un sahibi bizden değil ve hiçbir hesabımız onun arkadaşı değil', error: 'Hata' }, why: { TK: 'hesabın TK\'sı yetmiyor', busy: 'hesap başka işte', full: 'hesabın kadrosu dolu', owned: 'hesapta oyuncu zaten var', unread: 'hesap okunamadı' },
+    waitTitle: 'Bekleyenler', waitHint: 'Arkadaş Scout\'undaki oyuncular yalnızca Scout yenilenmeden önceki son 10 dakikada alınabilir. Listendeki oyuncu bu aralık dışında görülünce burada bekler; süre dolunca Scout bir kez okunur: oyuncu hâlâ oradaysa alınır, yoksa listeden çıkar.', waitEmpty: 'Bekleyen oyuncu yok.', waitOwner: 'Scout sahibi', waitBuyer: 'Alacak hesap', waitLeft: 'Pencereye kalan', waitNow: 'açılıyor…',
+    startNone: 'Her iki listede de en az bir hesap seç.', startTitle: 'Scout Avcısı hesapları', startText: 'Seçimin hatırlanır. Çalışılacak hesaplar: Scout\'ları izlenen ve oyuncuyu alacak hesaplar. Listeleyecek hesaplar: aldığı oyuncuyu pazara koyabilen hesaplar; listeleyemeyen bir hesap oyuncuyu takasla listeleyebilen bir hesaba verir.', startWork: 'Çalışılacak hesaplar', startList: 'Pazara listeleyebilecek hesaplar', startGo: 'Devam',
     from: '{owner} Scout\'u', listed: 'Pazara konanlar', listedHint: 'Scout Avcısı\'nın aldığı ve pazara koyduğu oyuncular; fiyatı buradan değiştirebilirsin.',
     askTitle: 'Fiyatı olmayan oyuncular', askText: 'Bu oyuncuların Auto Trade fiyatlandırmasında fiyatı yok. Alınınca hangi fiyattan pazara konsunlar? (Auto Trade fiyatlandırmasına da kaydedilir.)', askNormal: 'Normal fiyat', askDisc: '%5 indirimle alınırsa', save: 'Kaydet ve başlat', cancel: 'Vazgeç',
     how: [
@@ -34,7 +37,9 @@ const TEXT = {
       'Alınan oyuncu hemen Auto Trade fiyatlandırmasındaki fiyatla pazara konur (%5 indirimle alındıysa indirimli fiyatla). Fiyatı olmayan oyuncular Başlat\'ta sorulur. Secret oyuncular fiyatlarından tanınır.',
       'Auto Trade\'in o an kullandığı ya da Auto Play\'i tarayıcıda çalışan hesaplar alıcı olmaz. Uygulama yeniden açılınca kaldığı yerden devam eder.',
       '"Günlük yenileme haklarını kullan" ve "Callback eşyalarını kullan" varsayılan olarak kapalı. Açınca hangi hesaplarda kullanılacağını seçersin. Seçili bir hesabın kendi Scout\'unda listedeki oyunculardan biri yoksa önce ücretsiz hakla, haklar bitince (izin verildiyse) Callback eşyasıyla Scout yenilenir; her taramada hesap başına en fazla bir yenileme.',
-      'Fiyatların yanındaki ✎ ile fiyat buradan değiştirilir; değişiklik Auto Trade fiyatlandırmasına yazılır, Auto Trade de aynı fiyatı kullanır.'
+      'Fiyatların yanındaki ✎ ile fiyat buradan değiştirilir; değişiklik Auto Trade fiyatlandırmasına yazılır, Auto Trade de aynı fiyatı kullanır.',
+      'Arkadaş Scout\'u (2026-12 güncellemesi): bir arkadaşın Scout\'undan yalnızca yenilenmesine son 10 dakika kala oyuncu alınabilir (Scout 30 dakikada bir yenilenir). Listedeki oyuncu bu aralığın dışında görülünce "Bekleyenler" tablosuna girer (oyuncu, Scout sahibi, alacak hesap, pencereye kalan süre). Yenilenme zamanı oyundan bir kez okunur, sonra uygulama kendisi sayar (sürekli sorgu yok, tek zamanlayıcı). Pencere açılınca Scout bir kez okunur: oyuncu hâlâ varsa alınır ve her zamanki gibi listelenir, yoksa ya da Scout yenilendiyse tablodan çıkar. Kendi hesabının Scout\'u bu kuraldan etkilenmez.',
+      'Start\'a basınca iki seçim sorulur ve hatırlanır: hangi hesaplarla çalışılacağı (Scout\'ları izlenir, oyuncuyu onlar alır) ve hangi hesapların pazara listeleyebileceği. Listeleyemeyen bir hesap aldığı oyuncuyu takasla listeleyebilen bir hesaba verir, o koyar.'
     ]
   },
   en: {
@@ -50,6 +55,8 @@ const TEXT = {
     accountsN: '{n} account(s)', edit: 'Choose accounts', pickTitle: 'On which accounts?', selectAllAcc: 'Select all', selectNone: 'None', saveAcc: 'Save', accSearch: 'Search accounts…',
     editPrice: 'Edit price', priceTitle: '{name} · price', priceNote: "Saved to Auto Trade's pricing; Auto Trade uses this price too.", fireOpt: 'Fire if not 5% off (only the 5%-off price is used)',
     reasons: { noLv30: 'The owner of this Scout has no Lv30+ friend with the TK', noBuyer: 'No account could sign it', noFriend: 'The owner of this Scout is not ours and none of our accounts is its friend', error: 'Error' }, why: { TK: 'short of TK', busy: 'busy in another job', full: 'roster full', owned: 'already has the player', unread: 'not read' },
+    waitTitle: 'Waiting', waitHint: "Players on a friend's Scout can only be signed in the last 10 minutes before that Scout resets. A wanted player seen outside that window waits here; when it opens the Scout is read once: if the player is still there it is signed, otherwise it is removed.", waitEmpty: 'No player is waiting.', waitOwner: "Scout's owner", waitBuyer: 'Buyer account', waitLeft: 'Until the window', waitNow: 'opening…',
+    startNone: 'Pick at least one account in both lists.', startTitle: 'Scout Hunter accounts', startText: 'Your choice is remembered. Accounts to work on: their Scouts are watched and they sign the players. Accounts that may list: they put signed players on the market; an account that cannot list hands the player by trade to one that can.', startWork: 'Accounts to work on', startList: 'Accounts that may list on the market', startGo: 'Continue',
     from: "{owner}'s Scout", listed: 'Listed', listedHint: 'Players Scout Hunter signed and listed; change their price here.',
     askTitle: 'Players without a price', askText: "These players have no price in Auto Trade's pricing. At what price should they be listed once signed? (Saved to Auto Trade's pricing too.)", askNormal: 'Normal price', askDisc: 'If signed 5% off', save: 'Save and start', cancel: 'Cancel',
     how: [
@@ -59,11 +66,29 @@ const TEXT = {
       'A signed player is listed at once at its Auto Trade price (the discounted one when signed 5% off). Players without a price are asked at Start. Secret players are recognised by their price.',
       'An account Auto Trade is using, or whose Auto Play runs in the browser, does not sign. After an app restart it goes on by itself.',
       '"Use the daily refreshes" and "Use Callback items" are off by default. Turning one on asks which accounts may use it. When a chosen account\'s own Scout has no player of the list, its Scout is renewed with a free refresh first and, once those are used up (if allowed), with a Callback item; at most one renewal per account per scan.',
-      'The ✎ next to the prices changes the price here; it is written to Auto Trade\'s pricing and Auto Trade uses the same price.'
+      'The ✎ next to the prices changes the price here; it is written to Auto Trade\'s pricing and Auto Trade uses the same price.',
+      "Friend Scouts (2026-12 update): a player can be signed off a friend's Scout only in the last 10 minutes before it resets (a Scout resets every 30 minutes). A wanted player seen outside that window goes to the \"Waiting\" table (player, Scout's owner, buyer account, time until the window). The reset time is read from the game once, then the app counts by itself (no polling, one timer). When the window opens the Scout is read once: a player still there is signed and listed as usual; a player gone, or a Scout that has reset, leaves the table. An account's own Scout is not affected.",
+      'Start asks two choices and remembers them: which accounts to work on (their Scouts are watched, they sign) and which accounts may list on the market. An account that cannot list hands the signed player by trade to one that can, which lists it.'
     ]
   },
   get fil() { return filOf(this.en); }
 };
+
+// The players waiting for a friend Scout's signing window: counted down here (the app waits with one timer)
+function WaitTable({ x, rows }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { if (!rows.length) return undefined; const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i); }, [rows.length]);
+  const grp = useGroupedRows('hunter-wait');
+  const list = useMemo(() => rows.map(r => ({ ...r, playerName: r.name, id: r.key, accountId: r.buyerId, name: r.buyer })), [rows]);
+  const left = ms => { if (ms <= 0) return x.waitNow; const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  return <>
+    <div className="at2-section-head"><h3 className="section-title">{x.waitTitle}</h3><small className="muted-text">{rows.length}</small></div>
+    <small className="muted-text">{x.waitHint}</small>
+    <div className="panel table-panel">{rows.length ? <SortTable><thead><tr><th>{x.player}</th><th>{x.waitOwner}</th><th>{x.waitBuyer}</th><th>{x.waitLeft}</th></tr></thead>
+      <tbody>{grp(list, r => <tr key={r.key}><td><b>{r.playerName}</b>{r.price ? <small className="muted-text"> · {num(r.price)} TK</small> : null}</td><td>{r.owner}</td><td>{r.buyer}</td><td className="num">{left(r.opensAt - now)}</td></tr>, groupRowOf(4))}</tbody></SortTable>
+      : <p className="muted-text dp-pad">{x.waitEmpty}</p>}</div>
+  </>;
+}
 
 export default function HunterPage({ state, t, toast, scout = null, tab: openTab = null }) {
   const x = TEXT[t.lang] || TEXT.en;
@@ -103,9 +128,17 @@ export default function HunterPage({ state, t, toast, scout = null, tab: openTab
   }, [q, h.watch, state.players]);
   const priceOf = id => pricing.players?.[id] || {};
   const missing = h.watch.filter(w => w.enabled !== false && !priceOf(w.playerId).price && !priceOf(w.playerId).fireNoDisc);
-  const start = () => {
-    if (missing.length) setAsk({ rows: missing.map(w => ({ id: w.playerId, name: w.name, price: '', currency: 'TIX', discPrice: '', discCurrency: 'TIX' })) });
-    else run(() => api.hunter.start());
+  const [startSel, setStartSel] = useState(null); // { work: Set, list: Set, q } — chosen at Start, remembered
+  const openStart = () => { const all = accounts.map(a => a.id); setStartSel({ work: new Set(h.work || all), list: new Set(h.listers || all), q: '' }); };
+  const start = opts => {
+    if (missing.length) setAsk({ opts, rows: missing.map(w => ({ id: w.playerId, name: w.name, price: '', currency: 'TIX', discPrice: '', discCurrency: 'TIX' })) });
+    else run(() => api.hunter.start(opts));
+  };
+  const confirmStart = () => {
+    if (!startSel.work.size || !startSel.list.size) { toast(x.startNone, 'error'); return; }
+    const opts = { work: [...startSel.work], listers: [...startSel.list] };
+    setStartSel(null);
+    start(opts);
   };
   const saveAndStart = () => run(async () => {
     const bad = ask.rows.find(r => !(Number(r.price) >= 1));
@@ -113,10 +146,11 @@ export default function HunterPage({ state, t, toast, scout = null, tab: openTab
     const players = { ...(pricing.players || {}) };
     for (const r of ask.rows) players[r.id] = { ...(players[r.id] || {}), price: Math.floor(Number(r.price)), currency: r.currency, ...(Number(r.discPrice) >= 1 ? { discPrice: Math.floor(Number(r.discPrice)), discCurrency: r.discCurrency } : {}) };
     await api.autoTrade.savePricing({ defaults: pricing.defaults, players });
+    const opts = ask.opts;
     setAsk(null);
-    await api.hunter.start();
+    await api.hunter.start(opts);
   });
-  const setRow = (i, patch) => setAsk(a => ({ rows: a.rows.map((r, j) => (j === i ? { ...r, ...patch } : r)) }));
+  const setRow = (i, patch) => setAsk(a => ({ ...a, rows: a.rows.map((r, j) => (j === i ? { ...r, ...patch } : r)) }));
   const fmtPrice = (p, c) => (p ? `${num(p)} ${c || ''}` : null);
 
   // tabs under the title, like Günlük İşler (user 2026-11-13)
@@ -124,7 +158,7 @@ export default function HunterPage({ state, t, toast, scout = null, tab: openTab
   return <div className="page hunter-page">
     <div className="page-title"><div><h1>{x.title}</h1><span className="subtitle">{x.subtitle}</span></div>
       <div className="toolbar">{h.running ? <button className="btn danger-soft" onClick={() => run(() => api.hunter.stop())}>{x.stop}</button>
-        : <button className="btn primary" disabled={!h.watch.some(w => w.enabled !== false)} onClick={start}>{x.start}</button>}</div></div>
+        : <button className="btn primary" disabled={!h.watch.some(w => w.enabled !== false)} onClick={openStart}>{x.start}</button>}</div></div>
 
     {tabs}
     <div className={`panel ab-status ${h.running ? 'ok' : 'muted'}`}>
@@ -159,6 +193,8 @@ export default function HunterPage({ state, t, toast, scout = null, tab: openTab
         <td className="actions"><button className="btn ghost small" onClick={() => run(() => api.hunter.remove([w.playerId]))}>{x.remove}</button></td>
       </tr>; })}</tbody></SortTable> : <div className="empty">{x.empty}</div>}</div>
 
+    <WaitTable x={x} rows={h.waiting || []} />
+
     <div className="at2-section-head"><h3 className="section-title">{x.warnings}</h3>{h.warnings?.length > 0 && <button className="btn ghost small" onClick={() => run(() => api.hunter.clearWarnings())}>{x.clear}</button>}</div>
     <div className="panel table-panel">{h.warnings?.length ? <SortTable><thead><tr><th>{t.lang === 'tr' ? 'Zaman' : 'Time'}</th><th>{x.player}</th><th>Scout</th><th>{t.lang === 'tr' ? 'Sebep' : 'Reason'}</th></tr></thead>
       <tbody>{h.warnings.map((w, i) => <tr key={i}><td>{new Date(w.at).toLocaleTimeString()}</td><td><b>{w.player}</b>{w.price ? <small className="muted-text"> · {num(w.price)} TK</small> : null}</td><td>{fill(x.from, { owner: w.owner })}</td><td className="warn-text">{x.reasons[w.reason] || w.reason}{w.detail ? ` · ${w.reason === 'error' ? w.detail : String(w.detail).split(' · ').map(p => { const [k, n] = p.split(' '); const why = x.why || {}; return why[k] && n ? `${n} ${why[k]}` : p; }).join(' · ')}` : ''}</td></tr>)}</tbody></SortTable>
@@ -178,6 +214,23 @@ export default function HunterPage({ state, t, toast, scout = null, tab: openTab
         {accounts.filter(a => !pq.trim() || a.name.toLowerCase().includes(pq.trim().toLowerCase())).map(a => <label key={a.id} className="check-row"><input type="checkbox" checked={picker.ids.has(a.id)} onChange={e => setPicker(p => { const ids = new Set(p.ids); if (e.target.checked) ids.add(a.id); else ids.delete(a.id); return { ...p, ids }; })} /> {a.name}</label>)}
       </div>
       <div className="modal-actions"><button className="btn ghost" onClick={() => setPicker(null)}>{x.cancel}</button><button className="btn primary" onClick={savePicker}>{x.saveAcc}</button></div>
+    </div></div>}
+
+    {startSel && <div className="modal-backdrop" onClick={() => setStartSel(null)}><div className="modal" style={{ maxWidth: 720 }} onClick={e => e.stopPropagation()}>
+      <div className="modal-head"><b>{x.startTitle}</b></div>
+      <p className="muted-text">{x.startText}</p>
+      <input className="guide-search" placeholder={x.accSearch} value={startSel.q} onChange={e => setStartSel(s => ({ ...s, q: e.target.value }))} />
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+        {[['work', x.startWork], ['list', x.startList]].map(([k, label]) => <div key={k}>
+          <div className="toolbar"><b>{label}</b> <span className="muted-text">{fill(x.accountsN, { n: startSel[k].size })}</span>
+            <button className="btn ghost small" onClick={() => setStartSel(s => ({ ...s, [k]: new Set(accounts.map(a => a.id)) }))}>{x.selectAllAcc}</button>
+            <button className="btn ghost small" onClick={() => setStartSel(s => ({ ...s, [k]: new Set() }))}>{x.selectNone}</button></div>
+          <div style={{ maxHeight: 320, overflow: 'auto', display: 'grid', gap: 2 }}>
+            {accounts.filter(a => !startSel.q.trim() || a.name.toLowerCase().includes(startSel.q.trim().toLowerCase())).map(a => <label key={a.id} className="check-row"><input type="checkbox" checked={startSel[k].has(a.id)} onChange={e => setStartSel(s => { const ids = new Set(s[k]); if (e.target.checked) ids.add(a.id); else ids.delete(a.id); return { ...s, [k]: ids }; })} /> {a.name}</label>)}
+          </div>
+        </div>)}
+      </div>
+      <div className="modal-actions"><button className="btn ghost" onClick={() => setStartSel(null)}>{x.cancel}</button><button className="btn primary" onClick={confirmStart}>{x.startGo}</button></div>
     </div></div>}
 
     {edit && <div className="modal-backdrop" onClick={() => setEdit(null)}><div className="modal" style={{ maxWidth: 480 }} onClick={e => e.stopPropagation()}>

@@ -18,6 +18,7 @@ const FAIL_LOG_EVERY_MS = 60 * 1000;
 // services that run by themselves over every account: they wait behind the user's own jobs
 const BACKGROUND = new Set(['session', 'daily-reward', 'daily-routine', 'daily-slot', 'rotation', 'cheer', 'props', 'friends', 'office', 'magic-team', 'scout-hunter']);
 const { httpLogin } = require('./http-login.cjs');
+const { noteSession } = require('./game-socket.cjs');
 
 // A sign in that did not get an answer (busy server, time out, dropped connection, an error
 // page instead of JSON) — not a refusal of the account.
@@ -130,6 +131,7 @@ class GameSessions {
         try {
           const session = await this._http(account, low);
           this.cache.set(account.id, session);
+          noteSession(session.cookieHeader, session.userId);
           this.accountProfile?.merge?.(account.id, { userId: session.userId });
           return session;
         } catch (error) {
@@ -146,6 +148,7 @@ class GameSessions {
           if (!result?.userId || !result?.cookieHeader) throw new Error('Session or user ID could not be read.');
           const session = { userId: result.userId, cookieHeader: result.cookieHeader };
           this.cache.set(account.id, session);
+          noteSession(session.cookieHeader, session.userId);
           this.accountProfile?.merge?.(account.id, { userId: session.userId });
           return session;
         } finally {
@@ -164,6 +167,7 @@ class GameSessions {
   seed(accountId, session) {
     if (!session?.userId || !session?.cookieHeader) return;
     this.cache.set(accountId, { userId: session.userId, cookieHeader: session.cookieHeader });
+    noteSession(session.cookieHeader, session.userId);
     this.accountProfile?.merge?.(accountId, { userId: session.userId });
   }
 

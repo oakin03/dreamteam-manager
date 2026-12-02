@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const { GameSocket } = require('./game-socket.cjs');
 const { TradeGameAccount, sleep, abortError } = require('./trade-game-client.cjs');
 const R = require('./trade-rules.cjs');
+const { windowRefusal } = require('./friend-network.cjs');
 
 // Kart Fabrikası (user 2026-11-24): a target account gets N cheap players (Scout price ≤ max TK)
 // from side accounts, and every one of them becomes a star card there. Nothing else: no
@@ -276,6 +277,7 @@ class CardFactoryService {
       const r = await signOne(a).catch(error => { if (error?.name === 'AbortError') throw error; return { success: false, message: error.message }; });
       if (!r?.success) {
         const m = String(r?.message || r?.error || 'refused');
+        if (signOne.friend && windowRefusal(r)) return { signed }; // outside the friend's 10-minute window: the rest of the board is refused too
         if (/limit|daily|today|maximum|too many/i.test(m) && signOne.friend) return { signed, blocked: m };
         continue;
       }
@@ -330,6 +332,8 @@ class CardFactoryService {
       if ((seen.get(`${id}:${u}`) || 0) > this.now()) return {};
       const b = await boardOf(u);
       if (!b) return {};
+      // a friend's Scout is signable only in the last 10 minutes before it resets (game 2026-12): read again when it opens
+      if (b.opensIn > 0) { seen.set(`${id}:${u}`, this.now() + b.opensIn * 1000 + 3000); return {}; }
       const cheap = (b.freeAgents || []).filter(a => !a.isSigned && Number(a.baseSalary) > 0 && Number(a.baseSalary) <= this.data.run.config.maxPrice);
       if (!cheap.length) { seen.set(`${id}:${u}`, this.now() + Math.max(FRIEND_SEEN_MS, (Number(b.refreshesIn) || 0) * 1000)); return {}; }
       const sign = Object.assign(a => this.friendNet.signFrom(id, u, a.id, signal), { friend: true, ownerName });

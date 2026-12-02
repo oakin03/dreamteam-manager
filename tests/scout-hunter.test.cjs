@@ -5,14 +5,17 @@ const { ScoutHunter } = require('../src/main/services/scout-hunter.cjs');
 
 // Fake game: boards and friend lists read anonymously; a registered socket signs from its own board
 // and lists; friend signings and friendships go through a fake friend network.
-function setup({ accounts, boards, friends, funds, watch, attempts = {}, items = {}, after = {}, refresh = undefined }) {
+// cooldownMs: time until the boards reset; friend Scouts can be signed only in the last 10 minutes
+// (game 2026-12), so the default is inside the window; 30 min = outside it
+function setup({ accounts, boards, friends, funds, watch, attempts = {}, items = {}, after = {}, refresh = undefined, cooldownMs = 5 * 60e3, extra = {} }) {
   const calls = [];
+  const cooldownEnd = Date.now() + cooldownMs;
   const createSocket = () => {
     const s = new EventEmitter(); s.off = s.removeListener; s.close = () => {}; s.disconnect = () => {}; s.connected = true;
     const push = (ev, data) => setTimeout(() => EventEmitter.prototype.emit.call(s, ev, data), 1);
     s.timeout = () => ({ emit: (event, p, cb) => setTimeout(() => {
       calls.push([event, p?.userId, p?.playerId]);
-      if (event === 'getFreeAgent') return cb(null, { freeAgents: boards[p.userId] || [], attemptsLeft: attempts[p.userId] ?? 0, cooldownEnds: Date.now() + 30 * 60e3 });
+      if (event === 'getFreeAgent') return cb(null, { freeAgents: boards[p.userId] || [], attemptsLeft: attempts[p.userId] ?? 0, cooldownEnds: cooldownEnd });
       if (event === 'CallBackFreeAgent') { if (!(attempts[p.userId] > 0)) return cb(null, { success: false, error: 'No attempts left' }); attempts[p.userId]--; return cb(null, { success: true, freeAgents: after[p.userId] || [], attemptsLeft: attempts[p.userId] }); }
       if (event === 'getCallbackItem') return cb(null, { success: true, quantity: items[p.userId] || 0 });
       if (event === 'useCallbackItem') { if (!(items[p.userId] > 0)) return cb(null, { success: false, error: 'No callback items' }); items[p.userId]--; return cb(null, { success: true, freeAgents: after[p.userId] || [], callbackItems: items[p.userId] }); }
@@ -33,7 +36,7 @@ function setup({ accounts, boards, friends, funds, watch, attempts = {}, items =
     return s;
   };
   const profile = { mainAccountId: 'M', accounts: Object.fromEntries(accounts.map(a => [a.id, { userId: 'u' + a.id, level: a.level }])) };
-  let data = { watch, running: false, warnings: [], ...(refresh ? { refresh } : {}) };
+  let data = { watch, running: false, warnings: [], ...(refresh ? { refresh } : {}), ...extra };
   const store = {
     getAccounts: () => accounts.map(a => ({ id: a.id, name: a.id })),
     getAccountProfile: () => profile,
@@ -52,7 +55,7 @@ function setup({ accounts, boards, friends, funds, watch, attempts = {}, items =
     priceOf: () => ({ price: 999, currency: 'TIX' }), recordListed: e => listed.push(e), tickMs: 1e9
   });
   svc.timer = setInterval(() => {}, 1e9);
-  return { svc, calls, signed, befriended, listed, logs, data: () => data };
+  return { svc, calls, signed, befriended, listed, logs, boards, data: () => data };
 }
 const P = (id, price = 300) => ({ id, name: id.toUpperCase(), baseSalary: price, isSigned: false });
 const W = (playerId, lv30 = false) => ({ playerId, name: playerId, lv30, qty: null, bought: 0, enabled: true });
@@ -163,4 +166,82 @@ test('scout hunter: the player is in every fitting roster → the already-owned 
   await h.svc.tick();
   clearInterval(h.svc.timer);
   assert.deepEqual(calls, [{ buyer: 'B', via: 'friend', swap: true }]);
+});
+
+test('scout hunter: a friend Scout outside its 10-minute window → waits (no refusal, no warning); at the window it is signed once', async () => {
+  const h = setup({ accounts: [{ id: 'A', level: 15 }, { id: 'B', level: 35 }, { id: 'M', level: 40 }], boards: { uA: [P('p1')] }, friends: { uB: ['uA'] }, funds: { A: 10, B: 1000 }, watch: [W('p1', true)], cooldownMs: 30 * 60e3 });
+  await h.svc.tick();
+  assert.equal(h.signed.length, 0, 'not signed outside the window');
+  const w = h.svc.snapshot().waiting;
+  assert.equal(w.length, 1);
+  assert.equal(w[0].buyer, 'B');
+  assert.equal(w[0].owner, 'A');
+  assert.ok(w[0].opensAt > Date.now() + 19 * 60e3 && w[0].opensAt < Date.now() + 21 * 60e3, 'opens 20 minutes before the reset');
+  assert.deepEqual(h.data().warnings, []);
+  assert.ok(h.svc.waitTimer, 'one timer is armed');
+  // a second scan must not queue it again or ask again
+  h.svc.boards.clear();
+  await h.svc.tick();
+  assert.equal(h.svc.snapshot().waiting.length, 1);
+  // the window opens
+  const d = h.data(); d.waiting[0].opensAt = Date.now() - 1; h.svc._save(d);
+  await h.svc._runWaiting();
+  clearInterval(h.svc.timer); clearTimeout(h.svc.waitTimer);
+  assert.deepEqual(h.signed, [['B', 'uA', 'p1']]);
+  assert.equal(h.svc.snapshot().waiting.length, 0);
+  assert.equal(h.listed.length, 1);
+});
+
+test('scout hunter: when the window opens and the player is gone, it leaves the waiting table (nothing signed)', async () => {
+  const h = setup({ accounts: [{ id: 'A', level: 15 }, { id: 'B', level: 35 }, { id: 'M', level: 40 }], boards: { uA: [P('p1')] }, friends: { uB: ['uA'] }, funds: { A: 10, B: 1000 }, watch: [W('p1', true)], cooldownMs: 30 * 60e3 });
+  await h.svc.tick();
+  assert.equal(h.svc.snapshot().waiting.length, 1);
+  h.boards.uA = [];
+  const d = h.data(); d.waiting[0].opensAt = Date.now() - 1; h.svc._save(d);
+  await h.svc._runWaiting();
+  clearInterval(h.svc.timer); clearTimeout(h.svc.waitTimer);
+  assert.equal(h.signed.length, 0);
+  assert.equal(h.svc.snapshot().waiting.length, 0);
+});
+
+test('scout hunter: the game still refuses (window not open) → it goes back to waiting, not to the warnings', async () => {
+  const h = setup({ accounts: [{ id: 'A', level: 15 }, { id: 'B', level: 35 }, { id: 'M', level: 40 }], boards: { uA: [P('p1')] }, friends: { uB: ['uA'] }, funds: { A: 10, B: 1000 }, watch: [W('p1', true)] });
+  h.svc.friendNet.signFrom = async () => ({ success: false, message: "You can sign from a friend's board only in the last 10 minutes before it resets. Opens in 3 min." });
+  await h.svc.tick();
+  clearInterval(h.svc.timer); clearTimeout(h.svc.waitTimer);
+  const w = h.svc.snapshot().waiting;
+  assert.equal(w.length, 1);
+  assert.ok(w[0].opensAt > Date.now() + 2 * 60e3 && w[0].opensAt < Date.now() + 4 * 60e3);
+  assert.deepEqual(h.data().warnings, []);
+});
+
+test('scout hunter: work accounts — an account outside the choice is not a buyer and its Scout is not watched', async () => {
+  const h = setup({ accounts: [{ id: 'A', level: 15 }, { id: 'C', level: 20 }, { id: 'M', level: 40 }], boards: { uA: [P('p1')], uC: [P('p1')] }, friends: {}, funds: { A: 1000, C: 1000 }, watch: [W('p1')] });
+  h.svc.setAccounts({ work: ['C'] });
+  await h.svc.tick();
+  clearInterval(h.svc.timer);
+  assert.ok(h.calls.some(c => c[0] === 'signFreeAgent' && c[1] === 'uC'));
+  assert.ok(!h.calls.some(c => c[0] === 'signFreeAgent' && c[1] === 'uA'));
+  assert.ok(!h.calls.some(c => c[0] === 'getFreeAgent' && c[1] === 'uA'), "A's Scout is not read");
+  assert.equal(h.svc.snapshot().listers, null);
+  assert.throws(() => h.svc.setAccounts({ work: [] }));
+  assert.equal(h.svc.setAccounts({ work: ['A', 'C', 'M'] }).work, null, 'everyone is remembered as null');
+});
+
+test('scout hunter: a buyer that may not list hands the player to a lister, which lists it; no lister → it stays unlisted with an error', async () => {
+  const run = async lister => {
+    const h = setup({ accounts: [{ id: 'A', level: 15 }, { id: 'L', level: 15 }, { id: 'M', level: 40 }], boards: { uA: [P('p1')] }, friends: {}, funds: { A: 1000, L: 0 }, watch: [W('p1')] });
+    h.svc.setAccounts({ listers: ['L'] });
+    h.svc._toSide = async () => lister;
+    await h.svc.tick();
+    clearInterval(h.svc.timer);
+    return h;
+  };
+  const ok = await run('L');
+  assert.ok(ok.calls.some(c => c[0] === 'market:sellPlayer' && c[1] === 'uL'), 'the lister lists');
+  assert.ok(!ok.calls.some(c => c[0] === 'market:sellPlayer' && c[1] === 'uA'));
+  assert.equal(ok.listed[0].accountId, 'L');
+  const bad = await run(null);
+  assert.ok(!bad.calls.some(c => c[0] === 'market:sellPlayer'), 'not listed on a non-lister');
+  assert.equal(bad.data().warnings[0]?.reason, 'error');
 });

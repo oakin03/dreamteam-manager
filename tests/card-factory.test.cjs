@@ -94,3 +94,16 @@ test('Kart Fabrikası: free callbacks only, then friends\' boards', async () => 
   assert.deepEqual(world.users.T.made.sort(), ['cb1', 'f1']);
   assert.ok(!world.calls.some(c => c.event === 'useCallbackItem'), 'never a Callback item');
 });
+
+test('Kart Fabrikası: a friend board outside its 10-minute window is not signed from (no refusal), the own callback is', async () => {
+  const { world, svc } = setup({
+    T: { funds: 100000, lists: [[]] },
+    A: { funds: 5000, attempts: 1, lists: [[player('x', 500)], [cheap('cb1')]], friends: ['F'] },
+    F: { funds: 5000, lists: [[cheap('f1')]], friends: ['A'] }
+  }, { friends: true });
+  world.options.friendRefreshesIn = 1500;
+  await svc.start({ targetId: 'T', sideIds: ['A'], maxPrice: 70, goal: 1, parallel: 2 });
+  await svc.done;
+  assert.deepEqual(world.users.T.made, ['cb1'], 'only the own callback player');
+  assert.equal((world.friendSigns || []).length, 0, 'no friend signing was tried');
+});

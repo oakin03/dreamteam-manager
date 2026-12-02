@@ -21,7 +21,9 @@ function fakeGame(opts = {}) {
   const tasks = () => [
     { taskId: 't-pk', task: { key: 'win_1_match' }, completed: Boolean(opts.pkDone), isClaimed: state.claimed.has('t-pk') },
     { taskId: 't-fm', task: { key: 'friendly_match' }, completed: state.fmDone, isClaimed: state.claimed.has('t-fm') },
-    { taskId: 't-gm', task: { key: 'group_match' }, completed: state.gmDone, isClaimed: true }
+    { taskId: 't-gm', task: { key: 'group_match' }, completed: state.gmDone, isClaimed: true },
+    // an account in an alliance has ALLIANCE tasks: only those donate (2026-12-03)
+    ...(opts.alliance ? [{ taskId: 't-al', task: { key: 'alliance_donate', taskType: 'ALLIANCE' }, completed: false, isClaimed: false }] : [])
   ];
   // Group Match parties: the leader finds the match when the party is full and ready; the
   // match is found after a few polls and the task completes after a few more
@@ -173,8 +175,8 @@ test('fresh day: claims, signs in, starts tasks, joins an open match and waits f
   // joined in a random order now (2026-11-24: hundreds of accounts all went for the first match)
   assert.ok(joins.every(id => ['fm-full', 'fm-open'].includes(id)) && joins[joins.length - 1] === 'fm-open', 'never tries the passworded or started match');
   assert.ok(!game.calls.some(c => c.event === 'createFM'));
-  assert.equal(game.calls.filter(c => c.event === 'register').length, 1, 'only the alliance check registers, on a socket of its own');
-  assert.deepEqual(codes(logs).filter(c => !['dr.fmJoinFailed', 'dr.fmRaced'].includes(c)), ['dr.start', 'dr.signIn', 'dr.signIn600', 'dr.tasksStarted', 'dr.donateNoAlliance', 'dr.fmJoined', 'dr.fmDone', 'dr.rewardsClaimed', 'dr.done']);
+  assert.equal(game.calls.filter(c => c.event === 'register').length, 0, 'no alliance task: the alliance is not even asked');
+  assert.deepEqual(codes(logs).filter(c => !['dr.fmJoinFailed', 'dr.fmRaced'].includes(c)), ['dr.start', 'dr.signIn', 'dr.signIn600', 'dr.tasksStarted', 'dr.fmJoined', 'dr.fmDone', 'dr.rewardsClaimed', 'dr.done']);
   assert.deepEqual(game.calls.filter(c => /TaskReward/.test(c.event)).map(c => [c.event, c.payload.taskId]), [['claimDailyTaskReward', 't-fm']], 'one task ready → Obtain');
   assert.deepEqual(s.snapshot().accounts.a1.rewards, { count: 1, xp: 250, at: new Date(NOW).toISOString() });
   assert.equal(mem.daily.accounts.a1.cycle, '2026-10-21T16:10:00.000Z');

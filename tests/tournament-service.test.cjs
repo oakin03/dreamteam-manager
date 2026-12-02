@@ -83,7 +83,7 @@ test('registers every open tournament for the level and never touches a joined o
   assert.deepEqual(registers.map(e => e.payload).sort((a, b) => a.eventId.localeCompare(b.eventId)), [{ eventId: 'open1', userId: ME }, { eventId: 'open2', userId: ME }]);
   assert.ok(registers.every(e => e.cookie === 'session=abc' && e.path === '/event-socket/'));
   // Only reads, the room join and registration are ever sent — no way to quit.
-  assert.deepEqual([...new Set(game.emitted.map(e => e.event))].sort(), ['MultiRegistrationJoinRoom', 'getActiveMultiplayerEvents', 'getMatchUserData', 'registerMultiplayer']);
+  assert.deepEqual([...new Set(game.emitted.map(e => e.event))].sort(), ['MultiRegistrationJoinRoom', 'getActiveMultiplayerEvents', 'getMatchUserData', 'register', 'registerMultiplayer']);
   const state = s.snapshot().accounts.a1;
   assert.equal(state.status, 'done');
   assert.equal(state.level, 30);

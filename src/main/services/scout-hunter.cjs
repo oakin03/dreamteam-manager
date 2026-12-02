@@ -2,6 +2,7 @@ const { GameSocket } = require('./game-socket.cjs');
 const { WIDE, eachWithSocket } = require('./wide.cjs');
 const { TradeGameAccount } = require('./trade-game-client.cjs');
 const { OwnedSwap } = require('./owned-swap.cjs');
+const { FRIEND_WINDOW_S, windowRefusal } = require('./friend-network.cjs');
 
 // Scout Avcısı (user 2026-11-13): runs without end like Auto Buy and pauses nothing. It watches the
 // Scout board of every account and of every friend of our accounts; a player of its own list found
@@ -21,6 +22,17 @@ const { OwnedSwap } = require('./owned-swap.cjs');
 //   A board of someone else with no fitting friend of ours: not signed, a warning is shown.
 //   Main may sign over its existing friendships and its own board.
 // An account Auto Trade is using, or whose Auto Play runs in the browser, is not used.
+//
+// Friend Scouts (game update 2026-12): a friend's board can be signed from only in the LAST 10 minutes
+// before it resets (it resets every 30 minutes); outside it the game refuses ("You can sign from a
+// friend's board only in the last 10 minutes before it resets. Opens in N min."). A wanted player on a
+// friend's board outside the window goes to the waiting list ("Bekleyenler"): the reset time is the
+// board's own cooldownEnds (read once), ONE timer wakes at the earliest window, the board is read
+// again, and the player is signed (still there) or dropped (gone / board renewed). No polling.
+//
+// Accounts (chosen at Start, remembered): `work` = whose Scouts are watched / who may buy,
+// `listers` = who may list bought players. A buyer that may not list hands the player over by trade
+// (Trade Center, same helper as Main -> side) to a lister, which lists it.
 // A secret player is recognised by its price (the value of the day names one player).
 const TICK_MS = 10 * 1000;
 const FRIENDS_TTL_MS = 10 * 60 * 1000;
@@ -54,7 +66,7 @@ class ScoutHunter {
   }
 
   // ---------- data ----------
-  _data() { const d = { watch: [], running: false, warnings: [], ...(this.store.getScoutHunter?.() || {}) }; d.refresh = { ...REFRESH_DEFAULT, ...(d.refresh || {}) }; d.mainToSide = d.mainToSide !== false; return d; }
+  _data() { const d = { watch: [], running: false, warnings: [], waiting: [], work: null, listers: null, ...(this.store.getScoutHunter?.() || {}) }; d.refresh = { ...REFRESH_DEFAULT, ...(d.refresh || {}) }; d.mainToSide = d.mainToSide !== false; return d; }
   setOption(patch = {}) {
     const d = this._data();
     if ('mainToSide' in patch) d.mainToSide = Boolean(patch.mainToSide);
@@ -69,16 +81,35 @@ class ScoutHunter {
   _userId(id) { return this._profile(id).userId || null; }
   _level(id) { return Number(this._profile(id).level) || 0; }
   _mainId() { return this.store.getAccountProfile?.()?.mainAccountId || null; }
-  _accountOfUser(userId) { return this._accounts().find(a => this._userId(a.id) === userId)?.id || null; }
+  _accountOfUser(userId) { return this._workIds().find(a => this._userId(a.id) === userId)?.id || null; }
   // the already-owned helper logs with its own os.* codes (their texts exist already)
   _osLog(level, code, params, message, accountId = null) { this.activity.add({ level, accountId, accountName: accountId ? this._name(accountId) : '', taskName: 'Scout Avcısı', code, params, message }); }
   _log(level, code, params, message, accountId = null) {
     this.activity.add({ level, accountId, accountName: accountId ? this._name(accountId) : '', taskName: 'Scout Avcısı', code: `sh.${code}`, params, message });
   }
 
+  // accounts the hunter works on (null = every account) and the ones that may list
+  _workIds() { const w = this._data().work; const all = this._accounts(); return Array.isArray(w) ? all.filter(a => w.includes(a.id)) : all; }
+  _canList(id) { const l = this._data().listers; return !Array.isArray(l) || l.includes(id); }
+  // Start's choices: an empty choice is refused; "everyone" is remembered as null (new accounts join)
+  setAccounts({ work, listers } = {}) {
+    const d = this._data();
+    const known = new Set(this._accounts().map(a => a.id));
+    const norm = (list, label) => {
+      if (list == null) return null;
+      const ids = [...new Set((list || []).filter(id => known.has(id)))];
+      if (!ids.length) throw new Error(label);
+      return ids.length === known.size ? null : ids;
+    };
+    if (work !== undefined) d.work = norm(work, 'Choose at least one account to work on.');
+    if (listers !== undefined) d.listers = norm(listers, 'Choose at least one account that may list.');
+    this._save(d);
+    return this.snapshot();
+  }
+
   snapshot() {
     const d = this._data();
-    return { watch: d.watch, running: Boolean(this.timer), warnings: d.warnings, refresh: d.refresh, mainToSide: d.mainToSide, stats: { ...this.stats, boards: this.boards.size } };
+    return { watch: d.watch, running: Boolean(this.timer), warnings: d.warnings, waiting: d.waiting || [], work: d.work, listers: d.listers, refresh: d.refresh, mainToSide: d.mainToSide, stats: { ...this.stats, boards: this.boards.size } };
   }
 
   // ---------- list ----------
@@ -123,8 +154,9 @@ class ScoutHunter {
   clearWarnings() { const d = this._data(); d.warnings = []; this._save(d); return this.snapshot(); }
 
   // ---------- run ----------
-  start() {
+  start(opts = null) {
     if (this.timer) return this.snapshot();
+    if (opts && (opts.work !== undefined || opts.listers !== undefined)) this.setAccounts(opts);
     const d = this._data();
     if (!d.watch.some(w => w.enabled !== false)) throw new Error('Add at least one player to the list.');
     d.running = true;
@@ -133,9 +165,11 @@ class ScoutHunter {
     this.timer.unref?.();
     this._log('info', 'started', { players: d.watch.filter(w => w.enabled !== false).length }, `Scout Avcısı started · ${d.watch.filter(w => w.enabled !== false).length} player(s) on the list`);
     this.tick().catch(() => {});
+    this._armWait();
     return this.snapshot();
   }
   stop({ remember = true } = {}) {
+    clearTimeout(this.waitTimer); this.waitTimer = null;
     if (this.timer) { clearInterval(this.timer); this.timer = null; this._log('info', 'stopped', {}, 'Scout Avcısı stopped'); }
     if (remember) { const d = this._data(); d.running = false; this._save(d); }
     this.friendNet?.closeAll?.();
@@ -213,7 +247,7 @@ class ScoutHunter {
         for (const agent of this._unmask(res.freeAgents || [])) {
           if (agent.isSigned) continue;
           const w = this._wanted(agent);
-          if (w) { const f = { ownerUser, renew, agent, watch: w }; await this._handle(f).catch(error => this._warn(f, 'error', error.message)); }
+          if (w) { const f = { ownerUser, renew, cooldownEnds: Number(res.cooldownEnds) || 0, agent, watch: w }; await this._handle(f).catch(error => this._warn(f, 'error', error.message)); }
         }
       } catch (e) {
         this._log('warning', 'refreshFailed', { kind: useFree ? 'free' : 'item', error: e.message }, `Scout refresh failed · ${e.message}`, acc);
@@ -225,13 +259,13 @@ class ScoutHunter {
 
   // board owners: our accounts and every friend of them
   _owners() {
-    const out = new Set(this._accounts().map(a => this._userId(a.id)).filter(Boolean));
+    const out = new Set(this._workIds().map(a => this._userId(a.id)).filter(Boolean));
     for (const set of this.friendsBy.values()) for (const u of set) out.add(u);
     return out;
   }
 
   async _readFriends() {
-    const ids = this._accounts().map(a => a.id).filter(id => this._userId(id));
+    const ids = this._workIds().map(a => a.id).filter(id => this._userId(id));
     const next = new Map();
     await eachWithSocket(ids, () => GameSocket.open({ createSocket: this.createSocket }), async (gs, id) => {
       const r = await gs.ack('getFriendsBootstrap', { userId: this._userId(id) }, { timeoutMs: READ_TIMEOUT_MS });
@@ -316,7 +350,7 @@ class ScoutHunter {
     const fits = id => !this.isBusy(id) && (!lv30 || this._level(id) >= 30);
     // Funds and roster of every candidate at once, read without a sign-in (2026-11-17: the old one-by-
     // one read over each account's session failed now and then and the account counted as "no TK").
-    const info = await this._stats(this._accounts().map(a => a.id));
+    const info = await this._stats(this._workIds().map(a => a.id));
     const why = { busy: 0, tk: 0, full: 0, owned: 0, unread: 0 };
     const can = async id => {
       if (this.isBusy(id)) { why.busy++; return false; }
@@ -342,7 +376,7 @@ class ScoutHunter {
     if (!buyer && ownerAcc && ownerAcc !== this._mainId()) {
       const ownerFriends = this.friendsBy.get(ownerAcc)?.size || 0;
       if (ownerFriends < MAX_FRIENDS - 1) {
-        const pool = this._accounts().map(a => a.id).filter(id => id !== ownerAcc && id !== this._mainId() && !(this.friendsBy.get(id)?.has(f.ownerUser)) && (this.friendsBy.get(id)?.size || 0) < MAX_FRIENDS - 1);
+        const pool = this._workIds().map(a => a.id).filter(id => id !== ownerAcc && id !== this._mainId() && !(this.friendsBy.get(id)?.has(f.ownerUser)) && (this.friendsBy.get(id)?.size || 0) < MAX_FRIENDS - 1);
         for (const id of pool) await can(id);
         const ok = pool.filter(id => info.get(id) && info.get(id).funds >= price && !info.get(id).ids.has(f.agent.id) && info.get(id).total < 11 && fits(id)).sort((a, b) => info.get(b).funds - info.get(a).funds);
         if (ok.length) {
@@ -379,8 +413,87 @@ class ScoutHunter {
       return;
     }
     this.seen.add(key);
+    // a friend's Scout outside its 10-minute window: wait for it (no refusal, no warning)
+    if (via === 'friend' && !f.inWindow) {
+      const opensAt = await this._opensAt(f);
+      if (opensAt > this.now()) { this._queueWait(f, buyer, opensAt); return; }
+    }
     this.statCache?.delete(buyer); // its funds and roster change with the signing
-    await this._buyAndList(f, buyer, via, ownerAcc, price, { swap });
+    try { await this._buyAndList(f, buyer, via, ownerAcc, price, { swap }); }
+    catch (error) {
+      if (error.windowClosed) { this._queueWait(f, buyer, this.now() + error.windowClosed + 3000, (f.tries || 0) + 1); return; }
+      throw error;
+    }
+  }
+
+  // ---------- waiting for a friend Scout's window ----------
+  // when the 10-minute window of the board of this find opens (ms; 0 = open or unknown)
+  async _opensAt(f) {
+    let end = Number(f.cooldownEnds) || (typeof f.renew === 'number' ? f.renew : 0);
+    if (!end) {
+      let gs = null;
+      try { gs = await GameSocket.open({ createSocket: this.createSocket }); end = Number((await gs.ack('getFreeAgent', { userId: f.ownerUser }, { timeoutMs: READ_TIMEOUT_MS }))?.cooldownEnds) || 0; }
+      catch { end = 0; } finally { try { gs?.close(); } catch {} }
+      f.cooldownEnds = end;
+    }
+    return end ? end - FRIEND_WINDOW_S * 1000 + 2000 : 0;
+  }
+
+  _queueWait(f, buyer, opensAt, tries = 0) {
+    const d = this._data();
+    const key = `${f.ownerUser}|${f.agent.id}|${f.cooldownEnds || f.renew}`;
+    if (tries > 4) { this._warn(f, 'error', 'the friend Scout window did not open as expected'); return; }
+    d.waiting = (d.waiting || []).filter(e => e.key !== key);
+    d.waiting.push({ key, ownerUser: f.ownerUser, owner: this.names.get(f.ownerUser) || '?', playerId: f.agent.id, name: f.agent.name, watchId: f.watch.playerId, buyerId: buyer, buyer: this._name(buyer), opensAt, board: f.cooldownEnds || (typeof f.renew === 'number' ? f.renew : 0), price: Number(f.agent.baseSalary) || null, tries });
+    this._save(d);
+    this._log('info', 'queued', { player: f.agent.name, owner: this.names.get(f.ownerUser) || '?', buyer: this._name(buyer), min: Math.max(1, Math.round((opensAt - this.now()) / 60000)) }, `${f.agent.name} on ${this.names.get(f.ownerUser) || '?'}'s Scout waits for the signing window (${Math.max(1, Math.round((opensAt - this.now()) / 60000))} min)`, buyer);
+    this._armWait();
+  }
+
+  // one timer for the earliest window
+  _armWait() {
+    clearTimeout(this.waitTimer); this.waitTimer = null;
+    const w = this._data().waiting || [];
+    if (!this.timer || !w.length) return;
+    const next = Math.min(...w.map(e => e.opensAt));
+    this.waitTimer = setTimeout(() => this._runWaiting().catch(() => {}), Math.max(1000, next - this.now()));
+    this.waitTimer.unref?.();
+  }
+
+  // the windows that opened: each board is read once; the player still there is signed, the rest dropped
+  async _runWaiting() {
+    this.waitTimer = null;
+    if (!this.timer) return;
+    const d0 = this._data();
+    const due = (d0.waiting || []).filter(e => e.opensAt <= this.now() + 500);
+    if (!due.length) { this._armWait(); return; }
+    const gone = new Set(due.map(e => e.key));
+    d0.waiting = d0.waiting.filter(e => !gone.has(e.key));
+    this._save(d0);
+    const byOwner = new Map();
+    for (const e of due) { if (!byOwner.has(e.ownerUser)) byOwner.set(e.ownerUser, []); byOwner.get(e.ownerUser).push(e); }
+    const tally = { signed: 0, dropped: 0, failed: 0 };
+    try {
+      await eachWithSocket([...byOwner.keys()], () => GameSocket.open({ createSocket: this.createSocket }), async (gs, ownerUser) => {
+        const r = await gs.ack('getFreeAgent', { userId: ownerUser }, { timeoutMs: READ_TIMEOUT_MS });
+        const renew = Number(r?.cooldownEnds) || 0;
+        const agents = this._unmask(r?.freeAgents || []);
+        for (const e of byOwner.get(ownerUser)) {
+          const agent = agents.find(a => a.id === e.playerId);
+          const w = agent && !agent.isSigned && (!e.board || renew === e.board) ? this._wanted(agent) : null;
+          if (!w) { tally.dropped++; this._log('info', 'waitDropped', { player: e.name, owner: e.owner }, `${e.name} is gone from ${e.owner}'s Scout · removed from the waiting list`, e.buyerId); continue; }
+          this.seen.delete(`${ownerUser}|${agent.id}|${renew}`);
+          this.seen.delete(`${ownerUser}|${agent.id}|${e.board}`);
+          try { await this._handle({ ownerUser, renew, cooldownEnds: renew, agent, watch: w, inWindow: true, tries: e.tries }); }
+          catch (error) { tally.failed++; this._warn({ ownerUser, renew, agent }, 'error', error.message); continue; }
+          if (!this._data().waiting.some(x => x.ownerUser === ownerUser && x.playerId === e.playerId)) tally.signed++; // not asked to wait again
+        }
+      }, { limit: WIDE });
+    } finally {
+      this._log('info', 'waitRound', { ...tally, count: due.length }, `Friend Scout windows opened: ${due.length} player(s) checked · ${tally.signed} handled, ${tally.dropped} gone${tally.failed ? `, ${tally.failed} failed` : ''}`);
+      this._armWait();
+      this.onChanged();
+    }
   }
 
   // A registered connection of the account for the market (another service's live one is borrowed).
@@ -415,7 +528,11 @@ class ScoutHunter {
       } else {
         r = await this.friendNet.signFrom(buyer, f.ownerUser, signId);
       }
-      if (!r?.success) throw new Error(r?.message || r?.error || 'the game refused the signing');
+      if (!r?.success) {
+        const closed = via === 'friend' && windowRefusal(r);
+        if (closed) throw Object.assign(new Error(r?.message || 'friend Scout window closed'), { windowClosed: closed.opensInMs });
+        throw new Error(r?.message || r?.error || 'the game refused the signing');
+      }
       const realId = r.revealedPlayer?.id || f.agent.id;
       const discounted = Boolean(r.salaryCut);
       const salary = discounted ? Math.floor(price * 0.95) : price;
@@ -430,11 +547,13 @@ class ScoutHunter {
       if (w) { w.bought = (w.bought || 0) + 1; this._save(d); }
       // Main's signing goes to a side account (spenders first), which lists it (default on)
       let seller = buyer;
-      if (buyer === this._mainId() && this._data().mainToSide) {
+      const mustHand = !this._canList(buyer); // this account may not list: a lister takes it by trade
+      if (mustHand || (buyer === this._mainId() && this._data().mainToSide)) {
         if (reg?.own) { try { reg.gs.close(); } catch {} }
         reg = null;
-        const side = await this._toSide(buyer, player).catch(e => { this._log('warning', 'toSideFailed', { player: player.name, error: e.message }, `${player.name} could not be given to a side account: ${e.message} · Main lists it`, buyer); return null; });
+        const side = await this._toSide(buyer, player).catch(e => { this._log('warning', 'toSideFailed', { player: player.name, error: e.message }, mustHand ? `${player.name} could not be given to a listing account: ${e.message}` : `${player.name} could not be given to a side account: ${e.message} · Main lists it`, buyer); return null; });
         if (side) seller = side;
+        else if (mustHand) throw new Error(`${player.name} was signed by ${this._name(buyer)} but no listing account could take it (it stays on ${this._name(buyer)})`);
       }
       // the market at Auto Trade's price (the discounted one when signed 5% off)
       const lp = this.priceOf?.(player, seller, discounted) || null;
@@ -484,7 +603,8 @@ class ScoutHunter {
   // second main, a busy account, a full roster or one that has the player already. Fewest players first.
   async _sideCandidates(mainId, playerId) {
     const prof = this.store.getAccountProfile?.() || {};
-    const ids = this._accounts().filter(a => a.id !== mainId && a.id !== prof.secondMainId && this._userId(a.id) && !this.isBusy(a.id)).map(a => a.id);
+    const lim = Array.isArray(this._data().listers) ? new Set(this._data().listers) : null; // chosen listers only (even Main)
+    const ids = this._accounts().filter(a => a.id !== mainId && (lim ? lim.has(a.id) : a.id !== prof.secondMainId) && this._userId(a.id) && !this.isBusy(a.id)).map(a => a.id);
     const info = await this._stats(ids);
     const ok = ids.filter(id => { const st = info.get(id); return st && st.total < 11 && !st.ids.has(playerId); });
     const role = id => (this._account(id)?.role === 'spender' ? 0 : 1);
@@ -527,7 +647,7 @@ class ScoutHunter {
         m.cancelRoom(roomId); roomId = null;
         this.statCache?.delete(sideId);
         this.statCache?.delete(mainId);
-        this._log('success', 'toSide', { player: player.name, side: this._name(sideId) }, `${player.name} · Main → ${this._name(sideId)} (it lists it)`, sideId);
+        this._log('success', 'toSide', { player: player.name, side: this._name(sideId), from: this._name(mainId) }, `${player.name} · ${this._name(mainId)} → ${this._name(sideId)} (it lists it)`, sideId);
         return sideId;
       } catch (error) {
         lastError = error;

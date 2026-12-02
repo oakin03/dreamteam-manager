@@ -10,6 +10,12 @@ const MAX_PER_ACTION = 100;
 const GEAR_TYPES = ['JERSEY', 'PANTS', 'SLEEVES', 'HEADBAND', 'SHOES'];
 const CALC_URL = 'https://www.dreamteamph.com/api/enhancement/calculate';
 const MAX_ENHANCE_ATTEMPTS = 300;
+// Game update 2026-12: the enhance cap went from +12 to +20 (+10% per level). Refine Stones per try
+// depend on the level being reached: +1..+12 cost 1, +13..+15 cost 10, +16..+20 cost 15.
+const MAX_ENHANCE_LEVEL = 20;
+const enhanceStoneCost = level => (level <= 12 ? 1 : level <= 15 ? 10 : 15);
+// Stones the climb from +from to +to costs at the very least (every try that succeeds; a failed try costs the same again).
+const stonesToClimb = (from, to) => { let n = 0; for (let l = Math.max(0, Number(from) || 0) + 1; l <= Math.min(MAX_ENHANCE_LEVEL, Number(to) || 0); l++) n += enhanceStoneCost(l); return n; };
 // Minimum time between two writes; the game's cooldown is ~2 s for enhance.
 const WRITE_GAP_MS = { 'enhance:item': 2100, 'refine:item': 2100, enchantItem: 2100 };
 const DEFAULT_WRITE_GAP_MS = 1100;
@@ -153,11 +159,11 @@ function planCollection(collection, gear, recipes, materials) {
     return (materials.other.find(o => o.name === name)?.quantity) || 0;
   };
   const short = Object.entries(need).filter(([n, q]) => owned(n) < q).map(([n, q]) => ({ name: n, need: q, have: owned(n) }));
-  // Refine Stones: every + level costs at least one (a failed try costs one too). Fewer stones than
-  // the levels to climb cannot work, so nothing is crafted for it (user 2026-11-27: the sets after
+  // Refine Stones: every + level costs at least its tier price (1 up to +12, 10 for +13..+15, 15 for
+  // +16..+20; a failed try costs the same again). Fewer stones than the climb needs cannot work, so nothing is crafted for it (user 2026-11-27: the sets after
   // the stones ran out still crafted and tried)
   const climb = {};
-  for (const st of steps) if (st.kind === 'enhance' && st.rarity) climb[st.rarity] = (climb[st.rarity] || 0) + Math.max(0, st.to - st.from);
+  for (const st of steps) if (st.kind === 'enhance' && st.rarity) climb[st.rarity] = (climb[st.rarity] || 0) + stonesToClimb(st.from, st.to);
   for (const [rarity, levels] of Object.entries(climb)) {
     const have = materials.stone ? (materials.stone[String(rarity).toUpperCase()] || 0) : null;
     if (have != null && have < levels) short.push({ name: `${rarity.charAt(0).toUpperCase()}${rarity.slice(1).toLowerCase()} Refine Stone`, need: levels, have });
@@ -425,7 +431,7 @@ class EquipmentService {
 
   async _enhanceTo(inventoryId, target, signal) {
     let g = this._gear(inventoryId);
-    const goal = target == null ? g.level + 1 : Number(target);
+    const goal = Math.min(MAX_ENHANCE_LEVEL, target == null ? g.level + 1 : Number(target));
     let tries = 0; let fails = 0;
     const startLevel = g.level;
     // Running out of the item's Refine Stone is a normal end, not an error: the run
@@ -434,7 +440,8 @@ class EquipmentService {
     const stonesLeft = () => { try { return materialSummary(this.raw?.inventory || []).stone[g.rarity] ?? null; } catch { return null; } };
     while (g.level < goal) {
       if (signal.aborted) throw abortError();
-      if (stonesLeft() === 0) { noStone = 'none'; break; }
+      const left = stonesLeft();
+      if (left != null && left < enhanceStoneCost(g.level + 1)) { noStone = 'none'; break; }
       if (++tries > MAX_ENHANCE_ATTEMPTS) throw new Error(`Stopped after ${MAX_ENHANCE_ATTEMPTS} tries.`);
       this._set({ step: 'enhance', stepParams: { name: g.name, level: g.level, target: goal, tries, fails } });
       const r = await this._write('enhance:item', { inventoryId, useGodsBlessing: false, godsBlessingInventoryId: null }, 'enhance:itemSuccess', signal);
@@ -749,7 +756,7 @@ EquipmentService.prototype.strengthenMany = function strengthenMany({ ids = [], 
       try {
         if (mode === 'enhance') {
           if (g.level >= goal) row.result = 'already';
-          else { const r = await this._enhanceTo(id, Math.min(12, goal), signal); row.to = r.level; row.tries = r.tries; if (r.noStone) row.result = 'noStone'; }
+          else { const r = await this._enhanceTo(id, Math.min(MAX_ENHANCE_LEVEL, goal), signal); row.to = r.level; row.tries = r.tries; if (r.noStone) row.result = 'noStone'; }
         } else if (mode === 'refine') {
           row.to = await this._refineTo(id, goal, signal, row);
         } else {
@@ -993,4 +1000,4 @@ function describeReward(reward) {
   return [amount, name].filter(x => x !== '').join(' ') || JSON.stringify(reward).slice(0, 80);
 }
 
-module.exports = { EquipmentService, materialSummary, gearRows, recipeRows, collectionRows, planCollection, rosterRows, materialPlan, dismantlePick, RARITIES };
+module.exports = { EquipmentService, enhanceStoneCost, stonesToClimb, MAX_ENHANCE_LEVEL, materialSummary, gearRows, recipeRows, collectionRows, planCollection, rosterRows, materialPlan, dismantlePick, RARITIES };

@@ -3,7 +3,7 @@ const { TradeGameAccount, sleep, abortError } = require('./trade-game-client.cjs
 const { listingRow } = require('./market-service.cjs');
 const R = require('./trade-rules.cjs');
 const { GameSocket } = require('./game-socket.cjs');
-const { eachWithSocket } = require('./wide.cjs');
+const { eachWithSocket, eachAtOnce, WIDE } = require('./wide.cjs');
 
 // APK / TIX transfer (user 2026-11-07): moves the APK and/or TIX of side accounts to one account
 // (main, or the account chosen to act as main) through the market:
@@ -13,12 +13,16 @@ const { eachWithSocket } = require('./wide.cjs');
 //      cheap player (salary ≤ max TK) of main listed for exactly its balance — the player for
 //      each side and currency is fixed in advance, so sides with the same balance never mix up;
 //   3. the cheap players come from main's own Scout (never Callback), then the Scouts of main's
-//      friends, then the spender (Harcayıcı) accounts, one by one (their own Scout and their
-//      friends' Scouts), which trade them to main. Main lists every player right away, so its
-//      roster never fills up whatever the number of sides;
+//      friends, then ALL our other accounts (not only the Harcayıcı ones; user 2026-12-03: the
+//      spenders were all among the sides and so never helped) — up to 200 at once, in waves, each
+//      with its own Scout and its friends' Scouts — which trade them to main. Accounts Auto Trade
+//      is using are skipped. Main lists every player right away, so its roster never fills up
+//      whatever the number of sides;
 //   4. all sides buy their own listing at the same time (the ticket is checked: main's, the
 //      planned player, the planned price); then main claims the sales (the game keeps
-//      max(3, 5%) as the fee) and every balance is read again.
+//      max(3, 5%) as the fee) and every balance is read again. Option "cardMoved": before main
+//      claims, the players that moved to the sides are traded back to main, which makes them
+//      star cards (the sides' players do not stay on the sides).
 // Players with a role on the Cards page are never used (they belong to Auto Trade).
 // Game events: market:getMyPlayerListings / market:settleTicket / market:sellPlayer /
 // market:buyPlayer, getFreeAgent / signFreeAgent, getFriendFreeAgents / signFriendFreeAgent,
@@ -43,7 +47,8 @@ function normalizeConfig(raw = {}) {
     minApk: Math.max(1, int(raw.minApk, 100)),
     minTix: Math.max(1, int(raw.minTix, 100)),
     maxTk: Math.min(2500, Math.max(1, int(raw.maxTk, 50))),
-    useSpenders: raw.useSpenders !== false
+    useSpenders: raw.useSpenders !== false,   // name kept for saved settings: now "all other accounts help"
+    cardMoved: raw.cardMoved === true
   };
 }
 const currenciesOf = mode => (mode === 'both' ? ['APK', 'TIX'] : [mode]);
@@ -71,8 +76,8 @@ function planTransfers(sides, config) {
 }
 
 class ApkTransferService {
-  constructor({ store, activity, sessions, friendNet = null, accountProfile = null, onChanged, createSocket, now = () => Date.now(), timing = {} }) {
-    Object.assign(this, { store, activity, sessions, friendNet, accountProfile, createSocket, now });
+  constructor({ store, activity, sessions, friendNet = null, accountProfile = null, onChanged, createSocket, isBusy = () => false, pauseHelpers = null, now = () => Date.now(), timing = {} }) {
+    Object.assign(this, { store, activity, sessions, friendNet, accountProfile, createSocket, isBusy, pauseHelpers, now });
     this.onChanged = onChanged || (() => {});
     this.timing = { gapMs: 2500, ...timing };
     this.controller = null;
@@ -143,6 +148,8 @@ class ApkTransferService {
     const onAbort = () => controller.abort();
     signal?.addEventListener('abort', onAbort, { once: true });
     this.controller = controller;
+    this._helperResumes = [];
+    this._helpers = { accounts: 0, players: 0 };
     const accounts = {};
     for (const id of [config.mainId, ...config.sideIds]) {
       accounts[id] = { accountId: id, name: this._name(id), main: id === config.mainId, status: 'queued', note: null,
@@ -162,6 +169,8 @@ class ApkTransferService {
       // the balances at the end (also after a stop or an error)
       await this._readBalances([...conns.keys()], conns, null, 'after').catch(() => {});
       for (const c of conns.values()) c.close();
+      for (const resume of this._helperResumes || []) { try { await resume(); } catch {} }
+      this._helperResumes = [];
       signal?.removeEventListener('abort', onAbort);
       this.run.result = result;
       this._report(result);
@@ -315,6 +324,10 @@ class ApkTransferService {
       }
       this._row(sideId, { status: 'done' });
     }));
+    if (this._helpers?.players) this._log(null, 'info', 'helpers', { accounts: this._helpers.accounts, players: this._helpers.players }, `${this._helpers.players} cheap player(s) came from ${this._helpers.accounts} other account(s)`);
+    // 4b. option: the players that moved to the sides come back to main by trade and become star
+    // cards there (before the sales are claimed: main's socket serves one request at a time)
+    if (config.cardMoved) await this._cardMoved(config, conns, main, signal);
     // 5. main claims the sales
     this._step('mainClaim');
     const mine = new Set(this.run.transfers.filter(t => t.status === 'bought').map(t => t.ticketId));
@@ -342,6 +355,7 @@ class ApkTransferService {
     const refreshOwned = async () => { owned = R.rosterOf(await main.roster()).ids; };
     const take = (p, source) => { used.add(p.id); return { id: p.id, name: p.visualName || p.name, salary: Number(p.signedSalary || p.baseSalary) || null, source }; };
     let scoutDone = false, friendsDone = false, spendersDone = !config.useSpenders || !this.friendNet;
+    const sideSet = new Set(config.sideIds);
     let owners = null;
     // a friend's Scout board is the same whoever reads it: one with nothing cheap on it is not
     // read again in this run (2026-11-08: 60 spenders read the same empty boards for minutes)
@@ -353,11 +367,17 @@ class ApkTransferService {
         if (signal.aborted) throw abortError();
         const part = us.slice(i, i + 50);
         const boards = await Promise.all(part.map(u => this.friendNet.board(viewerId, u, signal).catch(() => null)));
-        part.forEach((u, k) => { if (!(boards[k]?.freeAgents || []).some(fits)) emptyOwners.add(u); else out.push([u, boards[k]]); });
+        // a friend's board signs only in its last 10 minutes (2026-12 update): a closed one counts as empty
+        part.forEach((u, k) => { if (boards[k]?.signable === false || !(boards[k]?.freeAgents || []).some(fits)) emptyOwners.add(u); else out.push([u, boards[k]]); });
       }
       return out;
     };
-    const spenderQueue = this.store.getAccounts().filter(a => a.role === 'spender' && a.id !== config.mainId && !config.sideIds.includes(a.id)).map(a => a.id);
+    // every other account may help (spenders first, then accounts that are not sides, then the
+    // sides); Auto Trade's own accounts are left alone
+    const rank = a => (a.role === 'spender' ? 0 : sideSet.has(a.id) ? 2 : 1);
+    const spenderQueue = this.store.getAccounts()
+      .filter(a => a.id !== config.mainId && !this.isBusy(a.id) && this.run.accounts[a.id]?.status !== 'error')
+      .map((a, i) => ({ id: a.id, k: rank(a) * 1e6 + i })).sort((x, y) => x.k - y.k).map(x => x.id);
     const fromScout = async () => {
       const fa = await main.freeAgents().catch(() => null);
       const cand = (fa?.freeAgents || []).find(fits);
@@ -378,8 +398,8 @@ class ApkTransferService {
         if (emptyOwners.has(o.u)) { owners.shift(); continue; }
         where(o.name || '?');
         const board = await this.friendNet.board(config.mainId, o.u, signal).catch(() => null);
-        if (!(board?.freeAgents || []).some(fits)) emptyOwners.add(o.u);
-        const cand = (board?.freeAgents || []).find(fits);
+        if (board?.signable === false || !(board?.freeAgents || []).some(fits)) emptyOwners.add(o.u);
+        const cand = board?.signable === false ? null : (board?.freeAgents || []).find(fits);
         if (!cand) { owners.shift(); continue; }
         const r = await this.friendNet.signFrom(config.mainId, o.u, cand.id, signal).catch(() => null);
         used.add(cand.id);
@@ -405,47 +425,63 @@ class ApkTransferService {
       pool.push(...fit);
       return pool.shift();
     };
+    // a wave of helpers (up to 200 at once): each signs a batch from its own Scout, then its
+    // friends' Scouts; the batches are traded to main one after the other
+    const reserved = id => this.run.transfers.filter(t => t.sideId === id && ['planned', 'listing', 'listed'].includes(t.status)).length;
+    const helperWork = async (sp, want) => {
+      let c;
+      try { c = await this._conn(conns, sp, signal); } catch (error) { if (error?.name === 'AbortError') throw error; return false; }
+      const spRoster = R.rosterOf(await c.roster());
+      const room = Math.min(want, R.ROSTER_MAX - spRoster.total - reserved(sp));
+      if (room <= 0) return false;
+      const tk = await c.funds().catch(() => NaN);
+      const got = [];
+      const spFits = a => fits(a) && !spRoster.ids.has(a.id);
+      const sign = async a => {
+        used.add(a.id);
+        const r = await c.sign(a.id).catch(() => null);
+        if (r?.success) got.push(take(a, `spender:${this._name(sp)}`));
+      };
+      const fa = await c.freeAgents().catch(() => null);
+      for (const a of (fa?.freeAgents || []).filter(spFits)) {
+        if (got.length >= room || (Number.isFinite(tk) && tk < Number(a.baseSalary) * (got.length + 1))) break;
+        await sign(a);
+      }
+      if (got.length < room && this.friendNet) {
+        const f = await this.friendNet.friendsOf(sp, { signal }).catch(() => null);
+        const us = (f ? [...f.ids] : []).filter(u => !emptyOwners.has(u));
+        for (const [u, board] of await readBoards(sp, us)) {
+          if (got.length >= room) break;
+          for (const a of (board?.freeAgents || []).filter(spFits)) {
+            if (got.length >= room) break;
+            used.add(a.id);
+            const r = await this.friendNet.signFrom(sp, u, a.id, signal).catch(() => null);
+            if (r?.success) got.push(take(a, `spender:${this._name(sp)}`));
+          }
+        }
+      }
+      if (got.length) { waiting.push({ sp, players: got }); this._helpers.players += got.length; }
+      return got.length >= room; // filled its batch: it may have more
+    };
     const fromSpender = async () => {
       while (waiting.length) { const p = await tradeWaiting(); if (p) return p; if (waiting.length && !pool.length) break; }
       while (spenderQueue.length) {
-        const sp = spenderQueue[0];
-        where(this._name(sp));
-        const need = Math.max(1, Math.min(TRADE_BATCH, this.run.transfers.filter(t => t.status === 'planned').length - pool.length));
-        let c;
-        try { c = await this._conn(conns, sp, signal); } catch (error) { if (error?.name === 'AbortError') throw error; spenderQueue.shift(); continue; }
-        const spRoster = R.rosterOf(await c.roster());
-        const room = Math.min(need, R.ROSTER_MAX - spRoster.total);
-        const tk = await c.funds().catch(() => NaN);
-        const got = [];
-        const spFits = a => fits(a) && !spRoster.ids.has(a.id);
-        if (room > 0) {
-          const fa = await c.freeAgents().catch(() => null);
-          for (const a of (fa?.freeAgents || []).filter(spFits)) {
-            if (got.length >= room || (Number.isFinite(tk) && tk < Number(a.baseSalary) * (got.length + 1))) break;
-            const r = await c.sign(a.id).catch(() => null);
-            used.add(a.id);
-            if (r?.success) got.push(take(a, `spender:${this._name(sp)}`));
-          }
-          if (got.length < room && this.friendNet) {
-            const f = await this.friendNet.friendsOf(sp, { signal }).catch(() => null);
-            const us = (f ? [...f.ids] : []).filter(u => !emptyOwners.has(u));
-            for (const [u, board] of await readBoards(sp, us)) {
-              if (got.length >= room) break;
-              for (const a of (board?.freeAgents || []).filter(spFits)) {
-                if (got.length >= room) break;
-                const r = await this.friendNet.signFrom(sp, u, a.id, signal).catch(() => null);
-                used.add(a.id);
-                if (r?.success) got.push(take(a, `spender:${this._name(sp)}`));
-              }
-            }
-          }
-        }
-        // a spender that filled its batch may have more: it stays first in line
-        if (got.length < room || room <= 0) spenderQueue.shift();
-        if (!got.length) continue;
-        waiting.push({ sp, players: got });
-        const p = await tradeWaiting();
-        if (p) return p;
+        const planned = this.run.transfers.filter(t => t.status === 'planned').length;
+        const inWait = waiting.reduce((n, w) => n + w.players.length, 0);
+        const want = Math.max(1, Math.min(TRADE_BATCH, planned - pool.length - inWait));
+        const size = Math.min(WIDE, spenderQueue.length, Math.max(1, Math.ceil(Math.max(1, planned - pool.length - inWait) / want)));
+        const wave = spenderQueue.splice(0, size);
+        this._step('helpers', { n: wave.length, left: spenderQueue.length });
+        const resume = await this.pauseHelpers?.(wave).catch(() => null);
+        if (resume) this._helperResumes.push(resume);
+        this._helpers.accounts += wave.length;
+        const again = [];
+        await eachAtOnce(wave, async id => { if (await helperWork(id, want).catch(() => false)) again.push(id); });
+        // a helper that filled its batch stays first in line
+        spenderQueue.unshift(...wave.filter(id => again.includes(id)));
+        if (signal.aborted) throw abortError();
+        while (waiting.length) { const p = await tradeWaiting(); if (p) return p; if (waiting.length && !pool.length) break; }
+        if (pool.length) return pool.shift();
       }
       spendersDone = true;
       return null;
@@ -462,6 +498,47 @@ class ApkTransferService {
         return null;
       }
     };
+  }
+
+  // Option "cardMoved": every side that bought one of main's players trades it back (the side
+  // hosts, main joins and pays the salary in TK), then main makes it a star card (Make).
+  async _cardMoved(config, conns, main, signal) {
+    const task = 'APK Transfer';
+    const bySide = new Map();
+    for (const t of this.run.transfers.filter(x => x.status === 'bought')) { if (!bySide.has(t.sideId)) bySide.set(t.sideId, []); bySide.get(t.sideId).push(t); }
+    const tally = { cards: 0, failed: 0, sides: bySide.size };
+    let broke = false;
+    for (const [sideId, list] of bySide) {
+      if (signal.aborted) throw abortError();
+      const side = conns.get(sideId);
+      if (!side || broke) { tally.failed += list.length; continue; }
+      this._step('cardMoved', { side: this._name(sideId), n: tally.cards + tally.failed + 1, of: this.run.transfers.filter(x => x.status === 'bought').length });
+      for (let i = 0; i < list.length; i += TRADE_BATCH) {
+        const part = list.slice(i, i + TRADE_BATCH);
+        const salary = part.reduce((n, t) => n + (Number(t.salary) || 0), 0);
+        const tk = await main.funds().catch(() => NaN);
+        const room = R.ROSTER_MAX - R.rosterOf(await main.roster()).total;
+        if (Number.isFinite(tk) && tk < salary) { broke = true; tally.failed += list.length - i; this._log(config.mainId, 'warning', 'cardNoTk', { have: tk, need: salary }, `${this._name(config.mainId)} has ${tk} TK, the salaries need ${salary}: the rest stays on the sides`); break; }
+        if (room < part.length) { tally.failed += part.length; this._log(config.mainId, 'warning', 'cardNoRoom', { name: part[0].player }, `${this._name(config.mainId)} has no free roster place for the players coming back`); continue; }
+        const traded = await this._trade(main, side, part.map(t => ({ id: t.playerId })), signal);
+        if (!traded.success) { tally.failed += part.length; this._log(sideId, 'warning', 'cardTradeFailed', { error: traded.message }, `Trade back to ${this._name(config.mainId)} failed: ${traded.message}`); continue; }
+        let r = null;
+        for (let k = 0; k < 6; k++) {
+          r = await main.makeCards(part.map(t => t.playerId)).catch(error => ({ success: false, message: error.message }));
+          if (r?.success) break;
+          const wait = Number(String(r?.message || '').match(/wait (\d+)/i)?.[1]);
+          if (!Number.isFinite(wait)) break;
+          await sleep(wait * 1000 + 700, signal);
+        }
+        if (r?.success) { tally.cards += part.length; for (const t of part) t.card = true; }
+        else { tally.failed += part.length; this._log(config.mainId, 'warning', 'cardFailed', { name: part.map(t => t.player).join(', '), error: String(r?.message || r?.error || 'refused') }, `${part.map(t => t.player).join(', ')} came back but could not be made a card: ${r?.message || r?.error || 'refused'}`); }
+        this.onChanged();
+        await sleep(this.timing.gapMs, signal);
+      }
+    }
+    this.run.cards = tally;
+    this._log(null, tally.failed ? 'warning' : 'success', 'cardsDone', tally, `Turned into star cards on ${this._name(config.mainId)} · ${tally.cards} player(s)${tally.failed ? ` · ${tally.failed} stayed on the sides` : ''}`);
+    this.onChanged();
   }
 
   // The spender hosts, main joins; the spender gives `players`, main gives nothing (pays their salary in TK).

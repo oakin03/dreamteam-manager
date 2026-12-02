@@ -18,7 +18,17 @@ const TEXT = {
     title: 'Günlük İşler', howTitle: 'Nasıl çalışır?', subtitle: 'Go-up, Professional, Daily Boss, Elite Ascent, Big 3, Prop, Daily Quiz, Cheer, Chat ve Daily Slot · hepsi tarayıcı açmadan',
     pf: {"title":"Professional","start":"Başlat ({n})","refresh":"Durumları oku","stage":"Aşama","next":"Sıradaki rakip","left":"Kalan maç","cards":"Maç kartı","status":"Durum","result":"Sonuç","hint":"Sezon ve playoff otomatik oynanır. Hall of Fame'de rakibi sen seçersin.","createHof":"Hall of Fame'i başlat","pickHof":"Rakip seç","hofTeam":"{name} (Ofans {off} · Defans {def})","props":"Props {n}/2","stg":{"noSeason":"Sezon yok · başlatılacak","season":"Sezon {p}/{t} · {w}-{l}","noPlayoffs":"Sezon bitti · playoff kurulacak","playoffs":"Playoff · {round} · seri {w}-{l}","champion":"Şampiyon · Hall of Fame hazır","eliminated":"Playoff'ta elendi","hof":"Hall of Fame · {d}/{t} yenildi","hofDone":"Hall of Fame tamam · Honor Way açılacak","seasonOver":"Sezon bitti · yeni sezon kurulacak","honor":"Honor Way · {d}/{t} yenildi","honorDone":"Honor Way tamam · Legacy Way açılacak","legacy":"Legacy Way · {d}/{t} yenildi","legacyDone":"Legacy Way tamam","error":"Okunamadı"},"rounds":{"FIRST_ROUND":"1. tur","CONFERENCE_SEMIFINALS":"Konferans yarı finali","CONFERENCE_FINALS":"Konferans finali","NBA_FINALS":"Final"},"st":{"eliminated":"Elendi","champion":"Şampiyon","needPick":"Rakip seçilmeli","hofDone":"HOF tamam","legacyDone":"Legacy Way tamam"},"how":["Her hesabın aşaması otomatik bulunur: sezon yoksa konferans rastgele seçilip 82 maçlık sezon kurulur; sezon bitince playoff kurulur ve sıradaki playoff maçı oynanır.","Günlük maç hakkı bitene kadar oynar. Hak bitince, varsa oyundan kazanılan Prof Match Card ile \"Props\" yenilemesi yapılır (günde en fazla 2). TIX ile yenileme asla yapılmaz.","Hall of Fame'deki hesaplarda rakipler hücum/savunma toplamlarıyla listelenir; hangi rakiple oynanacağını sen seçersin. O rakip yenilince durur ve yeni seçim bekler.","Playoff'ta elenen hesapta playoff otomatik sıfırlanır ve normal sezona dönülür. Hall of Fame bitince Honor Way, o da bitince Legacy Way açılır; bunlarda rakip sırası oyunda sabittir, sırayla oynanır. Auto Play bu hesaplarda durdurulur, bitince yeniden başlatılır."]},
     batch: { title: 'Toplu Başlat', hint: 'Her hesap tikli sistemleri yukarıdan aşağıya sırayla yapar; bir sistemi biten hesap diğer hesapları beklemeden kendi sıradaki sistemine geçer, bu yüzden aynı anda birden çok sistem çalışabilir. Her biri kendi Başlat düğmesine basılmış gibi çalışır (Daily Boss: hesabın seviyesine uygun en yüksek boss ya da Daily Boss sekmesinde seçilen). Auto Play, hesabın son sistemi bitince yeniden başlar. Sıra ve tikler hatırlanır.', start: 'Sırayla başlat ({n} sistem · {a} hesap)', stop: 'Durdur', order: 'Sıra', up: 'Yukarı', down: 'Aşağı', st: { queued: 'Sırada', running: 'Çalışıyor', done: 'Bitti', error: 'Hata', skipped: 'Atlandı', stopped: 'Durduruldu' }, running: 'Çalışıyor · {name}', finished: 'Bitti', doneOf: '{d}/{n} hesap bitti', accs: 'Hesaplar', accShared: 'Ortak ({n})', accOwn: 'Kendi listesi ({n})', accTitle: '{name} · hesaplar', accHint: 'Bu sistem sadece burada seçilen hesaplarda çalışır. Ortak listeyi kullanırsa aşağıdaki ortak seçim geçerlidir.', accUseShared: 'Ortak listeyi kullan', accDone: 'Tamam', sharedTitle: 'Ortak hesaplar', sharedHint: 'Kendi listesi olmayan sistemler bu hesaplarda çalışır.' },
-    tabs: { batch: 'Toplu Başlat', rotation: 'Rotasyon', pvp: 'PVP Arena', tower: 'Kule', goup: 'Go-up', pro: 'Professional', boss: 'Daily Boss', ascent: 'Elite Ascent', magic: 'Big 3 (Magic Team)', props: 'Prop', quiz: 'Daily Quiz', cheer: 'Cheer', chat: 'Chat', slot: 'Daily Slot' },
+    tabs: { batch: 'Toplu Başlat', rotation: 'Rotasyon', pvp: 'PVP Arena', tower: 'Kule', goup: 'Go-up', pro: 'Professional', boss: 'Daily Boss', ascent: 'Elite Ascent', secret: 'Secret Arena', magic: 'Big 3 (Magic Team)', props: 'Prop', quiz: 'Daily Quiz', cheer: 'Cheer', chat: 'Chat', slot: 'Daily Slot' },
+    secret: {
+      hint: 'Secret Arena haftada bir kez oynanır (Lv 30 ve üstü). 2 saatlik süre ilk maçla başlar; 10 aşama vardır ve her aşamada Normal, Güçlü ya da X Team rakiplerinden biri seçilir. 4., 7. ve 10. aşamalarda ödül verilir.',
+      diff: { NORMAL: 'Normal', STRONG: 'Güçlü', X: 'X Team' }, startDiff: 'Başlangıç zorluğu', applyTo: 'Seçililere uygula', applyAllBtn: 'Hepsine uygula', refresh: 'Durumu oku',
+      refreshHint: 'Durumu okumak için hesaplara kısa süreliğine giriş yapılır; o hesap oyunda açıksa oradan çıkış yapılır.',
+      dropAfter: 'Üst üste şu kadar kayıpta zorluğu bir kademe düşür', stopAfter: 'Üst üste şu kadar kayıpta hesabı durdur', limitsHint: 'En düşük zorlukta hesap oynamaya devam eder; durma sınırı yalnızca orada işler. Kazanınca sayaç sıfırlanır.',
+      stage: 'Aşama', diffCol: 'Zorluk', streak: 'Üst üste kayıp', loot: 'Ödül', lv: 'Lv',
+      st: { queued: 'Sırada', login: 'Bağlanıyor', starting: 'Maç başlatılıyor', playing: 'Maçta', otherMatch: 'Başka maçta · bekliyor', waitingGame: 'Oyun bekleniyor', cleared: '10. aşama bitti', stopLimit: 'Kayıp sınırında durdu', weeklyDone: 'Bu hafta bitmiş', locked: 'Seviye yetmiyor', done: 'Bitti', error: 'Hata', stopped: 'Durduruldu' },
+      reasons: { cleared: 'Bu hafta tamamlandı', timeUp: 'Süre doldu', used: 'Haftalık hak kullanıldı', stopLimit: 'Kayıp sınırı', matchCap: 'Maç sınırı' },
+      how: ['Her hesap, tabloda seçilen başlangıç zorluğuyla oynar (seçilmediyse en düşük zorluk). Her maçtan sonra oyundan aşama okunur; bir galibiyet bazen iki aşama atlatır, bu yüzden aşama hiçbir zaman "bir fazlası" diye varsayılmaz.', 'Üst üste kayıp sayısı düşürme sınırına ulaşınca zorluk bir kademe iner ve sayaç sıfırlanır. En düşük zorlukta olan hesap oynamaya devam eder; üst üste kayıp durdurma sınırına ulaşınca hesap durur. Galibiyet sayacı sıfırlar. İki sayı da değiştirilebilir ve hatırlanır.', '10. aşama bitince ya da durdurma sınırına gelince hesap durur; 2 saatin dolmasını beklemez. Lv 30 altı hesaplar ve haftalık turu bitmiş hesaplar atlanır, nedeni tabloda yazar.', 'Ödüller (4 / 7 / 10. aşamada Strategy Master kartları, şişeler, ekipman) oyun tarafından otomatik verilir. Auto Play bu hesaplarda durur ve iş bitince yeniden başlar. Toplu Başlat\'ta kayıtlı zorluklar ve sınırlar kullanılır.']
+    },
     ds: { scan: 'Durumu tara', spin: 'Hepsini çevir ({n})', spinning: 'Çevriliyor…', stop: 'Durdur', accounts: 'Hesaplar', hint: 'Daily Sign-in penceresindeki günlük slot: günde 1 çevirme, 3 ödül. Tarama hiçbir hesaba giriş yapmaz; çevirme, hesabın uygulamada açık bağlantısını kullanır (Auto Play maç oynuyorsa maç bitince çevrilir), yoksa giriş yapar. Zaten çevrilmiş hesapların bugünkü ödülleri de görünür.', account: 'Hesap', status: 'Durum', prizes: 'Kazanılan 3 ödül', when: 'Saat', summary: '{spun} çevrildi · {already} zaten çevrilmişti · {failed} hata', none: 'Henüz tarama yok · “Durumu tara”ya bas.', tally: 'Bugün: {spun}/{total} hesap çevrildi', st: { queued: 'Sırada', reading: 'Okunuyor', ready: 'Çevrilebilir', spinning: 'Çevriliyor', waitMatch: 'Maç bitince', spun: 'Çevrildi', error: 'Hata', stopped: 'Durduruldu' }, inMatch: 'maç bitmedi', totals: 'Bugünün ödülleri (toplam) · kimin kazandığını görmek için ödüle tıkla', whoCount: '{n} hesap', close: 'Kapat', pool: 'Ödül havuzu (şans)' },
     pr: {
       runSel: 'Seçilenlere bas ({n})', stopSel: 'Seçilenleri durdur ({n})', selectAll: 'Tümünü seç', clearSel: 'Seçimi kaldır',
@@ -30,11 +40,12 @@ const TEXT = {
     pg: {
       start: 'Başlat ({n})', include: 'Oynasın', level: 'Lv', boss: 'Boss', attempts: 'Kalan hak', result: 'Sonuç', floor: 'Kat', enemy: 'Rakip',
       applyAll: 'Hepsine uygula', best: 'Her hesaba en güçlü uygun boss', needs: 'Lv {n} gerekir', noBoss: 'Uygun boss yok', wl: '{w} G · {l} M',
+      days3: 'Son 3 gün G / M', days3Tip: 'Son 3 oyun gününde (gün 19:00 TR\'de döner) kazanılan / kaybedilen maç', lossPre: 'Son 3 günde', lossBtn: 've üzeri mağlubiyet alan hesapları seç ({n})', lossTip: '1-6 arası: o kadar ya da daha çok mağlubiyet alan hesaplar seçilir',
       refreshAscent: 'Katları oku', ascentHint: 'Katları okumak için hesaplara kısa süreliğine giriş yapılır; o hesap oyunda açıksa oradan çıkış yapılır.',
       st: { queued: 'Sırada', login: 'Bağlanıyor', starting: 'Maç başlatılıyor', playing: 'Maçta', otherMatch: 'Başka maçta · bekliyor', waitingGame: 'Oyun bekleniyor', done: 'Bitti', noAttempts: 'Hak yok', locked: 'Seviye yetmiyor', error: 'Hata', stopped: 'Durduruldu' },
       bossHow: ['Her hesap seçtiğin boss ile günlük 2 hakkını bitirene kadar oynar; rakip bot olduğu için sıra beklenmez.', 'Her boss bir seviye ister; seviyesi yetmeyen hesapta o boss seçilemez.', 'Başlarken bu hesaplardaki Auto Play durdurulur, bitince yeniden başlatılır. Hak 19:10\'da yenilenir.'],
-      ascentHow: ['Her hesap bulunduğu kattaki botla oynar; kazanırsa bir üst kata çıkar. Günlük 2 bedava hak bitene kadar devam eder.', 'Ücretli haklar asla satın alınmaz ve kullanılmaz.', 'Elite Ascent hesaba giriş ister: o hesap oyunda açıksa oradan çıkış yapılır. Auto Play durdurulur, bitince yeniden başlatılır.'],
-      refreshMagic: 'Üçlüleri oku', magicHint: 'Lv 15 bir Big3 üçlüsü MIAMI ve PHILADELPHIA botlarını yener, ödül alınır; sonra üçlü Ofis\'te 20. seviyeye kadar çalışabilir.', trio: 'Üçlü', beaten: 'Yenilen bot', auto: 'Otomatik (hazır üçlü)',
+      ascentHow: ['Her hesap bulunduğu kattaki botla oynar; kazanırsa bir üst kata çıkar. Günlük 2 bedava hak bitene kadar devam eder.', 'Ücretli haklar asla satın alınmaz ve kullanılmaz.', 'Elite Ascent hesaba giriş ister: o hesap oyunda açıksa oradan çıkış yapılır. Auto Play durdurulur, bitince yeniden başlatılır.', 'Tablodaki "Son 3 gün G / M" sütunu her hesabın son 3 oyun gününde (bugün dahil; gün 19:00 TR\'de döner) kazandığı ve kaybettiği Elite Ascent maçlarını sayar; maçı sekme, Toplu Başlat ya da zamanlama başlatsa da sayılır. Alttaki "Son 3 günde [N] ve üzeri mağlubiyet alan hesapları seç" düğmesi (N: 1-6) o kadar ya da daha çok mağlubiyeti olan hesapları seçer; seçim sıfırlama ve başlatma düğmeleriyle kullanılır.'],
+refreshMagic: 'Üçlüleri oku', magicHint: 'Lv 15 bir Big3 üçlüsü MIAMI ve PHILADELPHIA botlarını yener, ödül alınır; sonra üçlü Ofis\'te 20. seviyeye kadar çalışabilir.', trio: 'Üçlü', beaten: 'Yenilen bot', auto: 'Otomatik (hazır üçlü)',
       magicState: { LOCKED: 'Kilitli', FIGHTING: 'Maça hazır', REWARD: 'Ödül hazır', TRAINING: 'Antrenmanda' },
       magicSt: { claimed: 'Ödül alındı', locked: 'Lv 15 üçlü yok', inactive: 'Üçlü aktif değil (Ofis → Big Three)', pkLimit: 'Günlük PK sınırı' },
       magicHow: ['Her hesap hazır üçlüsüyle (Lv 15, Ofis\'te aktif) sıradaki botla oynar; iki bot yenilince ödül kendiliğinden alınır.', 'Maçlar PK maçı gibi ödül verir ve günlük PK sınırından düşer; bir çalıştırmada hesap başına en fazla 6 maç oynanır.', 'Başlarken bu hesaplardaki Auto Play durdurulur, bitince yeniden başlatılır.']
@@ -74,7 +85,17 @@ const TEXT = {
     title: 'Daily', howTitle: 'How does it work?', subtitle: 'Go-up, Professional, Daily Boss, Elite Ascent, Big 3, Props, Daily Quiz, Cheer, Chat and Daily Slot · all without a browser',
     pf: {"title":"Professional","start":"Start ({n})","refresh":"Read status","stage":"Stage","next":"Next opponent","left":"Matches left","cards":"Match cards","status":"Status","result":"Result","hint":"Season and playoffs are played automatically. In the Hall of Fame you pick the opponent.","createHof":"Start the Hall of Fame","pickHof":"Pick an opponent","hofTeam":"{name} (Offense {off} · Defense {def})","props":"Props {n}/2","stg":{"noSeason":"No season · will be started","season":"Season {p}/{t} · {w}-{l}","noPlayoffs":"Season over · playoffs will be created","playoffs":"Playoffs · {round} · series {w}-{l}","champion":"Champion · Hall of Fame ready","eliminated":"Eliminated in the playoffs","hof":"Hall of Fame · {d}/{t} beaten","hofDone":"Hall of Fame done · Honor Way will open","seasonOver":"Season over · a new season will be created","honor":"Honor Way · {d}/{t} beaten","honorDone":"Honor Way done · Legacy Way will open","legacy":"Legacy Way · {d}/{t} beaten","legacyDone":"Legacy Way done","error":"Could not be read"},"rounds":{"FIRST_ROUND":"Round 1","CONFERENCE_SEMIFINALS":"Conference semifinals","CONFERENCE_FINALS":"Conference finals","NBA_FINALS":"Finals"},"st":{"eliminated":"Eliminated","champion":"Champion","needPick":"Pick an opponent","hofDone":"HOF done","legacyDone":"Legacy Way done"},"how":["Every account's stage is found automatically: with no season a random conference is chosen and the 82-game season is created; after the season the playoffs are created and the next playoff game is played.","It plays until the daily matches are used. Then, if there is a Prof Match Card won in the game, a \"Props\" refill is used (at most 2 a day). TIX refills are never used.","Accounts in the Hall of Fame list the opponents with their offense/defense totals; you pick who to play. When that opponent is beaten it stops and waits for a new pick.","An account eliminated in the playoffs gets its playoffs reset automatically and goes back to the regular season. After the Hall of Fame the Honor Way opens, after that the Legacy Way; their opponents come in a fixed order and are played in turn. Auto Play is stopped on these accounts and started again afterwards."]},
     batch: { title: 'Run in order', hint: 'Every account does the ticked systems from top to bottom; an account that finished a system goes on to its next one without waiting for the other accounts, so several systems can run at the same time. Each runs as if its own Start button was pressed (Daily Boss: the highest boss the account’s level allows, or the one chosen on the Daily Boss tab). Auto Play starts again when the account’s last system is over. Order and ticks are remembered.', start: 'Run in order ({n} systems · {a} accounts)', stop: 'Stop', order: 'Order', up: 'Up', down: 'Down', st: { queued: 'Queued', running: 'Running', done: 'Done', error: 'Error', skipped: 'Skipped', stopped: 'Stopped' }, running: 'Running · {name}', finished: 'Finished', doneOf: '{d}/{n} accounts done', accs: 'Accounts', accShared: 'Shared ({n})', accOwn: 'Own list ({n})', accTitle: '{name} · accounts', accHint: 'This system runs only on the accounts chosen here. With the shared list it uses the shared choice below.', accUseShared: 'Use the shared list', accDone: 'Done', sharedTitle: 'Shared accounts', sharedHint: 'Systems without a list of their own run on these accounts.' },
-    tabs: { batch: 'Run in order', rotation: 'Rotation', pvp: 'PVP Arena', tower: 'Tower', goup: 'Go-up', pro: 'Professional', boss: 'Daily Boss', ascent: 'Elite Ascent', magic: 'Big 3 (Magic Team)', props: 'Props', quiz: 'Daily Quiz', cheer: 'Cheer', chat: 'Chat', slot: 'Daily Slot' },
+    tabs: { batch: 'Run in order', rotation: 'Rotation', pvp: 'PVP Arena', tower: 'Tower', goup: 'Go-up', pro: 'Professional', boss: 'Daily Boss', ascent: 'Elite Ascent', secret: 'Secret Arena', magic: 'Big 3 (Magic Team)', props: 'Props', quiz: 'Daily Quiz', cheer: 'Cheer', chat: 'Chat', slot: 'Daily Slot' },
+    secret: {
+      hint: 'Secret Arena can be played once a week (Lv 30 and up). The 2-hour clock starts with the first match; there are 10 stages and on each one you pick a Normal, Strong or X Team opponent. Stages 4, 7 and 10 pay loot.',
+      diff: { NORMAL: 'Normal', STRONG: 'Strong', X: 'X Team' }, startDiff: 'Starting difficulty', applyTo: 'Apply to selected', applyAllBtn: 'Apply to all', refresh: 'Read status',
+      refreshHint: 'Reading the status signs in to each account briefly; if the account is open in the game it is signed out there.',
+      dropAfter: 'Lower the difficulty one level after this many losses in a row', stopAfter: 'Stop the account after this many losses in a row', limitsHint: 'At the lowest difficulty the account keeps playing; the stop limit only works there. A win resets the counter.',
+      stage: 'Stage', diffCol: 'Difficulty', streak: 'Losses in a row', loot: 'Loot', lv: 'Lv',
+      st: { queued: 'Queued', login: 'Connecting', starting: 'Starting match', playing: 'In a match', otherMatch: 'In another match · waiting', waitingGame: 'Waiting for the game', cleared: 'Stage 10 done', stopLimit: 'Stopped at the loss limit', weeklyDone: 'Done this week', locked: 'Level too low', done: 'Done', error: 'Error', stopped: 'Stopped' },
+      reasons: { cleared: 'Completed this week', timeUp: 'Time is up', used: 'Weekly run already used', stopLimit: 'Loss limit', matchCap: 'Match cap' },
+      how: ['Every account plays at the starting difficulty set in the table (the lowest one if none is set). After every match the stage is read from the game; a win sometimes skips two stages, so the stage is never assumed to be "one more".', 'When the losses in a row reach the drop limit the difficulty goes down one level and the counter starts again. An account at the lowest difficulty keeps playing; when the losses in a row reach the stop limit it stops. A win resets the counter. Both numbers can be changed and are remembered.', 'An account stops when stage 10 is done or the stop limit is reached; it never waits for the 2 hours to run out. Accounts under Lv 30 and accounts whose weekly run is finished are skipped and the table says why.', 'The loot (Strategy Master cards on stages 4 / 7 / 10, bottles, equipment) is paid by the game itself. Auto Play stops on these accounts and starts again when it is over. Run in order uses the saved difficulties and limits.']
+    },
     ds: { scan: 'Check status', spin: 'Spin all ({n})', spinning: 'Spinning…', stop: 'Stop', accounts: 'Accounts', hint: 'The daily slot of the Daily Sign-in window: 1 spin a day, 3 prizes. Checking signs in to no account; spinning uses the account\'s open connection in the app (when Auto Play is in a match it spins after the match), otherwise it signs in. The prizes of accounts that already spun today show too.', account: 'Account', status: 'Status', prizes: 'The 3 prizes won', when: 'Time', summary: '{spun} spun · {already} had already spun · {failed} failed', none: 'Nothing checked yet · press “Check status”.', tally: 'Today: {spun}/{total} accounts spun', st: { queued: 'Queued', reading: 'Reading', ready: 'Can spin', spinning: 'Spinning', waitMatch: 'After the match', spun: 'Spun', error: 'Error', stopped: 'Stopped' }, inMatch: 'the match did not end', totals: 'Today\'s prizes (total) · click a prize to see who won it', whoCount: '{n} account(s)', close: 'Close', pool: 'Prize pool (chance)' },
     pr: {
       runSel: 'Use on selected ({n})', stopSel: 'Stop selected ({n})', selectAll: 'Select all', clearSel: 'Clear selection',
@@ -86,11 +107,12 @@ const TEXT = {
     pg: {
       start: 'Start ({n})', include: 'Plays', level: 'Lv', boss: 'Boss', attempts: 'Attempts left', result: 'Result', floor: 'Floor', enemy: 'Opponent',
       applyAll: 'Apply to all', best: 'Strongest allowed boss for each account', needs: 'needs Lv {n}', noBoss: 'No boss allowed', wl: '{w} W · {l} L',
+      days3: 'Last 3 days W / L', days3Tip: 'Matches won / lost in the last 3 game days (the day turns at 19:00 TR)', lossPre: 'In the last 3 days', lossBtn: 'or more losses: select those accounts ({n})', lossTip: '1 to 6: accounts with that many losses or more are selected',
       refreshAscent: 'Read floors', ascentHint: 'Reading the floors signs in to each account briefly; if the account is open in the game it is signed out there.',
       st: { queued: 'Queued', login: 'Connecting', starting: 'Starting the match', playing: 'In a match', otherMatch: 'In another match · waiting', waitingGame: 'Waiting for the game', done: 'Done', noAttempts: 'No attempts', locked: 'Level too low', error: 'Error', stopped: 'Stopped' },
       bossHow: ['Every account plays the chosen boss until its 2 daily attempts are used; the opponent is a bot, so there is no queue.', 'Each boss needs a level; an account below it cannot choose that boss.', 'On start Auto Play on these accounts is stopped and started again afterwards. Attempts reset at 19:10.'],
-      ascentHow: ['Every account plays the bot of its current floor; a win moves it one floor up. It goes on until the 2 free daily attempts are used.', 'Paid attempts are never bought or used.', 'Elite Ascent needs the account signed in: if it is open in the game it is signed out there. Auto Play is stopped and started again afterwards.'],
-      refreshMagic: 'Read trios', magicHint: 'A level 15 Big3 trio beats the MIAMI and PHILADELPHIA bots and claims a prize; then the trio can train to level 20 in the Office.', trio: 'Trio', beaten: 'Bots beaten', auto: 'Automatic (ready trio)',
+      ascentHow: ['Every account plays the bot of its current floor; a win moves it one floor up. It goes on until the 2 free daily attempts are used.', 'Paid attempts are never bought or used.', 'Elite Ascent needs the account signed in: if it is open in the game it is signed out there. Auto Play is stopped and started again afterwards.', 'The "Last 3 days W / L" column counts the Elite Ascent matches each account won and lost in the last 3 game days (today included; the day turns at 19:00 TR), whoever started them: the tab, Batch Start or a schedule. The "In the last 3 days [N] or more losses: select those accounts" button (N: 1-6) selects the accounts with that many losses or more; use the selection with the reset and start buttons.'],
+refreshMagic: 'Read trios', magicHint: 'A level 15 Big3 trio beats the MIAMI and PHILADELPHIA bots and claims a prize; then the trio can train to level 20 in the Office.', trio: 'Trio', beaten: 'Bots beaten', auto: 'Automatic (ready trio)',
       magicState: { LOCKED: 'Locked', FIGHTING: 'Ready to fight', REWARD: 'Prize ready', TRAINING: 'Training' },
       magicSt: { claimed: 'Prize claimed', locked: 'No level 15 trio', inactive: 'Trio not active (Office → Big Three)', pkLimit: 'Daily PK limit' },
       magicHow: ['Every account plays the next bot with its ready trio (level 15, active in the Office); after both bots the prize is claimed by itself.', 'The matches pay like PK matches and count against the daily PK limit; at most 6 matches per account in one run.', 'Auto Play on these accounts is stopped at the start and started again when it is over.']
@@ -376,6 +398,12 @@ function AscentTab({ state, x, toast, lang }) {
   const [checking, setChecking] = useState(false);
   const check = async () => { if (!api.ascent) return toast(x.notReady, 'error'); setChecking(true); try { await api.ascent.status(ids.length ? ids : accounts.map(a => a.id)); } catch (er) { toast(er.message, 'error'); } finally { setChecking(false); } };
   const allOn = accounts.length > 0 && accounts.every(a => ids.includes(a.id));
+  // "Son 3 günde N ve üzeri mağlubiyet": selects the accounts whose 3-day losses are >= N
+  const [lossN, setLossN] = useState(() => { const v = Number(localStorage.getItem('ascentLossN')); return v >= 1 && v <= 6 ? v : 4; });
+  const setN = v => { const n = Math.min(6, Math.max(1, Math.round(Number(v)) || 1)); setLossN(n); try { localStorage.setItem('ascentLossN', String(n)); } catch {} };
+  const days = e.days || {};
+  const lossIds = accounts.filter(a => (days[a.id]?.l || 0) >= lossN).map(a => a.id);
+  const dayTip = d => d ? Object.keys(d.days || {}).sort().map(k => `${k}: ${d.days[k].w} / ${d.days[k].l}`).join('\n') : '';
   const start = async () => { try { await api.ascent.start(Object.fromEntries(ids.map(id => [id, true]))); } catch (er) { toast(er.message, 'error'); } };
   return <>
     <div className="panel pg-bar">
@@ -386,10 +414,11 @@ function AscentTab({ state, x, toast, lang }) {
       {running ? <button className="btn danger-soft" onClick={() => api.ascent.stop().catch(er => toast(er.message, 'error'))}>{x.stop}</button>
         : <button className="btn primary" disabled={!ids.length} onClick={start}>{fill(x.pg.start, { n: ids.length })}</button>}
     </div>
-    <div className="panel table-panel dp-table"><SortTable><thead><tr><th className="select-col"><input type="checkbox" disabled={running} checked={allOn} onChange={() => setIds(allOn ? [] : accounts.map(a => a.id))} aria-label={x.selectAll} /></th><th>{x.account}</th><th>{x.pg.floor}</th><th>{x.pg.enemy}</th><th>{x.pg.attempts}</th><th>{x.status}</th><th>{x.pg.result}</th></tr></thead>
+    <div className="panel table-panel dp-table"><SortTable><thead><tr><th className="select-col"><input type="checkbox" disabled={running} checked={allOn} onChange={() => setIds(allOn ? [] : accounts.map(a => a.id))} aria-label={x.selectAll} /></th><th>{x.account}</th><th>{x.pg.floor}</th><th>{x.pg.enemy}</th><th>{x.pg.attempts}</th><th>{x.status}</th><th>{x.pg.result}</th><th title={x.pg.days3Tip}>{x.pg.days3}</th></tr></thead>
       <tbody>{grp(accounts, a => {
         const r = e.run?.accounts?.[a.id];
         const info = e.info?.[a.id];
+        const d3 = days[a.id];
         const left = r?.left ?? info?.left;
         return <tr key={a.id} className={r?.status === 'playing' ? 'dp-live' : ''}>
           <td><input type="checkbox" disabled={running} checked={ids.includes(a.id)} onChange={() => setIds(ids.includes(a.id) ? ids.filter(i => i !== a.id) : [...ids, a.id])} aria-label={a.name} /></td>
@@ -399,9 +428,13 @@ function AscentTab({ state, x, toast, lang }) {
           <td>{left == null ? '—' : `${left}/2`}</td>
           <td className={r?.status === 'error' ? 'bad-text' : ''}>{r ? (x.pg.st[r.status] || r.status) + (r.status === 'error' && r.reason ? `: ${r.reason}` : '') : ''}</td>
           <td>{r?.played ? fill(x.pg.wl, { w: r.won, l: r.lost }) : '—'}</td>
+          <td title={dayTip(d3)}>{d3 ? fill(x.pg.wl, { w: d3.w, l: d3.l }) : '—'}</td>
         </tr>;
-      }, (g, o) => groupHeadRow(g, o, { ids, setIds, disabled: running, select: true, rest: 5 }))}</tbody></SortTable></div>
-    <ResetProgress lang={lang} kind="ascent" ids={ids} accounts={accounts} running={running} onReset={idList => api.ascent.reset(idList)} toast={toast} />
+      }, (g, o) => groupHeadRow(g, o, { ids, setIds, disabled: running, select: true, rest: 6 }))}</tbody></SortTable></div>
+    <ResetProgress lang={lang} kind="ascent" ids={ids} accounts={accounts} running={running} onReset={idList => api.ascent.reset(idList)} toast={toast}
+      extra={<span className="pg-hint" title={x.pg.lossTip} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>{x.pg.lossPre}
+        <input type="number" min={1} max={6} value={lossN} style={{ width: 54 }} onChange={ev => setN(ev.target.value)} aria-label={x.pg.lossPre} />
+        <button className="btn ghost" disabled={running} onClick={() => setIds(lossIds)}>{fill(x.pg.lossBtn, { n: lossIds.length })}</button></span>} />
     <details className="panel pvp-how"><summary>{x.howTitle}</summary><ul>{x.pg.ascentHow.map(l => <li key={l}>{l}</li>)}</ul></details>
   </>;
 }
@@ -725,7 +758,70 @@ function ChatFeed({ state, x }) {
 }
 
 // "Toplu Başlat" (user 2026-11-24): the daily systems one after another on the chosen accounts
-const BATCH_TAB = { slot: 'slot', quiz: 'quiz', goup: 'goup', ascent: 'ascent', magic: 'magic', boss: 'boss', pro: 'pro', tower: 'tower' };
+// Secret Arena (weekly ladder): a starting difficulty per account, the drop / stop limits, and a live table.
+const SECRET_DIFFS = ['NORMAL', 'STRONG', 'X'];
+const SecretRow = ({ a, r, info, cfgDiff, running, picked, toggle, setDiff, x }) => {
+  const sx = x.secret;
+  const diff = running && r?.difficulty ? r.difficulty : cfgDiff;
+  const stage = r?.stage ?? info?.stage;
+  const status = r ? (sx.st[r.status] || r.status) : (info?.run?.status === 'CLEARED' ? sx.reasons.cleared : '');
+  const reason = r?.reason ? (sx.reasons[r.reason] || r.reason) : '';
+  return <tr className={r?.status === 'playing' ? 'dp-live' : ''}>
+    <td><input type="checkbox" disabled={running} checked={picked} onChange={toggle} aria-label={a.name} /></td>
+    <td><b>{a.name}</b></td>
+    <td>{info?.level ?? r?.level ?? '—'}</td>
+    <td>{stage != null ? `${stage}/${info?.stages || 10}` : '—'}</td>
+    <td><select value={diff} disabled={running} onChange={e => setDiff(a.id, e.target.value)}>{SECRET_DIFFS.map(d => <option key={d} value={d}>{sx.diff[d]}</option>)}</select></td>
+    <td>{r?.streak ?? '—'}</td>
+    <td>{r?.played ? fill(x.pg.wl, { w: r.won, l: r.lost }) : '—'}</td>
+    <td>{r?.loot ?? info?.run?.milestonesGranted?.length ?? '—'}</td>
+    <td className={r?.status === 'error' ? 'bad-text' : ''}>{status}{reason ? ` · ${reason}` : ''}</td>
+  </tr>;
+};
+function SecretTab({ state, x, toast }) {
+  const grp = useGroupedRows('dp-secret');
+  const sx = x.secret;
+  const s = state.secretArena || {};
+  const cfg = s.config || { difficulty: {}, dropAfter: 2, stopAfter: 3 };
+  const accounts = state.accounts || [];
+  const running = Boolean(s.running);
+  const [ids, setIds] = useSavedIds(state, 'secretAccountIds', accounts);
+  const [checking, setChecking] = useState(false);
+  const [bulk, setBulk] = useState('NORMAL');
+  const fail = er => toast(er.message, 'error');
+  const check = async () => { if (!api.secret) return toast(x.notReady, 'error'); setChecking(true); try { await api.secret.status(ids.length ? ids : accounts.map(a => a.id)); } catch (er) { fail(er); } finally { setChecking(false); } };
+  const allOn = accounts.length > 0 && accounts.every(a => ids.includes(a.id));
+  const setDiff = (id, d) => api.secret.config({ difficulty: { [id]: d } }).catch(fail);
+  const applyTo = list => api.secret.config({ difficulty: Object.fromEntries(list.map(id => [id, bulk])) }).catch(fail);
+  const setLimit = (key, v) => { const n = Math.round(Number(v)); if (n >= 1 && n <= 50) api.secret.config({ [key]: n }).catch(fail); };
+  const start = async () => { try { await api.secret.start(ids); } catch (er) { fail(er); } };
+  return <>
+    <div className="panel pg-bar">
+      <button className="btn ghost" disabled={running} onClick={() => setIds(allOn ? [] : accounts.map(a => a.id))}>{allOn ? x.clear : x.selectAll}</button>
+      <span className="pg-hint">{sx.hint}</span>
+      <span className="sp" />
+      <button className="btn ghost" title={sx.refreshHint} disabled={checking || running} onClick={check}>{checking ? x.checking : sx.refresh}</button>
+      {running ? <button className="btn danger-soft" onClick={() => api.secret.stop().catch(fail)}>{x.stop}</button>
+        : <button className="btn primary" disabled={!ids.length} onClick={start}>{fill(x.pg.start, { n: ids.length })}</button>}
+    </div>
+    <div className="panel pg-bar">
+      <b>{sx.startDiff}</b>
+      <select value={bulk} disabled={running} onChange={e => setBulk(e.target.value)}>{SECRET_DIFFS.map(d => <option key={d} value={d}>{sx.diff[d]}</option>)}</select>
+      <button className="btn ghost" disabled={running || !ids.length} onClick={() => applyTo(ids)}>{sx.applyTo} ({ids.length})</button>
+      <button className="btn ghost" disabled={running || !accounts.length} onClick={() => applyTo(accounts.map(a => a.id))}>{sx.applyAllBtn}</button>
+      <span className="sp" />
+      <label className="pg-hint" title={sx.limitsHint}>{sx.dropAfter} <input type="number" min={1} max={50} style={{ width: 54 }} disabled={running} value={cfg.dropAfter} onChange={e => setLimit('dropAfter', e.target.value)} /></label>
+      <label className="pg-hint" title={sx.limitsHint}>{sx.stopAfter} <input type="number" min={1} max={50} style={{ width: 54 }} disabled={running} value={cfg.stopAfter} onChange={e => setLimit('stopAfter', e.target.value)} /></label>
+    </div>
+    <div className="panel table-panel dp-table"><SortTable><thead><tr><th className="select-col"><input type="checkbox" disabled={running} checked={allOn} onChange={() => setIds(allOn ? [] : accounts.map(a => a.id))} aria-label={x.selectAll} /></th><th>{x.account}</th><th>{sx.lv}</th><th>{sx.stage}</th><th>{sx.diffCol}</th><th>{sx.streak}</th><th>{x.pg.result}</th><th>{sx.loot}</th><th>{x.status}</th></tr></thead>
+      <tbody>{grp(accounts, a => <SecretRow key={a.id} a={a} r={s.run?.accounts?.[a.id]} info={s.info?.[a.id]} cfgDiff={cfg.difficulty?.[a.id] || 'NORMAL'} running={running}
+        picked={ids.includes(a.id)} toggle={() => setIds(ids.includes(a.id) ? ids.filter(i => i !== a.id) : [...ids, a.id])} setDiff={setDiff} x={x} />,
+      (g, o) => groupHeadRow(g, o, { ids, setIds, disabled: running, select: true, rest: 7 }))}</tbody></SortTable></div>
+    <details className="panel pvp-how"><summary>{x.howTitle}</summary><ul>{sx.how.map(l => <li key={l}>{l}</li>)}</ul></details>
+  </>;
+}
+
+const BATCH_TAB = { slot: 'slot', quiz: 'quiz', goup: 'goup', ascent: 'ascent', magic: 'magic', boss: 'boss', pro: 'pro', tower: 'tower', secret: 'secret' };
 function BatchTab({ state, x, toast }) {
   const b = state.dailyBatch || {};
   const cfg = b.config || { order: [], enabled: {}, accountIds: [] };
@@ -781,7 +877,7 @@ export default function DailyPage({ state, t, toast, refresh, tab: openTab = nul
   const x = TEXT[t.lang] || TEXT.en;
   const [tab, setTab] = useState(() => openTab || state.settings?.dailyTab || 'goup');
   const choose = id => { setTab(id); api.settings.update({ dailyTab: id }).catch(() => {}); };
-  const live = { batch: state.dailyBatch?.run?.running, rotation: (state.rotation?.live || []).length > 0, pvp: state.pvp?.running, tower: state.tower?.running, pro: state.professional?.running, props: (state.props?.busy || []).length > 0, boss: state.dailyBoss?.running, ascent: state.eliteAscent?.running, magic: state.magicTeam?.running, goup: state.goup?.running, quiz: state.quiz?.running, cheer: state.cheer?.busy, chat: state.chat?.running, slot: state.dailySlot?.running };
+  const live = { batch: state.dailyBatch?.run?.running, rotation: (state.rotation?.live || []).length > 0, pvp: state.pvp?.running, tower: state.tower?.running, pro: state.professional?.running, props: (state.props?.busy || []).length > 0, boss: state.dailyBoss?.running, ascent: state.eliteAscent?.running, secret: state.secretArena?.running, magic: state.magicTeam?.running, goup: state.goup?.running, quiz: state.quiz?.running, cheer: state.cheer?.busy, chat: state.chat?.running, slot: state.dailySlot?.running };
   const asking = Object.values(state.quiz?.run?.accounts || {}).some(r => r.status === 'askUser');
   return <div className="page daily-page">
     <div className="page-title"><div><h1>{x.title}</h1><span className="subtitle">{x.subtitle}</span></div></div>
@@ -791,6 +887,7 @@ export default function DailyPage({ state, t, toast, refresh, tab: openTab = nul
     {tab === 'pro' && <ProTab state={state} x={x} toast={toast} lang={t.lang} />}
     {tab === 'boss' && <BossTab state={state} x={x} toast={toast} />}
     {tab === 'ascent' && <AscentTab state={state} x={x} toast={toast} lang={t.lang} />}
+    {tab === 'secret' && <SecretTab state={state} x={x} toast={toast} />}
     {tab === 'magic' && <MagicTab state={state} x={x} toast={toast} />}
     {tab === 'props' && <PropsTab state={state} x={x} toast={toast} />}
     {tab === 'quiz' && <QuizTab state={state} x={x} toast={toast} />}

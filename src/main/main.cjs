@@ -80,6 +80,7 @@ const { DailyRoutineService } = require('./services/daily-routine-service.cjs');
 const { PvpService } = require('./services/pvp-service.cjs');
 const { GoUpService } = require('./services/goup-service.cjs');
 const { DailyBossService, EliteAscentService, ProfessionalService } = require('./services/proving-service.cjs');
+const { SecretArenaService, normDifficulty, normLimits, DIFFS: SECRET_DIFFS } = require('./services/secret-arena-service.cjs');
 const { OfficeService, MagicTeamService } = require('./services/office-service.cjs');
 const { Big3Auto } = require('./services/big3-auto.cjs');
 const { SkillsService } = require('./services/skills-service.cjs');
@@ -174,6 +175,8 @@ let magicDone = null;
 let skills;
 let bossDone = null;
 let ascentDone = null;
+let secretArena;
+let secretDone = null;
 let professional;
 let tkTransfer;
 let apkTransfer;
@@ -266,6 +269,7 @@ function snapshot({ incremental = false } = {}) {
     magicTeam: magicTeam?.snapshot() || { running: false, run: null, info: {} },
     skills: skills?.snapshot() || { busy: [] },
     professional: professional?.snapshot() || { running: false, run: null, info: {} },
+    secretArena: { ...(secretArena?.snapshot() || { running: false, run: null, info: {} }), config: secretArenaConfig() },
     tkTransfer: tkTransfer?.snapshot() || { running: false, run: null, config: null, lastReport: null },
     apkTransfer: apkTransfer?.snapshot() || { running: false, run: null, config: null, lastReport: null },
     goup: goup?.snapshot() || { running: false, run: null, points: {}, event: null, lastReport: null },
@@ -510,15 +514,15 @@ async function pauseServicesFor(accountIds, taskName, { prefix = 'sc', logTask =
       resume.push(['PVP', () => startPvpManual(active)]);
     }
   }
-  for (const [svc, label, getDone] of [[dailyBoss, 'Daily Boss', () => bossDone], [eliteAscent, 'Elite Ascent', () => ascentDone], [professional, 'Professional', () => proDone]]) {
+  for (const [svc, label, getDone] of [[dailyBoss, 'Daily Boss', () => bossDone], [eliteAscent, 'Elite Ascent', () => ascentDone], [professional, 'Professional', () => proDone], [secretArena, 'Secret Arena', () => secretDone]]) {
     const snap = svc.snapshot();
     if (skipAutoBuy || !snap.running) continue;
-    const active = Object.values(snap.run?.accounts || {}).filter(r => !['done', 'noAttempts', 'locked', 'error', 'stopped', 'eliminated', 'champion', 'needPick', 'hofDone'].includes(r.status)).map(r => r.accountId);
+    const active = Object.values(snap.run?.accounts || {}).filter(r => !['done', 'noAttempts', 'locked', 'error', 'stopped', 'eliminated', 'champion', 'needPick', 'hofDone', 'cleared', 'stopLimit', 'weeklyDone'].includes(r.status)).map(r => r.accountId);
     if (!overlap(active)) continue;
     const plan = Object.fromEntries(active.map(id => [id, snap.run.accounts[id].target]));
     svc.stop();
     await getDone()?.catch(() => {});
-    resume.push([label, () => startProvingManual(svc, plan, label, { 'Daily Boss': 'bo', 'Elite Ascent': 'ea', Professional: 'pf' }[label], p => { if (label === 'Daily Boss') bossDone = p; else if (label === 'Elite Ascent') ascentDone = p; else proDone = p; })]);
+    resume.push([label, () => startProvingManual(svc, plan, label, { 'Daily Boss': 'bo', 'Elite Ascent': 'ea', Professional: 'pf', 'Secret Arena': 'sa' }[label], p => { if (label === 'Daily Boss') bossDone = p; else if (label === 'Elite Ascent') ascentDone = p; else if (label === 'Secret Arena') secretDone = p; else proDone = p; })]);
   }
   const gu = goup.snapshot();
   if (!skipAutoBuy && gu.running) {
@@ -655,6 +659,24 @@ function restoreGlobalPause() {
 }
 function globalPauseSnapshot() { return globalPause ?{ active: true, at: globalPause.at, autoPlay: globalPause.autoPlay.length } : { active: false }; }
 
+// Secret Arena settings (user 2026-12-03): the starting difficulty of every account (lowest when
+// none is set) and how many losses in a row lower the difficulty / stop the account.
+function secretArenaConfig() {
+  const saved = store.getSettings()?.secretArena || {};
+  const by = saved.difficulty && typeof saved.difficulty === 'object' ? saved.difficulty : {};
+  return { difficulty: Object.fromEntries(Object.entries(by).filter(([, d]) => SECRET_DIFFS.includes(d))), ...normLimits(saved) };
+}
+function saveSecretArenaConfig(patch = {}) {
+  const cur = secretArenaConfig();
+  const difficulty = { ...cur.difficulty };
+  for (const [id, d] of Object.entries(patch.difficulty || {})) { if (d == null) delete difficulty[id]; else difficulty[id] = normDifficulty(d); }
+  const limits = normLimits({ dropAfter: patch.dropAfter ?? cur.dropAfter, stopAfter: patch.stopAfter ?? cur.stopAfter });
+  store.saveSettings({ ...store.getSettings(), secretArena: { difficulty, ...limits } });
+  emitState();
+  return secretArenaConfig();
+}
+const secretArenaPlan = ids => { const by = secretArenaConfig().difficulty; return Object.fromEntries(ids.map(id => [id, by[id] || SECRET_DIFFS[0]])); };
+
 // Daily Boss and Elite Ascent play matches: Auto Play on those accounts is stopped
 // first and started again when they are over. plan = { accountId: bossId | true }.
 async function startProvingManual(service, plan, label, prefix, setDone) {
@@ -717,8 +739,8 @@ async function startPvpManual(accountIds) {
 // ---------- Daily jobs one after another (user 2026-11-24: "Toplu Başlat" tab) ----------
 // The chosen systems run in the chosen order on the chosen accounts; each starts like its own
 // Start button and the next one waits until it is over. Order and ticks are remembered.
-const DAILY_BATCH_STEPS = ['slot', 'quiz', 'goup', 'ascent', 'magic', 'boss', 'pro', 'tower'];
-const DAILY_BATCH_OFF = ['magic', 'tower'];
+const DAILY_BATCH_STEPS = ['slot', 'quiz', 'goup', 'ascent', 'magic', 'boss', 'pro', 'tower', 'secret'];
+const DAILY_BATCH_OFF = ['magic', 'tower', 'secret'];
 let dailyBatch = null; // { running, current, accountIds, steps:[{ id, status, error }], startedAt, finishedAt }
 function dailyBatchConfig() {
   const saved = store.getSettings()?.dailyBatch || {};
@@ -790,6 +812,10 @@ function dailyStepRunner(step) {
     const [svc, target] = proving;
     runner.start = (ids, onDone) => { feed.push(ids); runner.promise = svc.runAndWait(all(ids, target), { source: 'batch', feed, onAccountDone: onDone }).catch(() => {}); };
     runner.add = ids => svc.addAccounts(all(ids, target));
+  } else if (step === 'secret') {
+    // the saved starting difficulty of each account (lowest when none) and the saved limits
+    runner.start = (ids, onDone) => { feed.push(ids); runner.promise = secretArena.runAndWait(secretArenaPlan(ids), { source: 'batch', feed, onAccountDone: onDone }).catch(() => {}); };
+    runner.add = ids => secretArena.addAccounts(secretArenaPlan(ids));
   } else if (step === 'boss') {
     // the best boss each account's level allows; an account with none is passed on at once
     runner.start = async (ids, onDone) => {
@@ -811,7 +837,7 @@ function dailyStepRunner(step) {
   runner.close = () => feed.close();
   return runner;
 }
-const stopDailyStep = step => ({ slot: () => dailySlot.stop(), quiz: () => quiz.stop(), goup: () => goup.stop(), ascent: () => eliteAscent.stop(), magic: () => magicTeam.stop(), boss: () => dailyBoss.stop(), pro: () => professional.stop(), tower: () => tower.stop(null) })[step]?.();
+const stopDailyStep = step => ({ slot: () => dailySlot.stop(), quiz: () => quiz.stop(), goup: () => goup.stop(), ascent: () => eliteAscent.stop(), magic: () => magicTeam.stop(), boss: () => dailyBoss.stop(), pro: () => professional.stop(), secret: () => secretArena.stop(), tower: () => tower.stop(null) })[step]?.();
 async function startDailyBatch(patch = {}) {
   if (dailyBatch?.running) throw new Error('Toplu Başlat is already running.');
   const cfg = saveDailyBatchConfig(patch);
@@ -822,7 +848,7 @@ async function startDailyBatch(patch = {}) {
   if (!steps.length) throw new Error('Tick at least one system.');
   const empty = steps.filter(step => !idsFor(step).length);
   if (empty.length) throw new Error(`Select accounts for: ${empty.join(', ')}`);
-  const busy = steps.filter(step => ({ slot: dailySlot, quiz, goup, ascent: eliteAscent, magic: magicTeam, boss: dailyBoss, pro: professional, tower })[step]?.snapshot?.().running);
+  const busy = steps.filter(step => ({ slot: dailySlot, quiz, goup, ascent: eliteAscent, magic: magicTeam, boss: dailyBoss, pro: professional, secret: secretArena, tower })[step]?.snapshot?.().running);
   if (busy.length) throw new Error(`Already running: ${busy.join(', ')}`);
   const log = (level, code, params, message) => activity.add({ level, accountId: null, accountName: '', taskName: 'Toplu Başlat', code, params, message });
   const { runBatch } = require('./services/daily-batch.cjs');
@@ -1177,10 +1203,13 @@ function initServices() {
   magicTeam = new MagicTeamService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
   skills = new SkillsService({ store, activity, sessions: gameSessions, onChanged: emitState });
   professional = new ProfessionalService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
+  secretArena = new SecretArenaService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
   valuePredict = new ValuePredictService({ store, activity, onChanged: emitState, injuries: () => injuries?.snapshot() });
   injuries = new InjuryService({ store, activity, onChanged: emitState });
   tkTransfer = new TkTransferService({ store, activity, sessions: gameSessions, onChanged: emitState });
-  apkTransfer = new ApkTransferService({ store, activity, sessions: gameSessions, friendNet, accountProfile, onChanged: emitState });
+  apkTransfer = new ApkTransferService({ store, activity, sessions: gameSessions, friendNet, accountProfile, onChanged: emitState,
+    // every other account may supply cheap players: Auto Trade's own accounts are skipped, the others' Auto Play is stopped only while they help
+    isBusy: id => Boolean(autoTrade?.usesAccount?.(id)), pauseHelpers: ids => pauseTasksFor(ids, 'APK Transfer', 'apk') });
   quiz = new QuizService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
   cheer = new CheerService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
   dailySlot = new DailySlotService({ store, activity, engine, gameHealth, sessions: gameSessions, onChanged: emitState });
@@ -1718,7 +1747,7 @@ function registerIpc() {
   ipcMain.handle('hunter:add', async (_event, players) => hunter.addWatch(players || [])); // @strip(basic)
   ipcMain.handle('hunter:update', async (_event, { playerId, patch }) => hunter.updateWatch(playerId, patch || {})); // @strip(basic)
   ipcMain.handle('hunter:remove', async (_event, ids) => hunter.removeWatch(ids || [])); // @strip(basic)
-  ipcMain.handle('hunter:start', async () => hunter.start()); // @strip(basic)
+  ipcMain.handle('hunter:start', async (_event, opts) => hunter.start(opts || null)); // @strip(basic)
   ipcMain.handle('hunter:stop', async () => hunter.stop()); // @strip(basic)
   ipcMain.handle('hunter:clear-warnings', async () => hunter.clearWarnings()); // @strip(basic)
   ipcMain.handle('hunter:set-option', async (_event, patch) => hunter.setOption(patch || {})); // @strip(basic)
@@ -1782,8 +1811,7 @@ function registerIpc() {
   ipcMain.handle('apk:start', async (_event, raw) => {
     const config = apkTransfer.validate(raw || {});
     if (apkTransfer.snapshot().running) throw new Error('APK transfer is already running.');
-    const spenders = config.useSpenders ? store.getAccounts().filter(a => a.role === 'spender').map(a => a.id) : [];
-    const resume = await pauseTasksFor([...new Set([config.mainId, ...config.sideIds, ...spenders])], 'APK Transfer', 'apk');
+    const resume = await pauseTasksFor([...new Set([config.mainId, ...config.sideIds])], 'APK Transfer', 'apk');
     apkDone = apkTransfer.runAndWait(config).catch(() => {}).finally(resume);
     return apkTransfer.snapshot();
   });
@@ -1795,6 +1823,13 @@ function registerIpc() {
   ipcMain.handle('pro:reset', async (_event, ids) => professional.resetProgress(Array.isArray(ids) ? ids : []));
   ipcMain.handle('ascent:reset', async (_event, ids) => eliteAscent.resetProgress(Array.isArray(ids) ? ids : []));
   ipcMain.handle('pro:createHof', async (_event, accountId) => professional.createHof(accountId));
+  ipcMain.handle('secret:start', async (_event, accountIds) => {
+    const ids = [...new Set(Array.isArray(accountIds) ? accountIds : [])];
+    return startProvingManual(secretArena, secretArenaPlan(ids), 'Secret Arena', 'sa', p => { secretDone = p; });
+  });
+  ipcMain.handle('secret:stop', async () => { secretArena.stop(); return secretArena.snapshot(); });
+  ipcMain.handle('secret:status', async (_event, accountIds) => secretArena.status(Array.isArray(accountIds) ? accountIds : null));
+  ipcMain.handle('secret:config', async (_event, patch) => saveSecretArenaConfig(patch || {}));
   ipcMain.handle('ascent:stop', async () => { eliteAscent.stop(); return eliteAscent.snapshot(); });
   ipcMain.handle('ascent:status', async (_event, accountIds) => eliteAscent.status(Array.isArray(accountIds) ? accountIds : null));
   ipcMain.handle('magic:start', async (_event, plan) => startProvingManual(magicTeam, plan, 'Magic Team', 'mt', p => { magicDone = p; }));
@@ -1841,6 +1876,9 @@ function registerIpc() {
   ipcMain.handle('social:friend-sign', async (_event, { accountId, friendId, playerId } = {}) => social.friendSign(accountId, friendId, playerId));
   ipcMain.handle('social:act', async (_event, { accountId, action, targetId } = {}) => social.act(accountId, action, targetId));
   ipcMain.handle('social:claimAllMail', async () => social.claimAllMail());
+  ipcMain.handle('social:passView', async () => social.passView());
+  ipcMain.handle('social:passScan', async () => social.passScan());
+  ipcMain.handle('social:passClaim', async (_event, { accountId } = {}) => social.claimPass(accountId || null));
   ipcMain.handle('social:claimMail', async (_event, { accountId, mailId } = {}) => social.claimMail(accountId, mailId || null));
   ipcMain.handle('social:poll', async () => { await social.poll(); return social.snapshot(); });
   ipcMain.handle('slot:scan', async (_event, ids) => dailySlot.scan(Array.isArray(ids) ? ids : []));
@@ -1908,6 +1946,10 @@ function registerIpc() {
   ipcMain.handle('injury:heal', async (_event, { items, quantity } = {}) => injuryGuard.heal(Array.isArray(items) ? items : [], quantity || 1));
   ipcMain.handle('injury:swap', async (_event, ids) => injuryGuard.swap(Array.isArray(ids) ? ids : []));
   // injured starters → a new player (by hand: the chosen action; the page opened: the automatic run)
+  ipcMain.handle('injury:decide', async (_event, { decisions } = {}) => {
+    const list = (Array.isArray(decisions) ? decisions : []).filter(d => d?.accountId && d?.playerId && ['list', 'fire'].includes(d.action));
+    return injuryGuard.replace([...new Set(list.map(d => d.accountId))], 'fire', new Map(list.map(d => [`${d.accountId}:${d.playerId}`, d.action])));
+  });
   ipcMain.handle('injury:replace', async (_event, { accountIds, action } = {}) => injuryGuard.replace(Array.isArray(accountIds) ? accountIds : [], ['fire', 'list', 'park'].includes(action) ? action : 'park'));
   ipcMain.handle('injury:page-open', async () => { injuryGuard.autoRun('page').catch(() => {}); return injuryGuard.snapshot(); });
   // the parked injured players (999999 TIX): fired or listed again, over the Market's own actions
@@ -2045,6 +2087,7 @@ async function shutdownServices() {
     () => tournamentLevel?.stop(), // @strip(basic)
     () => big3?.stop(),
     () => professional?.stop(),
+    () => secretArena?.stop(),
     () => tkTransfer?.stop(),
     () => apkTransfer?.stop(),
     () => valuePredict?.stop(),

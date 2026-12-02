@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import SortTable from './SortTable';
 import { filOf } from '../i18n-fil';
 import RatingBadge from './RatingBadge';
@@ -14,6 +14,10 @@ const TEXT = {
     scan: 'Kadroları oku', scanning: 'Okunuyor…', readAt: 'Okundu: {time}',
     pkYes: 'Evet, kov',
     rpTitle: 'Sakat ilk beşi yeni oyuncuyla değiştir', rpHint: 'Hesabın kendi Scout\u2019undan, arkadaşlarının ve diğer hesaplarımızın Scout\u2019larından o mevkide oynayan, sağlam ve maaş tavanına sığan en pahalı (en iyi) oyuncu alınır; sakat oyuncunun maaşı tavandan düşülür. Sadece TK harcanır: APK / TIX, Scout yenileme ve Anestezi kullanılmaz. Uygun oyuncu yoksa yedekle değiştirilir. Auto Trade\u2019in kullandığı ve maçta olan hesaplara dokunulmaz.',
+    dcTitle: 'Sakat oyuncular için karar', dcHint: 'Her sakat oyuncu için ne yapılacağını satırda seç: pazara at (Auto Trade fiyatıyla), kov ya da hiçbir şey yapma. İlk beşteki sakat için yerine yeni oyuncu alınır (kendi Scout\u2019u önce; arkadaş Scout\u2019ları yalnızca yenilenmeye son 10 dakika kala alınabilir), yedekteki sakat doğrudan pazara konur ya da kovulur. Toplu kural düğmeleri seçili satırlara (seçili yoksa hepsine) uygulanır.',
+    dcValue: 'Değer', dcSalary: 'Maaş', dcBase: 'Base', dcPrice: 'Pazar fiyatı', dcAct: 'Karar', dcNone: 'Hiçbir şey', dcList: 'Pazara at', dcFire: 'Kov', dcNoPrice: 'fiyat yok',
+    dcMin: 'Sınır', dcRule1: '{g} ve üzeri → pazara at, diğerleri → kov', dcRule2: '{g} ve üzeri → pazara at, diğerleri → hiçbir şey', dcAllList: 'Hepsi → pazara at', dcAllFire: 'Hepsi → kov', dcAllNone: 'Hepsi → hiçbir şey',
+    dcApply: 'Kararları uygula ({n} oyuncu)', dcApplying: 'Uygulanıyor…', dcAsk: '{l} oyuncu pazara konacak, {f} oyuncu kovulacak (kovma geri alınamaz). Emin misin?', dcDone: '{ok} hesapta uygulandı · {bad} hesapta olmadı',
     rpAction: 'Sakat oyuncu', rpPark: '999999 TIX\u2019ten pazarda beklet', rpFire: 'Kov', rpList: 'Auto Trade fiyatıyla pazara koy', rpRun: 'Değiştir ({n} hesap)', rpRunning: 'Değiştiriliyor…', rpDone: '{ok} hesapta değiştirildi · {bad} hesapta olmadı',
     rpAuto: 'Otomatik', rpAutoHint: 'Oyunun oyuncu listesi her gün yenilenince ve bu sayfa açılınca sakat ilk beşler kendiliğinden değiştirilir; sakat oyuncu 999999 TIX\u2019ten pazarda bekletilir ve aşağıdaki tabloya düşer.',
     pkTitle: 'Pazarda bekleyen sakatlar', pkHint: 'Yerine yeni oyuncu alınan sakatlar 999999 TIX\u2019ten pazarda bekler. Seçip kovabilir ya da istediğin fiyattan tekrar listeleyebilirsin.', pkEmpty: 'Bekleyen sakat oyuncu yok.',
@@ -33,13 +37,18 @@ const TEXT = {
       'Oyunda ilk beşte iyileştirilmemiş sakat oyuncu varken hiçbir maç başlamıyor (Auto Play, Dostluk Maçı, Go-up, PVP, Elite Ascent, Daily Boss, Kule…).',
       'Uygulama artık bunu tanıyor: hata bir kez kaydedilir, o hesap maçları bekletir (her birkaç saniyede bir yeniden denemez). Önce otomatik çözüm denenir: sakat oyuncu sağlam bir yedekle değiştirilir (açıksa) ya da seçili hesaplarda Anestezi kullanılır. Çözülemezse hesap burada "bekleyen" olarak görünür; birkaç dakikada bir tekrar bakılır, sakatlık geçince ya da iyileştirince maçlar kendiliğinden devam eder.',
       'Elle: sakat oyuncuları seç (Tümünü seç / Sadece ilk beş), "Seçililere Anestezi kullan" seçili hesapların hepsinde aynı anda kullanır. Hesapta Anestezi yoksa satırda "Anestezi yok" yazar ve seçilemez. Anestezi iyileştirmesi geçicidir; süresi bitince oyuncu yine sakat sayılır.',
-      'Yedekle değiştirilen oyuncu iyileşince ilk beşe geri konur (bu arada kadro başka şekilde değiştiyse dokunulmaz).'
+      'Yedekle değiştirilen oyuncu iyileşince ilk beşe geri konur (bu arada kadro başka şekilde değiştiyse dokunulmaz).',
+      'Karar tablosu: her sakat oyuncu için satırda pazara at / kov / hiçbir şey seç (değer, maaş, Base ve Auto Trade pazar fiyatı satırda görünür). "S- ve üzeri → pazara at, diğerleri → kov" gibi toplu kural düğmeleri seçili satırlara (seçili yoksa hepsine) uygulanır; not sırası D- … S+. "Kararları uygula" ilk beşteki sakatın yerine yeni oyuncu alır (kendi Scout\u2019u önce; arkadaş Scout\u2019u yalnızca yenilenmeden önceki son 10 dakikada alınabilir, değilse kayda "pencere açılınca" yazılır ve yedekle değiştirme denenir), yedekteki sakatı doğrudan pazara koyar ya da kovar.'
     ]
   },
   en: {
     scan: 'Read rosters', scanning: 'Reading…', readAt: 'Read: {time}',
     pkYes: 'Yes, fire',
     rpTitle: 'Replace injured starters with a new player', rpHint: 'The most expensive (best) healthy player for that position that fits the salary cap is signed from the account\u2019s own Scout, its friends\u2019 and our other accounts\u2019 Scouts; the injured player\u2019s salary is taken off the cap. Only TK is spent: no APK / TIX, no Scout refresh, no Anesthesia. With no fitting player a bench player is swapped in. Accounts Auto Trade is using or in a match are not touched.',
+    dcTitle: 'Decision for injured players', dcHint: "Pick what happens to each injured player on its row: list it on the market (at Auto Trade's price), fire it, or do nothing. An injured starter gets a new player in its place (own Scout first; friend Scouts can only be signed in the last 10 minutes before they reset); an injured bench player is just listed or fired. The rule buttons apply to the ticked rows (all rows when none is ticked).",
+    dcValue: 'Value', dcSalary: 'Salary', dcBase: 'Base', dcPrice: 'Market price', dcAct: 'Action', dcNone: 'Nothing', dcList: 'List on market', dcFire: 'Fire', dcNoPrice: 'no price',
+    dcMin: 'Limit', dcRule1: '{g} and above → list on market, the rest → fire', dcRule2: '{g} and above → list on market, the rest → nothing', dcAllList: 'All → list', dcAllFire: 'All → fire', dcAllNone: 'All → nothing',
+    dcApply: 'Apply decisions ({n} players)', dcApplying: 'Applying…', dcAsk: '{l} player(s) will be listed on the market and {f} fired (firing cannot be undone). Are you sure?', dcDone: 'Applied on {ok} account(s) · not on {bad}',
     rpAction: 'Injured player', rpPark: 'Wait on the market at 999999 TIX', rpFire: 'Fire', rpList: 'List at Auto Trade\u2019s price', rpRun: 'Replace ({n} accounts)', rpRunning: 'Replacing…', rpDone: 'Replaced on {ok} account(s) · not on {bad}',
     rpAuto: 'Automatic', rpAutoHint: 'When the game\u2019s player list is renewed each day and when this page opens, injured starters are replaced by themselves; the injured player waits on the market at 999999 TIX and shows up in the table below.',
     pkTitle: 'Injured players waiting on the market', pkHint: 'Injured players that were replaced wait on the market at 999999 TIX. Pick them to fire them or to list them again at your price.', pkEmpty: 'No injured player is waiting.',
@@ -59,11 +68,33 @@ const TEXT = {
       'The game starts no match while a starter is injured and not healed (Auto Play, Friendly Match, Go-up, PVP, Elite Ascent, Daily Boss, Tower…).',
       'The app now knows it: the refusal is logged once and that account holds its matches (no retry every few seconds). An automatic fix is tried first: the injured player is swapped for a healthy bench player (when on) or Anesthesia is used on the chosen accounts. When nothing works the account shows here as waiting; it is checked again every few minutes and the matches go on by themselves once the player is healed or healthy.',
       'By hand: tick the injured players (Select all / Starters only); "Use Anesthesia on selected" uses it on all those accounts at once. An account without Anesthesia shows "No Anesthesia" on the row and cannot be ticked. Anesthesia heals for a while; when it runs out the player counts as injured again.',
-      'A player swapped to the bench goes back to the starting five once healthy (unless the lineup was changed otherwise meanwhile).'
+      'A player swapped to the bench goes back to the starting five once healthy (unless the lineup was changed otherwise meanwhile).',
+      'Decision table: pick list / fire / nothing on each injured player\'s row (value, salary, Base and the Auto Trade market price are shown). Rule buttons like "S- and above → list, the rest → fire" apply to the ticked rows (all when none is ticked); grade order D- … S+. "Apply decisions" signs a new player for an injured starter (own Scout first; a friend\'s Scout can only be signed in the last 10 minutes before it resets, otherwise the log says so and the bench swap is tried), and lists or fires an injured bench player directly.'
     ]
   },
   get fil() { return filOf(this.en); }
 };
+
+const GRADES = ['D-', 'D', 'D+', 'C-', 'C', 'C+', 'B-', 'B', 'B+', 'A-', 'A', 'A+', 'S-', 'S', 'S+'];
+const gradeIdx = g => GRADES.indexOf(String(g || '').trim());
+const nf = v => (v == null || v === '' ? '—' : Number(v).toLocaleString());
+
+// one injured player's row (memoized: the table has hundreds of them)
+const InjRow = memo(function InjRow({ r, picked, canPick, act, onPick, onAct, x, accName, blockedAcc, healedAt }) {
+  return <tr className={picked ? 'selected-row-soft' : ''}>
+    <td className="select-col"><input type="checkbox" disabled={!canPick} checked={picked} onChange={() => onPick(r.key)} aria-label={r.playerName} /></td>
+    <td><b>{accName(r.accountId)}</b>{blockedAcc && <span className="pill bad"><i />⏸</span>}</td>
+    <td><b>{r.playerName}</b> <span className="muted-text">{r.position}</span> <RatingBadge grade={r.rating} mini /></td>
+    <td>{r.starter ? <span className="pill warn"><i />{x.starter}</span> : <span className="muted-text">{x.bench}</span>}</td>
+    <td>{r.hurt ? <span className="pill bad"><i />{x.injured}</span> : <span className="pill ok"><i />{healedAt ? fill(x.healed, { until: healedAt }) : x.healedNoTime}</span>}</td>
+    <td className="num">{r.anesthesia > 0 ? r.anesthesia : <span className="bad-text">{x.noItem}</span>}</td>
+    <td className="num">{nf(r.value)}</td>
+    <td className="num">{nf(r.salary)}</td>
+    <td className="num">{nf(r.base)}</td>
+    <td className="num">{r.listPrice ? `${nf(r.listPrice)} ${r.listCur || ''}` : <span className="muted-text">{x.dcNoPrice}</span>}</td>
+    <td>{r.hurt ? <select value={act} onChange={e => onAct(r.key, e.target.value)}><option value="none">{x.dcNone}</option><option value="list">{x.dcList}</option><option value="fire">{x.dcFire}</option></select> : <span className="muted-text">—</span>}</td>
+  </tr>;
+});
 
 export default function InjuryTab({ state, t, toast }) {
   const x = TEXT[t.lang] || TEXT.en;
@@ -103,7 +134,27 @@ export default function InjuryTab({ state, t, toast }) {
   const picked = rows.filter(r => sel.has(r.key) && can(r));
   const pickedAcc = [...new Set(picked.map(r => r.accountId))];
   const allOn = rows.filter(can).length > 0 && rows.filter(can).every(r => sel.has(r.key));
-  const toggle = k => setSel(s => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
+  const toggle = useCallback(k => setSel(s => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; }), []);
+  // decision table: "accountId:playerId" -> 'list' | 'fire' | 'none' (default none)
+  const [dec, setDec] = useState({});
+  const onAct = useCallback((k, v) => setDec(d => ({ ...d, [k]: v })), []);
+  const [minGrade, setMinGrade] = useState('S-');
+  const [dcBusy, setDcBusy] = useState(false);
+  const [dcAsk, setDcAsk] = useState(false);
+  const hurtRows = rows.filter(r => r.hurt);
+  const ruleRows = (sel.size ? hurtRows.filter(r => sel.has(r.key)) : hurtRows);
+  const setRule = fn => setDec(d => { const n = { ...d }; for (const r of ruleRows) n[r.key] = fn(r); return n; });
+  const rule1 = hi => setRule(r => (gradeIdx(r.rating) >= gradeIdx(minGrade) && gradeIdx(r.rating) >= 0 ? 'list' : hi));
+  const decided = hurtRows.filter(r => dec[r.key] === 'list' || dec[r.key] === 'fire');
+  const decideRun = async () => {
+    setDcAsk(false); setDcBusy(true);
+    try {
+      const r = await api.injury.decide(decided.map(p => ({ accountId: p.accountId, playerId: p.id, action: dec[p.key] })));
+      const res = Object.values(r?.results || {});
+      toast(fill(x.dcDone, { ok: res.filter(v => v.ok).length, bad: res.filter(v => !v.ok).length }), res.some(v => !v.ok) ? 'error' : 'success');
+      setDec({});
+    } catch (e) { toast(e.message, 'error'); } finally { setDcBusy(false); }
+  };
   const heal = async () => {
     setAsk(null);
     try {
@@ -132,6 +183,7 @@ export default function InjuryTab({ state, t, toast }) {
   const grpPk = useGroupedRows('inj-parked');
   // grouping reads `name` as the account name; the player's name stays in `playerName`
   const byAcc = list => list.map(r => ({ ...r, id: r.key || `${r.accountId}:${r.playerId}`, playerName: r.name, name: accName(r.accountId) }));
+  const rowsAcc = useMemo(() => byAcc(rows), [rows, accounts]);
   const [atOnce, setAtOnce] = useState(3);
   const viewIds = (() => {
     const ticked = [...new Set(rows.filter(r => sel.has(r.key)).map(r => r.accountId))];
@@ -221,6 +273,24 @@ export default function InjuryTab({ state, t, toast }) {
       {viewer.open.length > 0 && <span className="muted-text">{fill(x.viewOpen, { list: viewer.open.map(o => `${o.name} (${o.status === 'error' ? x.viewError : o.status === 'open' ? x.open : x.opening})`).join(', ') })}</span>}
       {viewer.queue.length > 0 && <span className="muted-text">{fill(x.viewQueue, { n: viewer.queue.length })}</span>}
     </div>
+    {dcAsk && <div className="modal-backdrop" onClick={() => setDcAsk(false)}><div className="modal" style={{ maxWidth: 460 }} onClick={e => e.stopPropagation()}>
+      <p>{fill(x.dcAsk, { l: decided.filter(r => dec[r.key] === 'list').length, f: decided.filter(r => dec[r.key] === 'fire').length })}</p>
+      <div className="modal-actions"><button className="btn ghost" onClick={() => setDcAsk(false)}>{x.cancel}</button><button className="btn primary" autoFocus onClick={decideRun}>{x.yes}</button></div>
+    </div></div>}
+    <div className="panel inj-replace">
+      <div className="inj-replace-head"><b>{x.dcTitle}</b></div>
+      <small className="muted-text">{x.dcHint}</small>
+      <div className="inj-replace-row">
+        <label className="check-row">{x.dcMin} <select value={minGrade} onChange={e => setMinGrade(e.target.value)}>{GRADES.map(g => <option key={g} value={g}>{g}</option>)}</select></label>
+        <button className="chip" disabled={!ruleRows.length} onClick={() => rule1('fire')}>{fill(x.dcRule1, { g: minGrade })}</button>
+        <button className="chip" disabled={!ruleRows.length} onClick={() => rule1('none')}>{fill(x.dcRule2, { g: minGrade })}</button>
+        <button className="chip" disabled={!ruleRows.length} onClick={() => setRule(() => 'list')}>{x.dcAllList}</button>
+        <button className="chip" disabled={!ruleRows.length} onClick={() => setRule(() => 'fire')}>{x.dcAllFire}</button>
+        <button className="chip" disabled={!ruleRows.length} onClick={() => setRule(() => 'none')}>{x.dcAllNone}</button>
+        <span className="sp" />
+        <button className="btn primary" disabled={dcBusy || !decided.length} onClick={() => setDcAsk(true)}>{dcBusy ? x.dcApplying : fill(x.dcApply, { n: decided.length })}</button>
+      </div>
+    </div>
     <div className="panel pg-bar">
       <button className="btn ghost" disabled={inj.reading} onClick={() => api.injury.scan().catch(e => toast(e.message, 'error'))}>{inj.reading ? x.scanning : x.scan}</button>
       {readAt && <span className="muted-text">{fill(x.readAt, { time: new Date(readAt).toLocaleTimeString() })}</span>}
@@ -232,17 +302,10 @@ export default function InjuryTab({ state, t, toast }) {
       <button className="btn primary" disabled={!picked.length} onClick={() => setAsk(true)}>{fill(x.healSel, { n: picked.length })}</button>
     </div>
     <div className="panel table-panel">{!Object.keys(inj.teams || {}).length ? <p className="muted-text">{x.notRead}</p> : !rows.length ? <p className="muted-text">{x.empty}</p> : <SortTable>
-      <thead><tr><th className="select-col" /><th>{x.account}</th><th>{x.player}</th><th>{x.role}</th><th>{x.status}</th><th>{x.anes}</th></tr></thead>
-      <tbody>{grpInj(byAcc(rows), r => <tr key={r.key} className={sel.has(r.key) ? 'selected-row-soft' : ''}>
-        <td className="select-col"><input type="checkbox" disabled={!can(r)} checked={sel.has(r.key)} onChange={() => toggle(r.key)} aria-label={r.playerName} /></td>
-        <td><b>{accName(r.accountId)}</b>{inj.blocked?.[r.accountId] && <span className="pill bad"><i />⏸</span>}</td>
-        <td><b>{r.playerName}</b> <span className="muted-text">{r.position}</span> <RatingBadge grade={r.rating} mini /></td>
-        <td>{r.starter ? <span className="pill warn"><i />{x.starter}</span> : <span className="muted-text">{x.bench}</span>}</td>
-        <td>{r.hurt ? <span className="pill bad"><i />{x.injured}</span> : <span className="pill ok"><i />{r.healedUntil ? fill(x.healed, { until: new Date(r.healedUntil).toLocaleString() }) : x.healedNoTime}</span>}</td>
-        <td className="num">{r.anesthesia > 0 ? r.anesthesia : <span className="bad-text">{x.noItem}</span>}</td>
-      </tr>, (g, { open, toggle }) => { const keys = g.accounts.filter(can).map(r => r.key); const on = keys.filter(k => sel.has(k)).length; return <tr key={g.key} className="grp-row">
+      <thead><tr><th className="select-col" /><th>{x.account}</th><th>{x.player}</th><th>{x.role}</th><th>{x.status}</th><th>{x.anes}</th><th>{x.dcValue}</th><th>{x.dcSalary}</th><th>{x.dcBase}</th><th>{x.dcPrice}</th><th>{x.dcAct}</th></tr></thead>
+      <tbody>{grpInj(rowsAcc, r => <InjRow key={r.key} r={r} picked={sel.has(r.key)} canPick={can(r)} act={dec[r.key] || 'none'} onPick={toggle} onAct={onAct} x={x} accName={accName} blockedAcc={Boolean(inj.blocked?.[r.accountId])} healedAt={r.healedUntil ? new Date(r.healedUntil).toLocaleString() : ''} />, (g, { open, toggle }) => { const keys = g.accounts.filter(can).map(r => r.key); const on = keys.filter(k => sel.has(k)).length; return <tr key={g.key} className="grp-row">
         <td className="select-col"><input type="checkbox" disabled={!keys.length} checked={keys.length > 0 && on === keys.length} ref={el => { if (el) el.indeterminate = on > 0 && on < keys.length; }} onChange={() => setSel(prev => { const n = new Set(prev); if (on === keys.length) keys.forEach(k => n.delete(k)); else keys.forEach(k => n.add(k)); return n; })} aria-label={g.label} /></td>
-        <td className="grp-name" onClick={toggle} colSpan={5}><i className="grp-arrow">{open ? '▾' : '▸'}</i><b>{g.label}</b> <small className="muted-text">{new Set(g.accounts.map(r => r.accountId)).size} · {g.accounts.filter(r => r.hurt).length} {x.injured}</small></td>
+        <td className="grp-name" onClick={toggle} colSpan={10}><i className="grp-arrow">{open ? '▾' : '▸'}</i><b>{g.label}</b> <small className="muted-text">{new Set(g.accounts.map(r => r.accountId)).size} · {g.accounts.filter(r => r.hurt).length} {x.injured}</small></td>
       </tr>; })}</tbody>
     </SortTable>}</div>
     <details className="panel pvp-how"><summary>{t.lang === 'tr' ? 'Nasıl çalışır?' : 'How does it work?'}</summary><ul>{x.how.map(l => <li key={l}>{l}</li>)}</ul></details>

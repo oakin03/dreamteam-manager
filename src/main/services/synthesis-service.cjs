@@ -18,7 +18,8 @@ const R = require('./synthesis-rules.cjs');
 // were refused on 2026-10-23). Syntheses stay 8 s apart; a "try again in N" is waited
 // out and the same cards are sent again.
 const GAP_MS = 8000;
-const MAX_WAITS = 4;
+const MAX_WAITS = 60;          // cooldown / busy answers are waited out for a long time
+const MAX_RECONNECTS = 30;     // lost socket / no reply in a row before the run gives up
 const WAIT_MS = 15000;
 // only a runaway guard: 400 cut real runs short ("Too many syntheses in one run", user 2026-11-17)
 const MAX_STEPS = 20000;
@@ -33,11 +34,17 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
 
 // Seconds the game asks to wait ("Try again in 180 seconds", "Please wait 5 seconds",
 // retryAfter), or null when the answer is not a cooldown.
-function waitSeconds(r) {
+// Server-side hiccups (database transaction expired, internal error, busy) and lost
+// connections are temporary: wait and try again instead of stopping the run.
+function isTransient(msg) {
+  return /transaction|prisma|timed out|timeout|temporar|try again|busy|internal|unavailable|ECONN|socket|disconnect|No reply|No answer|websocket/i.test(String(msg || ''));
+}
+function waitSeconds(r, transientSecs = 15) {
   if (Number(r?.retryAfter) > 0) return Math.ceil(Number(r.retryAfter));
   const m = String(r?.message || '').match(/(?:try again in|wait)\s*(\d+)\s*s/i);
   if (m) return Number(m[1]);
-  return /too many|cooldown|too fast/i.test(String(r?.message || '')) ? 10 : null;
+  if (/too many|cooldown|too fast/i.test(String(r?.message || ''))) return 10;
+  return r?.error && isTransient(r?.message) ? transientSecs : null;
 }
 
 class SynthesisService {
@@ -96,13 +103,17 @@ class SynthesisService {
         this.run.current = null;
         this._saveSummary();
         this.controller = null;
-        this.onChanged();
-        try { await this.onDone?.(); } catch {}
-        // "both": the second run starts like a press of its button once the first one is over
+        // "both": the second run starts like a press of its button once the first one is over.
+        // At once — it used to wait for the card scan (onDone) first; meanwhile the page showed
+        // nothing running and a start / the scan's own run replaced this.run, so the Team run was
+        // dropped (user 2026-12-03: "ikisini de yap bazen takımlıya geçmiyor"). The card scan runs
+        // once, after the last run.
         const next = this.chain; this.chain = null;
         if (next && this.run.status === 'done') {
-          try { this.start(next); } catch (error) { this._log(account, 'error', 'sy.failed', { error: error.message }, `Synthesis stopped: ${error.message}`); this.onChanged(); }
-        } else if (next) this.onChanged();
+          try { this.start(next); return; } catch (error) { this._log(account, 'error', 'sy.failed', { error: error.message }, `Synthesis stopped: ${error.message}`); }
+        }
+        this.onChanged();
+        try { await this.onDone?.(); } catch {}
       });
     return this.snapshot();
   }
@@ -145,22 +156,33 @@ class SynthesisService {
   async _run(account, signal) {
     const session = await this.sessions.get(account, { owner: 'synthesis' });
     this.userId = session.userId;
-    this.anon = await GameSocket.open({ createSocket: this.createSocket, signal });
-    this.conn = await GameSocket.open({ createSocket: this.createSocket, cookie: session.cookieHeader, signal });
-    this.registered = false;
+    this._session = session;
+    await this._connect(signal);
     const maxed = this.store.getSettings?.()?.synthMaxedNoTeam === true
       ? new Set((this.cards?.snapshot?.()?.players || []).filter(p => !p.x && Number(p.stars) >= 5).map(p => p.playerId).filter(Boolean))
       : new Set();
     if (this.run.mode === 'noTeam' && maxed.size) this._log(account, 'info', 'sy.maxedNoTeam', { count: maxed.size }, `The cards of ${maxed.size} 5★ player(s) count as No Team`);
     try {
-      let steps = 0;
+      let steps = 0, drops = 0;
       for (const level of this.run.levels) {
         this.run.level = level;
         this.onChanged();
         for (;;) {
           if (signal.aborted) throw abortError();
           if (++steps > MAX_STEPS) throw new Error('Too many syntheses in one run.');
-          const raw = await this._rawInventory(signal);
+          let raw;
+          try {
+            raw = await this._rawInventory(signal);
+          } catch (error) {
+            // lost socket / no reply: reconnect and carry on (only a long streak ends the run)
+            if (error?.name === 'AbortError' || !isTransient(error?.message) || ++drops > MAX_RECONNECTS) throw error;
+            const secs = Math.min(60, 5 * drops);
+            this._log(account, 'warning', 'sy.wait', { seconds: secs, message: error.message }, `The game asks to wait ${secs} s · ${error.message}`);
+            await sleep(secs * 1000, signal);
+            try { await this._connect(signal); } catch (e2) { if (e2?.name === 'AbortError') throw e2; }
+            continue;
+          }
+          drops = 0;
           const stacks = R.stacksFrom(raw);
           // option (user 2026-11-09): the cards of a player activated to 5★ are of no use to it
           // any more, so in "noTeam" mode they count as No Team cards
@@ -169,7 +191,16 @@ class SynthesisService {
             ? (s => s ? [s, s, s, s] : null)(R.teamCandidates(stacks, level)[0])
             : R.noTeamPick(stacks, level);
           if (!pick) break;
-          await this._synthesize(account, level, pick, signal, SynthesisService.counts(raw));
+          try {
+            await this._synthesize(account, level, pick, signal, SynthesisService.counts(raw));
+          } catch (error) {
+            if (error?.name === 'AbortError' || !isTransient(error?.message) || ++drops > MAX_RECONNECTS) throw error;
+            const secs = Math.min(60, 5 * drops);
+            this._log(account, 'warning', 'sy.wait', { seconds: secs, message: error.message }, `The game asks to wait ${secs} s · ${error.message}`);
+            await sleep(secs * 1000, signal);
+            try { await this._connect(signal); } catch (e2) { if (e2?.name === 'AbortError') throw e2; }
+            continue;
+          }
           await sleep(this.timing.gapMs, signal);
         }
       }
@@ -177,6 +208,14 @@ class SynthesisService {
       try { this.anon?.close(); } catch {}
       try { this.conn?.close(); } catch {}
     }
+  }
+
+  async _connect(signal) {
+    try { this.anon?.close(); } catch {}
+    try { this.conn?.close(); } catch {}
+    this.anon = await GameSocket.open({ createSocket: this.createSocket, signal });
+    this.conn = await GameSocket.open({ createSocket: this.createSocket, cookie: this._session.cookieHeader, signal });
+    this.registered = false;
   }
 
   async _send(cards, signal) {
@@ -208,8 +247,8 @@ class SynthesisService {
       this.registered = true;
       r = await this._send(cards, signal);
     }
-    for (let i = 0; i < MAX_WAITS && !r.ok && !r.failed && waitSeconds(r) != null; i++) {
-      const secs = waitSeconds(r);
+    for (let i = 0; i < MAX_WAITS && !r.ok && !r.failed && waitSeconds(r, this.timing.transientSecs) != null; i++) {
+      const secs = waitSeconds(r, this.timing.transientSecs);
       this.run.waitUntil = new Date(this.now() + secs * 1000).toISOString();
       this._log(account, 'warning', 'sy.wait', { seconds: secs, message: r.message || '' }, `The game asks to wait ${secs} s · ${r.message || ''}`);
       this.onChanged();

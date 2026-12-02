@@ -19,6 +19,12 @@ const { WIDE, eachAtOnce, eachWithSocket } = require('./wide.cjs');
 //     sendFriendRequest {userId, targetUserId} -> friendRequestResult
 //     removeFriend {userId, friendId} -> friendActionResult;  unblockUser {userId, blockedUserId} -> blockActionResult
 //     markConversationAsRead {userId, friendId};  claimMailItems {mailId} / claimAllMailItems {userId} (acks)
+//   Battle Pass (monthly, game update 2026-12; read from the game client, read tried live 2026-12-02):
+//     battlePass:get {userId} (ack, no sign-in) -> {success, state:{seasonKey, endsAt, daysLeft, xp, level, maxLevel 30, xpPerLevel 150,
+//       lanes:[{lane SEASON|FORGE, price, owned}], rewards:[{id, lane, level, isPremium, claimed, type, quantity, item:{name}}],
+//       daily:[{action, label, xp, cap, count}], weekly:[{key, label, xp, target, count}], skip}}  (both lanes share one XP / level)
+//     battlePass:claim {userId, rewardIds:[...]} | {userId, lane} (ack, session cookie) -> {success, claimedIds, state} / {success:false, message}
+//     This app claims ONLY free rewards (isPremium false) by id; it never buys a pass or levels.
 // The game only pushes new messages / requests to a registered socket, so the app polls.
 // The game wipes chat history every day around 19:00 TR; the app keeps what it has seen
 // for one more game day.
@@ -46,6 +52,32 @@ function mergeMessages(old = [], fresh = [], from) {
   return [...byId.values()]
     .filter(m => Date.parse(m.timestamp) >= from)
     .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+}
+
+// ---------- Battle Pass helpers ----------
+const rewardName = r => r?.item?.name || (r?.type === 'AUTOPK_TICKET' ? 'Auto PK Ticket' : r?.type) || '?';
+const rewardQty = r => Number(r?.quantity) || Number(r?.amount) || 1;
+// Free rewards the account can claim now: not premium, not claimed, level reached.
+const claimableFree = state => (state?.rewards || []).filter(r => !r.isPremium && !r.claimed && Number(r.level) <= Number(state.level || 0));
+// One account's pass in the shape the page shows (level and XP are shared by both passes).
+function summarizePass(state) {
+  const rewards = state?.rewards || [];
+  const lane = key => {
+    const free = rewards.filter(r => r.lane === key && !r.isPremium);
+    const ready = claimableFree(state).filter(r => r.lane === key);
+    const l = (state?.lanes || []).find(x => x.lane === key);
+    return { lane: key, owned: Boolean(l?.owned), freeTotal: free.length, freeClaimed: free.filter(r => r.claimed).length, claimable: ready.length };
+  };
+  const task = (key, label, count, target, xp) => ({ key, label, count: Number(count) || 0, target: Number(target) || 1, xp: Number(xp) || 0, done: (Number(count) || 0) >= (Number(target) || 1) });
+  const daily = (state?.daily || []).map(d => task(d.action, d.label, d.count, d.cap, d.xp));
+  const weekly = (state?.weekly || []).map(w => task(w.key, w.label, w.count, w.target, w.xp));
+  const lanes = [lane('SEASON'), lane('FORGE')];
+  return {
+    seasonKey: state?.seasonKey || '', daysLeft: state?.daysLeft ?? null,
+    level: Number(state?.level) || 0, maxLevel: Number(state?.maxLevel) || 30, xp: Number(state?.xp) || 0, xpPerLevel: Number(state?.xpPerLevel) || 150,
+    lanes, claimable: lanes.reduce((n, l) => n + l.claimable, 0),
+    daily, weekly, tasksDone: daily.filter(d => d.done).length + weekly.filter(w => w.done).length, tasksTotal: daily.length + weekly.length
+  };
 }
 
 const unclaimedMails = mails => (mails || []).filter(m => !m.isClaimed && Array.isArray(m.items) && m.items.length);
@@ -89,6 +121,8 @@ class SocialService {
     this.writers = new Map(); // accountId -> { gs, timer } cookie sockets for writes
     this.socks = {};        // plain read sockets: ui (the page), bg (badges), sweep (archive); the page never waits behind the background
     this.running = {};
+    this.passes = {};       // accountId -> summarizePass(...) + { at } (Battle Pass, read by the pass tab)
+    this.passRun = null;    // { kind, total, done } while a pass scan / claim runs
     this.polledAt = null;
     this.timers = [];
   }
@@ -383,13 +417,93 @@ class SocialService {
         }
       });
       const items = [...totals].map(([n, q]) => `${q} ${n}`).join(', ');
-      const r = { ...this.claimingAll, items };
+      // the free Battle Pass rewards go with the mail (user 2026-12-02); a failure here must not hide the mail result
+      let pass = { accounts: 0, rewards: 0, failed: 0, items: '' };
+      try { this.claimingAll.phase = 'pass'; this.onChanged?.(); pass = await this._passClaimAll(); }
+      catch (e) { this._log(null, 'error', 'bp.failed', { error: e.message }, `Battle Pass could not be claimed · ${e.message}`); pass.failed += 1; }
+      const r = { ...this.claimingAll, items, pass };
       this._log(null, r.mails ? 'success' : 'info', 'ml.claimedAll', { mails: r.mails, accounts: r.accounts, items: items || '—' }, `Every mailbox claimed · ${r.mails} mail(s) on ${r.accounts} account(s)${items ? ` · ${items}` : ''}`);
       return r;
     } finally {
       this.claimingAll = null;
       this.onChanged?.();
     }
+  }
+
+  // ---------- Battle Pass ----------
+  async _pass(gs, userId) {
+    const r = await gs.ack('battlePass:get', { userId }, { timeoutMs: TIMEOUT_MS });
+    if (!r?.success || !r.state) throw new Error(r?.message || r?.error || 'Battle Pass could not be read');
+    return r.state;
+  }
+  _setPass(id, state) { this.passes[id] = { ...summarizePass(state), at: this.now() }; return this.passes[id]; }
+
+  // Claims every free reward that is ready on one account (read with `gs`, claim over the cookie
+  // socket). Returns { rewards, items: Map(name -> qty) } (rewards 0 when nothing was ready).
+  async _claimPassOf(gs, id) {
+    const userId = this._userId(id) || await this._uid(id);
+    const state = await this._pass(gs, userId);
+    const ready = claimableFree(state);
+    if (!ready.length) { this._setPass(id, state); return { rewards: 0, items: new Map() }; }
+    const w = await this._writer(id);
+    const r = await w.gs.ack('battlePass:claim', { userId, rewardIds: ready.map(x => x.id) }, { timeoutMs: TIMEOUT_MS });
+    this._touch(id);
+    if (!r?.success) { this._setPass(id, state); throw new Error(r?.message || r?.error || 'The pass rewards could not be claimed.'); }
+    const got = new Set(Array.isArray(r.claimedIds) ? r.claimedIds : ready.map(x => x.id));
+    const items = new Map();
+    for (const x of ready) if (got.has(x.id)) items.set(rewardName(x), (items.get(rewardName(x)) || 0) + rewardQty(x));
+    this._setPass(id, r.state || { ...state, rewards: (state.rewards || []).map(x => got.has(x.id) ? { ...x, claimed: true } : x) });
+    return { rewards: got.size, items };
+  }
+
+  // Every account's pass (no sign-in), up to 200 at once. Rows are kept for the page.
+  passScan() {
+    if (this.passRun) return Promise.resolve(this.passView());
+    return this._once('pass', () => this._passScan());
+  }
+  async _passScan() {
+    const accounts = this._accounts().filter(a => this._userId(a.id));
+    this.passRun = { kind: 'scan', total: accounts.length, done: 0 };
+    this.onChanged?.();
+    let failed = 0;
+    try {
+      await eachWithSocket(accounts, () => GameSocket.open({ createSocket: this.createSocket }), async (gs, a) => {
+        try { this._setPass(a.id, await this._pass(gs, this._userId(a.id))); } finally { this.passRun.done += 1; }
+      }, { onError: (a, e) => { failed += 1; this._log(a.id, 'error', 'bp.failed', { error: e.message }, `Battle Pass could not be read · ${e.message}`); } });
+      return this.passView(failed);
+    } finally { this.passRun = null; this.onChanged?.(); }
+  }
+  passView(failed = 0) { return { rows: this.passes, failed, running: this.passRun ? { ...this.passRun } : null }; }
+
+  // Claims the free rewards of every account (or only `ids`). Start / end summary with taskName;
+  // each account's claim is tally-only (bp.claimed); errors are always logged.
+  async _passClaimAll(ids = null) {
+    const accounts = this._accounts().filter(a => this._userId(a.id) && (!ids || ids.includes(a.id)));
+    this.passRun = { kind: 'claim', total: accounts.length, done: 0 };
+    this.onChanged?.();
+    const totals = new Map();
+    const res = { accounts: 0, rewards: 0, failed: 0, items: '' };
+    this._log(null, 'info', 'bp.started', { accounts: accounts.length }, `Battle Pass free rewards started · ${accounts.length} account(s)`);
+    try {
+      await eachWithSocket(accounts, () => GameSocket.open({ createSocket: this.createSocket }), async (gs, a) => {
+        try {
+          const got = await this._claimPassOf(gs, a.id);
+          if (!got.rewards) return;
+          res.accounts += 1; res.rewards += got.rewards;
+          const mine = [...got.items].map(([n, q]) => `${q} ${n}`).join(', ');
+          for (const [n, q] of got.items) totals.set(n, (totals.get(n) || 0) + q);
+          this._log(a.id, 'success', 'bp.claimed', { count: got.rewards, items: mine || '—' }, `Battle Pass rewards claimed · ${got.rewards} reward(s)${mine ? ` · ${mine}` : ''}`);
+        } finally { this.passRun.done += 1; this.onChanged?.(); }
+      }, { onError: (a, e) => { res.failed += 1; this._log(a.id, 'error', 'bp.failed', { error: e.message }, `Battle Pass could not be claimed · ${e.message}`); } });
+      res.items = [...totals].map(([n, q]) => `${q} ${n}`).join(', ');
+      this._log(null, res.rewards ? 'success' : 'info', 'bp.claimedAll', { rewards: res.rewards, accounts: res.accounts, items: res.items || '—' }, `Battle Pass free rewards claimed · ${res.rewards} reward(s) on ${res.accounts} account(s)${res.items ? ` · ${res.items}` : ''}`);
+      return res;
+    } finally { this.passRun = null; this.onChanged?.(); }
+  }
+  async claimPass(accountId = null) {
+    if (this.passRun) throw new Error('A Battle Pass job is already running.');
+    const r = await this._passClaimAll(accountId ? [accountId] : null);
+    return { ...this.passView(), ...r };
   }
 
   // ---------- archive ----------
@@ -491,7 +605,7 @@ class SocialService {
   snapshot() {
     const totals = { requests: 0, unread: 0, mail: 0 };
     for (const b of Object.values(this.badges)) { totals.requests += b.requests || 0; totals.unread += b.unread || 0; totals.mail += b.mail || 0; }
-    return { badges: this.badges, totals, polledAt: this.polledAt, claimingAll: this.claimingAll ? { ...this.claimingAll } : null };
+    return { badges: this.badges, totals, polledAt: this.polledAt, claimingAll: this.claimingAll ? { ...this.claimingAll } : null, passRun: this.passRun ? { ...this.passRun } : null };
   }
 
   start() {
@@ -519,4 +633,4 @@ class SocialService {
   }
 }
 
-module.exports = { SocialService, chatDayStart, keepFrom, mergeMessages, unclaimedMails, normRequest, parseUnread };
+module.exports = { SocialService, summarizePass, claimableFree, chatDayStart, keepFrom, mergeMessages, unclaimedMails, normRequest, parseUnread };

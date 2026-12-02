@@ -53,6 +53,7 @@ function fakeGame({ users, listings }) {
         const l = st.listings.find(x => x.id === p.ticketId);
         if (!l || l.status !== 'LISTED') return reply('market:buyResult', { success: false, message: 'Listing not found' });
         const u = st.users[me];
+        if (p.makeStarCard && !st.noMake) { const k = l.paymentMode === 'TICKET' ? 'tix' : 'apk'; if (u[k] < l.price) return reply('market:buyResult', { success: false, message: 'Insufficient balance' }); u[k] -= l.price; l.status = 'SOLD'; (st.madeCards ||= []).push(l.playerId); return reply('market:buyResult', { success: true, type: 'player', madeStarCard: { name: l.playerId, level: 1 } }); }
         const key = l.paymentMode === 'TICKET' ? 'tix' : 'apk';
         if (u[key] < l.price) return reply('market:buyResult', { success: false, message: 'Insufficient balance' });
         if (u.owned?.includes(l.playerId)) return reply('market:buyResult', { success: false, message: 'You already own this player.' });
@@ -361,7 +362,8 @@ test('Trading Hall bulk buy: one by one on the chosen account, stops at the firs
   assert.deepEqual([b.bought, b.converted, b.stopReason], [2, 2, 'funds'], '350 APK: 100 + 200, the third (100) is not affordable: it stops, the cheaper fourth is not bought');
   assert.equal(game.st.users['u-a'].apk, 50);
   const seq = game.calls.filter(c => ['market:buyPlayer', 'starcard:makeStarCards'].includes(c.event)).map(c => c.event === 'market:buyPlayer' ? 'buy' : 'card');
-  assert.deepEqual(seq, ['buy', 'card', 'buy', 'card']);
+  assert.deepEqual(seq, ['buy', 'buy'], 'Buy & Make is one event: no separate Make call');
+  assert.ok(game.calls.filter(c => c.event === 'market:buyPlayer').every(c => c.payload.makeStarCard === true));
   assert.ok(data().bought.every(e => e.state === 'converted'));
   assert.ok(logs.some(l => l.code === 'by.bulkNoFunds') && logs.some(l => l.code === 'by.bulkDone'));
 });
@@ -371,6 +373,7 @@ test('Turn into card waits out the game cooldown ("Please wait N seconds") and t
   assert.equal(makeCooldownMs({ success: false, message: 'One or more players are not in your team' }), null);
   const game = fakeGame({ users: { 'u-a': { apk: 500, tix: 0 } }, listings: [L('t1', 'p1', 'Jay Huff', 100, 60), L('t2', 'p2', 'Ben Sheppard', 100, 30)] });
   game.st.makeFails = 2;
+  game.st.noMake = true; // the reply does not say madeStarCard: the old way (buy, then Make) is the fallback
   const { svc, logs, data } = service(game, [['a', 'Trophy3']], 'a');
   const T = (id, playerId, name, price) => ({ id, playerId, name, price, currency: 'APK', salary: 40 });
   await svc.bulkBuy('a', [T('t1', 'p1', 'Jay Huff', 100), T('t2', 'p2', 'Ben Sheppard', 100)], { convert: true });
@@ -380,6 +383,17 @@ test('Turn into card waits out the game cooldown ("Please wait N seconds") and t
   assert.equal(game.calls.filter(c => c.event === 'starcard:makeStarCards').length, 4, '2 cooldown answers, then success');
   assert.ok(!logs.some(l => l.code === 'by.convertFailed'));
   assert.ok(data().bought.every(e => e.state === 'converted'));
+});
+
+test('Buy & Make: a player the account already owns is made a card without the owned-swap', async () => {
+  const game = fakeGame({ users: { 'u-a': { apk: 500, tix: 0, owned: ['p1'] } }, listings: [L('t1', 'p1', 'Jay Huff', 100, 60)] });
+  const { svc, logs, data } = service(game, [['a', 'Trophy3']], 'a');
+  await svc.bulkBuy('a', [{ id: 't1', playerId: 'p1', name: 'Jay Huff', price: 100, currency: 'APK', salary: 30 }], { convert: true });
+  while (svc.snapshot().bulk.status === 'running') await new Promise(r => setTimeout(r, 20));
+  const b = svc.snapshot().bulk;
+  assert.deepEqual([b.bought, b.converted, b.failed], [1, 1, 0]);
+  assert.ok(!logs.some(l => /^os\./.test(l.code)), 'no owned-swap');
+  assert.equal(data().bought[0].state, 'converted');
 });
 
 // ---------- the fast scan (user 2026-11-24) ----------

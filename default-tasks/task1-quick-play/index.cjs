@@ -60,6 +60,11 @@ async function openSocket(ctx, auth) {
       Cookie: auth.cookieHeader
     }
   });
+  // since 2026-12-01 the sim socket refuses quickPlay ("You are not logged in") unless it sent
+  // register {userId}; again after every reconnect
+  const register = () => { try { socket.emit('register', { userId: auth.userId }); } catch {} };
+  socket.on('connect', register);
+  if (socket.connected) register();
   await waitForSocket(socket, ctx.signal, 15000);
   ctx.log('info', 'Socket connected. Verifying the session…', { quiet: true });
   const probe = await emitAck(socket, 'requestMatchList', undefined, 12000);

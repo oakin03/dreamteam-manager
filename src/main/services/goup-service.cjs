@@ -17,7 +17,8 @@ const { isNetError } = require('./game-health.cjs');
 // reset. No shop purchases.
 const SIM_PATH = '/simulation-socket/';
 const POLL_MS = 3000;
-const APPEAR_GRACE_MS = 30000;            // a found match shows up in getGoUpMatches within this
+const APPEAR_GRACE_MS = 30000;
+const QUEUE_HOLD_MS = 15 * 60 * 1000;   // a stopped account keeps its queue place this long at most            // a found match shows up in getGoUpMatches within this
 const MATCH_MAX_MS = 20 * 60 * 1000;      // once started, a match never takes longer
 const MAX_FIND_FAILURES = 3;
 // A read the game does not answer (2026-11-21 17:16: all 141 accounts stopped mid-match with
@@ -141,6 +142,20 @@ class GoUpService {
     }
     return p;
   }
+  // Keeps a stopped account's socket (and so its queue place) until its match starts or leaves.
+  _holdQueue(sim, userId) {
+    const until = this.now() + QUEUE_HOLD_MS;
+    (async () => {
+      try {
+        while (this.now() < until) {
+          await new Promise(r => setTimeout(r, this.timing.pollMs));
+          const m = await sim.ack('getGoUpMatches', { userId }, { timeoutMs: 10000 }).then(r => r?.userMatch || null).catch(() => undefined);
+          if (m === null || m?.status === 'started') break;
+        }
+      } finally { try { sim.close(); } catch {} }
+    })();
+  }
+
   async _userMatch(userId, signal, own = null) {
     return (await this._simRead('getGoUpMatches', { userId }, signal, own))?.userMatch || null;
   }
@@ -324,12 +339,13 @@ class GoUpService {
       this._row(id, { status: played ? 'done' : 'noAttempts', attemptsLeft: 0, queuedAt: null });
     } catch (error) {
       if (error?.name === 'AbortError') {
-        const wasQueued = this.run.accounts[id].status === 'searching';
+        // The attempt is spent when the account enters the queue: leaving the queue (or closing the
+        // socket, which drops it) on a stop lost it with no match — 61 of 71 stopped accounts on
+        // 2026-12-03 had 2 attempts used and 1 match. A queued account now stays in the queue on
+        // its own open socket until its match starts (it plays then), at most QUEUE_HOLD_MS.
+        const wasQueued = ['searching', 'finding'].includes(this.run.accounts[id].status);
         this._row(id, { status: 'stopped', reason: 'stopped' });
-        if (wasQueued && sim && userId) {
-          await sim.ack('cancelGoUpSearch', { userId }, { timeoutMs: 8000 }).catch(() => null);
-          this._log(id, 'info', 'gu.cancelled', {}, 'Left the Go-up queue');
-        }
+        if (wasQueued && sim && userId) { this._holdQueue(sim, userId); sim = null; }
         return;
       }
       if (error instanceof InactiveError) {

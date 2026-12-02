@@ -21,6 +21,7 @@ function fakeGame({ cards, failNext = 0, failAsSuccess = false, lieLevel = false
       calls.push({ event, payload: p });
       if (event === 'starcard:getUserStarCards') return reply('starcard:userStarCards', { inventory: st.cards.filter(c => c.qty > 0).map(row) });
       if (event === 'starcard:synthesize') {
+        if (st.dbOnce) { st.dbOnce = false; return reply('starcard:error', { message: 'Invalid `prisma.inventory.findUnique()` invocation: Transaction API error: Transaction already closed' }); }
         if (st.limitOnce) { st.limitOnce = false; return reply('starcard:error', { message: 'Too many requests. Try again in 1 seconds.' }); }
         const sel = p.selectedCards;
         for (const c of sel) st.cards.find(x => x.inv === c.inventoryId).qty -= 1;
@@ -54,7 +55,7 @@ function service(game) {
     getAccounts: () => [{ id: 'm', name: 'Yozgt66ers' }], getAccountProfile: () => ({ mainAccountId: 'm' }), getSettings: () => ({}),
     getSynthesisData: () => data, saveSynthesisData: v => { data = JSON.parse(JSON.stringify(v)); }
   };
-  const svc = new SynthesisService({ store, activity: { add: e => logs.push(e) }, onChanged() {}, onDone: async () => { rescans++; }, sessions: { get: async () => ({ userId: 'u', cookieHeader: 'c' }) }, createSocket: game.createSocket, timing: { gapMs: 1 } });
+  const svc = new SynthesisService({ store, activity: { add: e => logs.push(e) }, onChanged() {}, onDone: async () => { rescans++; }, sessions: { get: async () => ({ userId: 'u', cookieHeader: 'c' }) }, createSocket: game.createSocket, timing: { gapMs: 1, transientSecs: 0.01 } });
   return { svc, logs, data: () => data, rescans: () => rescans };
 }
 
@@ -169,4 +170,15 @@ test('option on: the 1-4★ cards of a 5★ team player join the No Team synthes
     if (on) assert.ok(used.includes('keon') && !used.includes('full'), JSON.stringify(used));
     else assert.equal(used.length, 0, 'only 3 No Team players without the option');
   }
+});
+
+test('a temporary server error (expired database transaction) does not stop the run: it waits and sends again', async () => {
+  const game = fakeGame({ cards: [{ inv: 'a', pid: 'p1', name: 'A', level: 1, qty: 4, team: true }] });
+  game.st.dbOnce = true;
+  const { svc } = service(game);
+  svc.start({ mode: 'team', levels: [1] });
+  await svc.done;
+  assert.equal(svc.snapshot().run.status, 'done');
+  assert.equal(svc.snapshot().run.counts[1].ok, 1);
+  assert.equal(game.calls.filter(c => c.event === 'starcard:synthesize').length, 2);
 });

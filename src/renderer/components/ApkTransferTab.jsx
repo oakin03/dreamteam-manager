@@ -15,7 +15,9 @@ const TEXT = {
     mode: 'Ne aktarılsın', modeAPK: 'APK\'ları aktar', modeTIX: 'TIX\'leri aktar', modeboth: 'İkisini aktar',
     minApk: 'En az APK', minApkHint: 'Bundan az APK\'sı olan hesap uygun sayılmaz.', minTix: 'En az TIX', minTixHint: 'Bundan az TIX\'i olan hesap uygun sayılmaz.',
     maxTk: 'Oyuncu en çok (TK)', maxTkHint: 'Main\'in pazara koymak için alacağı oyuncuların en yüksek maaşı.',
-    useSpenders: 'Scout yetmezse Harcayıcılardan takasla al',
+    useSpenders: 'Scout yetmezse diğer tüm hesaplardan takasla al',
+    cardMoved: 'Yan hesaplara geçen oyuncuları karta çevir',
+    cardMovedHint: 'Satışlar toplanmadan hemen önce, yan hesapların aldığı oyuncular takasla main\'e geri verilir ve main onları yıldız karta çevirir (main\'in TK\'si oyuncuların maaşına yetmelidir).',
     eligibleNow: 'Şu anki bakiyelere göre uygun: {n} / {of} hesap', eligibleNote: 'Kesin sayı, başta satışlar toplandıktan sonra belli olur.',
     errReceiver: 'Aktarılacak hesabı seç', errSides: 'Main dışında en az bir hesap seç', errNum: 'Sayıları kontrol et',
     live: 'Canlı durum', last: 'Son aktarım', none: 'Henüz aktarım yapılmadı.',
@@ -30,7 +32,7 @@ const TEXT = {
     skip: { belowMin: 'en az {min} gerekli ({have})', rosterFull: 'kadro dolu', noBalance: 'bakiye okunamadı' },
     st: { queued: 'Sırada', login: 'Giriş', ready: 'Hazır', claiming: 'Satışlar toplanıyor', notEligible: 'Uygun değil', buying: 'Satın alıyor', done: 'Bitti', error: 'Hata' },
     tr: { planned: 'Planlandı', listing: 'Listeleniyor', listed: 'Listelendi', buying: 'Alınıyor', bought: 'Alındı', claimed: 'Tamam', noPlayer: 'Oyuncu bulunamadı', listFailed: 'Listelenemedi', buyFailed: 'Alınamadı', claimFailed: 'Toplanamadı' },
-    step: { starting: 'Başlıyor', claiming: 'Satışlar toplanıyor ve bakiyeler okunuyor ({n} hesap)', finding: '{side} için oyuncu bulunuyor ve listeleniyor ({currency}, {n}/{of})', trading: '{spender} → main takası ({n} oyuncu)', scanning: 'Ucuz oyuncu aranıyor · {where}', buying: 'Hesaplar ilanlarını aynı anda alıyor ({n})', mainClaim: 'Main satışları topluyor' },
+    step: { starting: 'Başlıyor', claiming: 'Satışlar toplanıyor ve bakiyeler okunuyor ({n} hesap)', finding: '{side} için oyuncu bulunuyor ve listeleniyor ({currency}, {n}/{of})', trading: '{spender} → main takası ({n} oyuncu)', helpers: '{n} hesap ucuz oyuncu arıyor ({left} hesap sırada)', cardMoved: 'Yan hesaptaki oyuncular main\'e dönüyor ve karta çevriliyor ({side}, {n}/{of})', scanning: 'Ucuz oyuncu aranıyor · {where}', buying: 'Hesaplar ilanlarını aynı anda alıyor ({n})', mainClaim: 'Main satışları topluyor' },
     reason: { done: 'Bitti', partial: 'Eksiklerle bitti', nothingEligible: 'Uygun hesap yoktu', noPlayers: 'Oyuncu bulunamadı', stopped: 'Durduruldu', error: 'Hata' },
     calc: 'Hesaplama', calcBtn: 'Hesapla', calcBusy: 'Okunuyor…', calcLive: 'Canlı okundu: {time} · bekleyen satışlar dahil', calcApp: 'Uygulamadaki bakiyelere göre (bekleyen satışlar için “Hesapla”)',
     calcLine: '{c}: {n}/{of} hesap uygun · gönderilecek {sent} · kesinti {fee} · main\'e geçecek ≈ {net}', calcMain: 'Main\'in bekleyen satışları: +{net} {c}', calcTotal: 'Main\'de olacak ≈ {total} {c} (şu an {now})',
@@ -40,10 +42,10 @@ const TEXT = {
     howLines: [
       'Önce seçili bütün hesapların pazarı taranır ve satışları toplanır; toplanan oyuncular aşağıdaki tabloda görünür. Sonra her hesabın güncel APK / TIX\'i okunur.',
       'En az değerin altında kalan, ya da kadrosunda oyuncu alacak yeri olmayan hesaplar uygun sayılmaz ve atlanır.',
-      'Main, maaşı sınırın altında ucuz oyuncular bulur: önce kendi Scout\'u (Callback kullanılmaz), sonra arkadaşlarının Scout\'ları, yine yetmezse Harcayıcılar sırayla açılır ve kendi / arkadaşlarının Scout\'larından alıp main\'e takasla verir.',
+      'Main, maaşı sınırın altında ucuz oyuncular bulur: önce kendi Scout\'u (Callback kullanılmaz), sonra arkadaşlarının Scout\'ları, yine yetmezse diğer bütün hesaplar (yalnız Harcayıcılar değil; Auto Trade\'in kullandığı hesaplar atlanır) en çok 200\'er hesaplık gruplar halinde açılır ve kendi / arkadaşlarının Scout\'larından alıp main\'e takasla verir.',
       'Her oyuncu hemen, karşılığı olan hesabın bütün bakiyesi kadar fiyata pazara konur; böylece main\'in kadrosu hiç dolmaz. Hangi hesabın hangi ilanı alacağı baştan bellidir; aynı bakiyeli hesaplar karışmaz.',
       'Bütün hesaplar kendi ilanlarını aynı anda alır (alımdan önce ilanın main\'e ait, doğru oyuncu ve doğru fiyat olduğu kontrol edilir). Sonra main satışları toplar: oyun her satıştan max(3, %5) keser; rapordaki rakamlar oyunun bildirdiği gerçek kesintilerdir.',
-      'Alınan ucuz oyuncular alan hesapların kadrosunda kalır. Alınmayan ilan pazardan geri çekilir.',
+      'Alınan ucuz oyuncular alan hesapların kadrosunda kalır; "Yan hesaplara geçen oyuncuları karta çevir" açıksa satışlar toplanmadan önce main\'e geri verilip karta çevrilir. Alınmayan ilan pazardan geri çekilir.',
       'Seçtiğin değerler bir dahaki sefere hatırlanır.'
     ]
   },
@@ -55,7 +57,9 @@ const TEXT = {
     mode: 'What to transfer', modeAPK: 'Transfer APK', modeTIX: 'Transfer TIX', modeboth: 'Transfer both',
     minApk: 'Minimum APK', minApkHint: 'An account with less APK is not eligible.', minTix: 'Minimum TIX', minTixHint: 'An account with less TIX is not eligible.',
     maxTk: 'Player at most (TK)', maxTkHint: 'The highest salary of the players main signs to list.',
-    useSpenders: 'Get them from spenders by trade when Scouts are not enough',
+    useSpenders: 'Get them from all other accounts by trade when Scouts are not enough',
+    cardMoved: 'Turn the players that moved to the side accounts into cards',
+    cardMovedHint: 'Just before the sales are claimed, the players the side accounts bought are traded back to main, which turns them into star cards (main needs enough TK for their salaries).',
     eligibleNow: 'Eligible with the current balances: {n} / {of} account(s)', eligibleNote: 'The exact number is known after the sales are claimed at the start.',
     errReceiver: 'Choose the account to receive', errSides: 'Choose at least one account besides main', errNum: 'Check the numbers',
     live: 'Live', last: 'Last transfer', none: 'No transfer yet.',
@@ -70,7 +74,7 @@ const TEXT = {
     skip: { belowMin: 'needs at least {min} ({have})', rosterFull: 'roster full', noBalance: 'balance not read' },
     st: { queued: 'Queued', login: 'Signing in', ready: 'Ready', claiming: 'Claiming sales', notEligible: 'Not eligible', buying: 'Buying', done: 'Done', error: 'Error' },
     tr: { planned: 'Planned', listing: 'Listing', listed: 'Listed', buying: 'Buying', bought: 'Bought', claimed: 'Done', noPlayer: 'No player found', listFailed: 'Not listed', buyFailed: 'Not bought', claimFailed: 'Not claimed' },
-    step: { starting: 'Starting', claiming: 'Claiming sales and reading balances ({n} accounts)', finding: 'Finding and listing a player for {side} ({currency}, {n}/{of})', trading: '{spender} → main trade ({n} players)', scanning: 'Looking for a cheap player · {where}', buying: 'The accounts buy their listings at the same time ({n})', mainClaim: 'Main claims the sales' },
+    step: { starting: 'Starting', claiming: 'Claiming sales and reading balances ({n} accounts)', finding: 'Finding and listing a player for {side} ({currency}, {n}/{of})', trading: '{spender} → main trade ({n} players)', helpers: '{n} account(s) are looking for cheap players ({left} more in line)', cardMoved: 'Players on the sides are coming back to main and become cards ({side}, {n}/{of})', scanning: 'Looking for a cheap player · {where}', buying: 'The accounts buy their listings at the same time ({n})', mainClaim: 'Main claims the sales' },
     reason: { done: 'Finished', partial: 'Finished with gaps', nothingEligible: 'No eligible account', noPlayers: 'No player found', stopped: 'Stopped', error: 'Error' },
     calc: 'Calculation', calcBtn: 'Calculate', calcBusy: 'Reading…', calcLive: 'Read live: {time} · pending sales included', calcApp: 'From the balances in the app (press “Calculate” for pending sales)',
     calcLine: '{c}: {n}/{of} account(s) eligible · to send {sent} · fee {fee} · to main ≈ {net}', calcMain: 'Main\'s pending sales: +{net} {c}', calcTotal: 'Main will have ≈ {total} {c} (now {now})',
@@ -80,10 +84,10 @@ const TEXT = {
     howLines: [
       'First the market of every chosen account is read and its sales are claimed; the claimed players show in the table below. Then the current APK / TIX of every account is read.',
       'Accounts under the minimum, or without a free roster place to buy a player, are not eligible and are skipped.',
-      'Main finds cheap players under the salary limit: first its own Scout (no Callback), then its friends\' Scouts, and if still short the spenders are opened one by one; they sign from their own / their friends\' Scouts and trade them to main.',
+      'Main finds cheap players under the salary limit: first its own Scout (no Callback), then its friends\' Scouts, and if still short all other accounts (not only spenders; accounts Auto Trade uses are skipped) are opened in groups of up to 200; they sign from their own / their friends\' Scouts and trade them to main.',
       'Every player is listed right away for the whole balance of its account, so main\'s roster never fills up. Which account buys which listing is fixed in advance; accounts with the same balance never mix up.',
       'All accounts buy their own listing at the same time (before buying, the listing is checked: main\'s, the right player, the right price). Then main claims the sales: the game keeps max(3, 5%) of each; the report shows the real fees the game gave.',
-      'The cheap players stay on the buying accounts. A listing nobody bought is taken off the market again.',
+      'The cheap players stay on the buying accounts; with "Turn the players that moved to the side accounts into cards" on they are traded back to main and turned into cards before the sales are claimed. A listing nobody bought is taken off the market again.',
       'Your values are remembered for next time.'
     ]
   },
@@ -116,15 +120,16 @@ export default function ApkTransferTab({ state, t, toast, tabs }) {
   const [minTix, setMinTix] = useState(String(saved.minTix ?? 100));
   const [maxTk, setMaxTk] = useState(String(saved.maxTk ?? 50));
   const [useSpenders, setUseSpenders] = useState(saved.useSpenders !== false);
+  const [cardMoved, setCardMoved] = useState(saved.cardMoved === true);
   const running = Boolean(ap.running);
   const stat = id => prof.accounts?.[id] || {};
   const chosen = ids.filter(id => accounts.some(a => a.id === id));
   // main chosen → it receives; otherwise the user picks one of the chosen accounts
   const recv = chosen.includes(realMain) ? realMain : (chosen.includes(receiver) ? receiver : '');
   const sideIds = chosen.filter(id => id !== recv);
-  const config = () => ({ mainId: recv, sideIds, mode, minApk: Number(minApk), minTix: Number(minTix), maxTk: Number(maxTk), useSpenders });
+  const config = () => ({ mainId: recv, sideIds, mode, minApk: Number(minApk), minTix: Number(minTix), maxTk: Number(maxTk), useSpenders, cardMoved });
   // remember the values as they change
-  useEffect(() => { if (running) return; const h = setTimeout(() => { api.apk?.saveConfig?.(config()).catch?.(() => {}); }, 600); return () => clearTimeout(h); }, [ids, receiver, mode, minApk, minTix, maxTk, useSpenders]);
+  useEffect(() => { if (running) return; const h = setTimeout(() => { api.apk?.saveConfig?.(config()).catch?.(() => {}); }, 600); return () => clearTimeout(h); }, [ids, receiver, mode, minApk, minTix, maxTk, useSpenders, cardMoved]);
   const curs = mode === 'both' ? ['APK', 'TIX'] : [mode];
   const eligibleNow = sideIds.filter(id => curs.some(c => Number(stat(id)[c === 'APK' ? 'apk' : 'tix']) >= Number(c === 'APK' ? minApk : minTix))).length;
   const errors = [!recv && x.errReceiver, !sideIds.length && x.errSides, !(isInt(minApk) && isInt(minTix) && isInt(maxTk)) && x.errNum].filter(Boolean);
@@ -177,6 +182,7 @@ export default function ApkTransferTab({ state, t, toast, tabs }) {
         <label><span>{x.maxTk}</span><input type="number" min="1" max="2500" step="1" disabled={running} value={maxTk} onChange={e => setMaxTk(e.target.value)} /><small>{x.maxTkHint}</small></label>
       </div>
       <label className="apk-check"><input type="checkbox" disabled={running} checked={useSpenders} onChange={e => setUseSpenders(e.target.checked)} />{x.useSpenders}</label>
+      <label className="apk-check" title={x.cardMovedHint}><input type="checkbox" disabled={running} checked={cardMoved} onChange={e => setCardMoved(e.target.checked)} />{x.cardMoved}</label>
       <div className="tk-sides-head"><b>{x.accounts}</b><span className="muted">{chosen.length}/{accounts.length}</span><span className="sp" /><button className="btn ghost small" disabled={running} onClick={() => setIds(allOn ? [] : accounts.map(a => a.id))}>{allOn ? x.clear : x.selectAll}</button></div>
       <div className="tk-sides"><GroupedPicks storeKey="apktransfer" accounts={accounts} selected={chosen} disabled={running} onSet={setIds} render={a => <label key={a.id} className={chosen.includes(a.id) ? 'on' : ''}>
         <input type="checkbox" disabled={running} checked={chosen.includes(a.id)} onChange={() => setIds(chosen.includes(a.id) ? chosen.filter(v => v !== a.id) : [...chosen, a.id])} />

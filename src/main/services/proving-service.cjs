@@ -3,6 +3,7 @@ const { handleInjury, InjuredError } = require('./injury-guard.cjs');
 const { WIDE, eachAtOnce, eachWithSocket, eachStaggered } = require('./wide.cjs');
 const { isNetError } = require('./game-health.cjs');
 const { matchStartSlot } = require('./match-start-gate.cjs');
+const ascentDays = require('./ascent-days.cjs');
 
 // Proving Grounds modes against bots, 2 free attempts a day each (read from the game
 // client and tried live 2026-10-25):
@@ -273,6 +274,15 @@ class DailyBossService extends ProvingBase {
 class EliteAscentService extends ProvingBase {
   constructor(deps) { super(deps, { taskName: 'Elite Ascent', prefix: 'ea', reportKey: 'eliteAscentReport' }); }
 
+  // Wins / losses of the last 3 game days per account (stored in the settings, kept across restarts).
+  _recordDay(id, won) {
+    try {
+      const settings = this.store.getSettings?.() || {};
+      this.store.saveSettings?.({ ...settings, eliteAscentDays: ascentDays.record(settings.eliteAscentDays, id, won, this.now()) });
+    } catch {}
+  }
+  snapshot() { return { ...super.snapshot(), days: ascentDays.totals(this.store.getSettings?.()?.eliteAscentDays, this.now()) }; }
+
   // Floors and attempts need a registered /socket/ (an open game tab of the account is signed out).
   async _main(account, signal) {
     const session = await this.sessions.get(account, { owner: 'elite-ascent' });
@@ -372,6 +382,7 @@ class EliteAscentService extends ProvingBase {
         await this._waitMatchEnd(id, userId, signal);
         info = await this._readAscent(id, gs, signal);
         const won = info.floor > floor;
+        this._recordDay(id, won);
         const row = this.run.accounts[id];
         this._row(id, { played: n, won: row.won + (won ? 1 : 0), lost: row.lost + (won ? 0 : 1), left: info.left, floor: info.floor, last: won ? 'won' : 'lost' });
         this._log(id, won ? 'success' : 'warning', won ? 'matchWon' : 'matchLost', { n, floor, result: won ? 'won' : 'lost', next: info.floor, left: info.left ?? '?' }, `Elite Ascent match ${n} · floor ${floor} · ${won ? 'won' : 'lost'} · now floor ${info.floor} · ${info.left ?? '?'} attempt(s) left`);

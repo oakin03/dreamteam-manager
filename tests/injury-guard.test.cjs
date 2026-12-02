@@ -59,6 +59,7 @@ test('guard: nothing to swap → the account waits, the same refusal is not logg
 const { EventEmitter } = require('node:events');
 function replaceWorld() {
   const calls = [];
+  const cool = {}; // userId -> cooldownEnds of that Scout board
   const sal = (id, pos, slot, salary, extra = {}) => ({ id, visualName: id, position: pos, signedSalary: salary, baseSalary: salary, ...extra });
   const starters = [sal('pg', 'PG', 'PG', 1000), sal('sg', 'SG', 'SG', 1000), sal('hurt', 'SF', 'SF', 900, { isInjured: true }), sal('pf', 'PF', 'PF', 1000), sal('c', 'C', 'C', 1000)];
   const bench = [sal('b1', 'C', null, 300)];
@@ -83,7 +84,7 @@ function replaceWorld() {
       calls.push({ event, payload });
       let r = { success: true };
       if (event === 'getTeamOptimized') r = { players: { starters, bench } };
-      if (event === 'getFreeAgent') r = { freeAgents: boards[payload.userId] || [] };
+      if (event === 'getFreeAgent') r = { freeAgents: boards[payload.userId] || [], cooldownEnds: cool[payload.userId] };
       if (event === 'getUserActiveMatch') r = { success: true, match: null };
       setTimeout(() => cb(null, r), 1);
     } });
@@ -99,7 +100,7 @@ function replaceWorld() {
     activity: { add: e => logs.push(e.code) }, sessions: { get: async () => ({ userId: 'u1', cookieHeader: 'c=1' }) }, createSocket, friendNet
   });
   clearInterval(svc.timer);
-  return { svc, calls, friends, settings, logs };
+  return { svc, calls, friends, settings, logs, cool, boards };
 }
 
 test('replace: the most expensive healthy player of that position within the cap (injured salary off); our other account becomes a friend first; the injured one waits at 999999 TIX', async () => {
@@ -120,4 +121,36 @@ test('replace: the most expensive healthy player of that position within the cap
   const order = calls.map(c => c.event);
   assert.ok(order.lastIndexOf('updatePlayerPositions') < order.indexOf('market:sellPlayer'), 'lineup first, then the market');
   assert.ok(lineup.payload.bench.some(b => b.playerId === 'hurt'), 'the injured one went to the bench');
+});
+
+test('replace: a friend / other-account Scout outside its 10-minute window is not signed from; the own Scout is used', async () => {
+  const { svc, calls, friends, cool } = replaceWorld();
+  cool.u2 = Date.now() + 25 * 60e3; // B's board resets in 25 min: its window opens in 15
+  await svc.replace(['A'], 'fire');
+  assert.deepStrictEqual(friends.signed, [], 'no friend signing outside the window');
+  const own = calls.find(c => c.event === 'signFreeAgent');
+  assert.strictEqual(own.payload.playerId, 'own-sf', 'the own Scout (1200) instead of the better Other SF (1500)');
+});
+
+test('replace: the fitting players are only on a closed friend window → reported clearly (inj.friendWindow), nothing signed', async () => {
+  const { svc, calls, friends, cool, boards, logs } = replaceWorld();
+  boards.u1 = [];
+  cool.u2 = Date.now() + 25 * 60e3;
+  const r = await svc.replace(['A'], 'fire');
+  assert.deepStrictEqual(friends.signed, []);
+  assert.ok(!calls.some(c => c.event === 'signFreeAgent'));
+  assert.ok(logs.includes('inj.friendWindow'));
+  assert.strictEqual(r.results.A.ok, false);
+});
+
+test('decisions: per player — the starter with "list" is replaced and listed, "none" players are untouched, a bench player is fired directly', async () => {
+  const { svc, calls } = replaceWorld();
+  svc.priceOf = () => ({ price: 5000, currency: 'TIX' });
+  const noneRes = await svc.replace(['A'], 'fire', new Map([['A:hurt', 'none']]));
+  assert.ok(!calls.some(c => c.event === 'signFreeAgent' || c.event === 'market:sellPlayer' || c.event === 'firePlayer'), 'nothing happens');
+  assert.ok(noneRes.results.A);
+  const r = await svc.replace(['A'], 'fire', new Map([['A:hurt', 'list']]));
+  const sell = calls.find(c => c.event === 'market:sellPlayer');
+  assert.deepStrictEqual([sell.payload.playerId, sell.payload.price], ['hurt', 5000]);
+  assert.ok(r.results.A);
 });

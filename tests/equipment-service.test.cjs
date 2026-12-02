@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { EquipmentService, materialSummary, planCollection, gearRows, recipeRows, collectionRows } = require('../src/main/services/equipment-service.cjs');
+const { EquipmentService, materialSummary, planCollection, gearRows, recipeRows, collectionRows, enhanceStoneCost, stonesToClimb, MAX_ENHANCE_LEVEL } = require('../src/main/services/equipment-service.cjs');
 
 const USER = 'u1';
 const mat = (id, name, rarity, quantity) => ({ id, itemId: `i-${name}`, quantity, level: null, isEquipped: false, item: { name, type: 'MATERIAL', rarity } });
@@ -271,4 +271,37 @@ test('plan: fewer Refine Stones than the levels to climb stops the set before an
   assert.deepEqual(plan.short.find(x => /Refine Stone/.test(x.name)), { name: 'Common Refine Stone', need: 2, have: 1 });
   const inv2 = [mat('m1', 'Common Fabric', 'COMMON', 100), mat('st', 'Common Refine Stone', 'COMMON', 5)];
   assert.equal(planCollection(collectionRows([SET])[0], gearRows({ inventory: inv2, players: [] }), recipeRows(RECIPES), materialSummary(inv2)).ok, true);
+});
+
+test('enhance cap is +20 and the stone price follows the level tiers (1 / 10 / 15)', () => {
+  assert.equal(MAX_ENHANCE_LEVEL, 20);
+  assert.deepEqual([1, 12, 13, 15, 16, 20].map(enhanceStoneCost), [1, 1, 10, 10, 15, 15]);
+  assert.equal(stonesToClimb(0, 12), 12);
+  assert.equal(stonesToClimb(0, 15), 12 + 30);
+  assert.equal(stonesToClimb(0, 20), 12 + 30 + 75);
+  assert.equal(stonesToClimb(12, 13), 10);
+  assert.equal(stonesToClimb(18, 25), 30, 'nothing is counted above +20');
+  assert.equal(stonesToClimb(5, 5), 0);
+});
+
+test('plan: a +16 piece needs the tiered stone count, not one stone per level', () => {
+  const high = { id: 's9', name: 'High Set', items: [{ slot: 'JERSEY', minLevel: 16, item: { id: 'it-jersey', name: 'Starter Jersey', rarity: 'COMMON' } }], isCompleted: false, registeredSlots: [], availableSlots: [] };
+  const inv = [mat('m1', 'Common Fabric', 'COMMON', 100), mat('m2', 'Common Refine Stone', 'COMMON', 50), gear('g1', 'it-jersey', 'Starter Jersey', 'COMMON', 12)];
+  const g = gearRows({ inventory: inv, players: [] });
+  const need = 3 * 10 + 1 * 15; // +13..+15 cost 10 each, +16 costs 15
+  const plan = planCollection(collectionRows([high])[0], g, recipeRows(RECIPES), materialSummary(inv));
+  assert.deepEqual(plan.steps.map(x => `${x.kind}+${x.from}>${x.to}`), ['enhance+12>16']);
+  assert.equal(plan.ok, true, `${need} stones needed, 50 owned`);
+  const poor = [mat('m2', 'Common Refine Stone', 'COMMON', 44), gear('g1', 'it-jersey', 'Starter Jersey', 'COMMON', 12)];
+  const p2 = planCollection(collectionRows([high])[0], gearRows({ inventory: poor, players: [] }), recipeRows(RECIPES), materialSummary(poor));
+  assert.deepEqual(p2.short, [{ name: 'Common Refine Stone', need, have: 44 }], '44 stones would have passed at one stone per level');
+});
+
+test('enhance stops before a try when the stones do not cover the level price (+16 costs 15, 10 owned)', async () => {
+  const game = fakeGame({ inventory: [gear('g3', 'it-jersey', 'Starter Jersey', 'COMMON', 15)] });
+  const { s } = service(game);
+  await s.open('a1');
+  const r = await s.enhance('g3', 18);
+  assert.equal(r.noStone, true);
+  assert.equal(game.calls.filter(c => c.event === 'enhance:item').length, 0, 'no try is wasted on a price the account cannot pay');
 });

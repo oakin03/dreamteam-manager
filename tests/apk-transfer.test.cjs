@@ -4,7 +4,7 @@ const { ApkTransferService, planTransfers } = require('../src/main/services/apk-
 const { createWorld, player } = require('./fake-trade-game.cjs');
 const { FriendNetwork } = require('../src/main/services/friend-network.cjs');
 
-function setup(users, { roles = {}, accountRoles = {} } = {}) {
+function setup(users, { roles = {}, accountRoles = {}, isBusy = () => false } = {}) {
   const { world, createSocket } = createWorld(users);
   const logs = [];
   const ids = Object.keys(users);
@@ -20,7 +20,7 @@ function setup(users, { roles = {}, accountRoles = {} } = {}) {
   const friendNet = new FriendNetwork({ store, sessions, createSocket, activity: { add: e => logs.push(e) }, onChanged() {} });
   const profile = {};
   const accountProfile = { merge: (id, patch) => { profile[id] = { ...(profile[id] || {}), ...patch }; } };
-  const svc = new ApkTransferService({ store, activity: { add: e => logs.push(e) }, sessions, friendNet, accountProfile, createSocket, onChanged() {}, timing: { gapMs: 0 } });
+  const svc = new ApkTransferService({ store, activity: { add: e => logs.push(e) }, sessions, friendNet, accountProfile, createSocket, onChanged() {}, isBusy, timing: { gapMs: 0 } });
   return { world, svc, logs, settings: () => settings, profile };
 }
 
@@ -73,4 +73,42 @@ test('APK transfer: Scouts are not enough → a spender signs and trades them to
   assert.ok(r.transfers.filter(t => String(t.source).startsWith('spender:')).length >= 6, 'the rest came from the spender');
   assert.ok(world.users.M.starters.length + world.users.M.bench.length <= 11);
   assert.ok(Object.keys(many).every(id => world.users[id].apk === 0));
+});
+
+test('APK transfer: every other account helps, also spenders that are sides and ordinary accounts; accounts Auto Trade uses are skipped', async () => {
+  const many = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`S${i}`, { funds: 1, apk: 200 + i, lists: [[]] }]));
+  const { world, svc, settings, logs } = setup({
+    M: { funds: 5000, apk: 0, lists: [[]], friends: [] },
+    // the spender is itself a side (the real case: all 130 spenders were among the sides)
+    SP: { funds: 3000, apk: 300, lists: [[player('s1', 30), player('s2', 35), player('s3', 20)]], friends: [] },
+    H: { funds: 3000, lists: [[player('h1', 30), player('h2', 32), player('h3', 31), player('h4', 33)]], friends: [] },
+    BUSY: { funds: 3000, lists: [[player('b1', 10), player('b2', 10), player('b3', 10)]], friends: [] },
+    ...many
+  }, { accountRoles: { SP: 'spender' }, isBusy: id => id === 'BUSY' });
+  await svc.runAndWait({ mainId: 'M', sideIds: ['SP', ...Object.keys(many)], mode: 'APK', minApk: 100, maxTk: 50, useSpenders: true });
+  const r = settings().apkTransferReport;
+  assert.equal(r.reason, 'done', JSON.stringify(r.error || r.transfers.filter(t => t.status !== 'claimed')));
+  assert.equal(r.transfers.length, 7);
+  const src = r.transfers.map(t => String(t.source));
+  assert.ok(src.some(x => x === 'spender:SP') && src.some(x => x === 'spender:H'), src.join());
+  assert.ok(!src.some(x => x.includes('BUSY')), 'Auto Trade accounts are left alone');
+  assert.ok(logs.some(l => l.code === 'apk.helpers'));
+});
+
+test('APK transfer: cardMoved on → the players that moved to the sides come back to main and become cards before the sales are claimed', async () => {
+  const { world, svc, settings, logs } = setup({
+    M: { funds: 5000, apk: 0, lists: [[player('p1', 40), player('p2', 45)]], friends: [] },
+    A: { funds: 1, apk: 1000, lists: [[]] }, B: { funds: 1, apk: 800, lists: [[]] }
+  });
+  await svc.runAndWait({ mainId: 'M', sideIds: ['A', 'B'], mode: 'APK', minApk: 100, maxTk: 50, useSpenders: false, cardMoved: true });
+  const r = settings().apkTransferReport;
+  assert.equal(r.reason, 'done', JSON.stringify(r.error));
+  assert.ok(r.transfers.every(t => t.status === 'claimed' && t.card === true), JSON.stringify(r.transfers.map(t => [t.status, t.card])));
+  assert.deepEqual(world.users.M.made.sort(), ['p1', 'p2']);
+  for (const id of ['A', 'B']) assert.equal(world.users[id].bench.length, 0, 'nothing stays on the side');
+  assert.ok(logs.some(l => l.code === 'apk.cardsDone' && l.params.cards === 2));
+  // option off: the players stay on the sides
+  const off = setup({ M: { funds: 5000, apk: 0, lists: [[player('p1', 40)]], friends: [] }, A: { funds: 1, apk: 1000, lists: [[]] } });
+  await off.svc.runAndWait({ mainId: 'M', sideIds: ['A'], mode: 'APK', minApk: 100, maxTk: 50, useSpenders: false });
+  assert.equal(off.world.users.M.made.length, 0);
 });

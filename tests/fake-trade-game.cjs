@@ -53,11 +53,14 @@ function createWorld(users) {
         const owner = world.users[p.friendId];
         if (!u.friends.has(p.friendId)) return reply({ success: false, error: 'Not friends' });
         (world.boardReads ||= []).push([uid, p.friendId]);
-        return reply({ success: true, freeAgents: (owner.lists[0] || []).map(a => ({ ...a, isSigned: owner.signed.has(a.id) })), refreshesIn: 1800 });
+        return reply({ success: true, freeAgents: (owner.lists[0] || []).map(a => ({ ...a, isSigned: owner.signed.has(a.id) })), refreshesIn: world.options.friendRefreshesIn ?? 300 });
       }
       case 'signFriendFreeAgent': {
         const owner = world.users[p.friendId];
         if (!u.friends.has(p.friendId)) return reply({ success: false, message: 'Not friends' });
+        // game 2026-12: a friend's Scout is signable only in the last 10 minutes before it resets
+        const left = world.options.friendRefreshesIn ?? 300;
+        if (left > 600) return reply({ success: false, message: `You can sign from a friend's board only in the last 10 minutes before it resets. Opens in ${Math.ceil((left - 600) / 60)} min.` });
         if (world.options.friendLimit != null && (u.friendSigns || 0) >= world.options.friendLimit) return reply({ success: false, message: 'Daily friend signing limit reached' });
         const a = (owner.lists[0] || []).find(x => x.id === p.playerId);
         if (!a || owner.signed.has(a.id)) return reply({ success: false, message: 'Player not available' });

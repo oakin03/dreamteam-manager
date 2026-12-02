@@ -8,6 +8,7 @@
 //    seat. Both connections are open before the quit. With more wrong accounts than fitting ones
 //    the rest stay registered; with more fitting ones they are taken in the account order.
 // Only tournaments still in REGISTRATION are touched. Quit is used here and nowhere else.
+const { autoRegister } = require('./game-socket.cjs');
 const { SOCKET_URL, EVENT_SOCKET_PATH, MAIN_SOCKET_PATH, emitAck, waitForConnect, normalizeEvent, fitsLevel } = require('./tournament-service.cjs');
 
 const AUTO_MS = 30 * 60 * 1000;
@@ -131,6 +132,7 @@ class TournamentLevelService {
       const authIn = await this.tournament._login(pair.in.account, new AbortController().signal);
       const sOut = this._socket(EVENT_SOCKET_PATH, authOut.cookieHeader); sockets.push(sOut);
       const sIn = this._socket(EVENT_SOCKET_PATH, authIn.cookieHeader); sockets.push(sIn);
+      autoRegister(sOut, authOut.userId); autoRegister(sIn, authIn.userId);
       await Promise.all([waitForConnect(sOut), waitForConnect(sIn)]);
       await Promise.all([emitAck(sOut, 'MultiRegistrationJoinRoom', null).catch(() => null), emitAck(sIn, 'MultiRegistrationJoinRoom', null).catch(() => null)]);
       const q = await emitAck(sOut, 'quitMultiplayer', { eventId: event.id, userId: authOut.userId });

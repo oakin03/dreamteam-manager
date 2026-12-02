@@ -305,6 +305,19 @@ class DailyRoutineService {
     }
   }
 
+  // Today's task list: the saved one, else read (the read needs only the user id).
+  async _taskList(account, userId, signal) {
+    const saved = this._saved(account.id)?.tasks;
+    if (saved?.cycle === this.cycle() && !saved.needsStart && saved.list?.length) return saved.list;
+    const gs = await GameSocket.open({ createSocket: this.createSocket, signal });
+    try {
+      const reply = await gs.ack('getDailyTasks', { userId }, { signal, timeoutMs: 10000 });
+      if (!Array.isArray(reply?.tasks)) return null;
+      this._saveTasks(account.id, reply);
+      return this._saved(account.id)?.tasks?.list || null;
+    } finally { gs.close(); }
+  }
+
   // The task list as the page shows it (daily + alliance), kept per game day.
   _saveTasks(accountId, reply) {
     const list = Array.isArray(reply?.tasks) ? reply.tasks.map(t => ({
@@ -428,6 +441,11 @@ class DailyRoutineService {
   // routine retried later the same day does not give again.
   async _donate(account, userId, cycle, signal) {
     if (this._saved(account.id)?.donation?.cycle === cycle) return 'already';
+    // Only accounts in an alliance donate (user 2026-12-03): an account in one has ALLIANCE tasks
+    // in its daily task list, so the others are not asked at all (1094 "not in an alliance"
+    // checks a day before).
+    const tasks = await this._taskList(account, userId, signal).catch(error => { if (error?.name === 'AbortError') throw error; return null; });
+    if (tasks && tasks.length && !tasks.some(t => t.alliance)) { this._markDonate(account.id, cycle); return 'noAlliance'; }
     this._step(account, 'donate');
     // The alliance events read the account from a registered socket (no userId in them);
     // unregistered the game answers a bare {success:false} (seen live 2026-10-30). That
@@ -671,6 +689,7 @@ class DailyRoutineService {
       }
 
       const started = await this._waitOpponent(account, sim, userId, own, Math.min(opponentWaitMs, deadline - this.now()), signal);
+      if (started === 'switch') continue; // our match was cancelled to join another one waiting
       if (started) {
         const res = await this._waitMatchEnd(account, sim, main, userId, started, signal);
         if (res !== 'notStarted') return res;
@@ -1027,6 +1046,17 @@ class DailyRoutineService {
         if (!list.myPending) {
           // Started and already over, or removed by the game: check the task below.
           return { match_id: matchId };
+        }
+        // Many accounts start together, find no match and all create one, then wait for each
+        // other forever (user 2026-12-03: "tüm hesaplar maç kuruyor ama bazıları girmiyor").
+        // Of two waiting hosts the one with the higher user id cancels and joins the other, so
+        // every pair meets and two never swap into each other's match.
+        const lower = (list.matches || []).some(m => isFmEntry(m) && m.status === 'waiting' && !m.opponent && !m.hasPassword && m.host && m.host !== userId && String(m.host) < String(userId));
+        if (lower) {
+          await sim.ack('cancelMatch', { userId, matchId }, { timeoutMs: 5000 }).catch(() => null);
+          const again = await this._list(sim, userId, signal);
+          if (again.myActive) return again.myActive; // an opponent came in just now
+          if (!again.myPending) return 'switch';
         }
       }
       return null;

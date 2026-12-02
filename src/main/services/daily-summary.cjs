@@ -17,6 +17,8 @@ const STATS = {
   ascentWon: { codes: ['ea.matchWon'] },
   proPlayed: { codes: ['pf.matchStarted'] },
   proWon: { codes: ['pf.matchWon'] },
+  secretPlayed: { codes: ['sa.matchStarted'] },
+  secretWon: { codes: ['sa.matchWon'] },
   tournamentRegistered: { codes: ['tn.registered'] },
   tournamentWon: { codes: ['tl.won'] },
   tournamentLost: { codes: ['tl.lost'] },
@@ -69,6 +71,7 @@ const STATS = {
   friendly: { codes: ['dr.fmDone'] },
   groupMatch: { codes: ['dr.gmDone'] },
   taskRewards: { codes: ['dr.rewardsClaimed'], count: p => n(p.count) || 1 },
+  passRewards: { codes: ['bp.claimed'], count: p => n(p.count) || 1 },
   donated: { codes: ['dr.donated'], sums: { amount: p => n(p.amount) } },
   stadiumLevels: { codes: ['st.levelUp'] },
   // accounts

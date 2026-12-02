@@ -145,6 +145,12 @@ contextBridge.exposeInMainWorld('dreamteam', {
     autoStop: () => ipcRenderer.invoke('skills:auto-stop'),
     catalog: () => ipcRenderer.invoke('skills:catalog')
   },
+  secret: {
+    start: (accountIds) => ipcRenderer.invoke('secret:start', accountIds),
+    stop: () => ipcRenderer.invoke('secret:stop'),
+    status: (accountIds) => ipcRenderer.invoke('secret:status', accountIds),
+    config: (patch) => ipcRenderer.invoke('secret:config', patch)
+  },
   ascent: {
     start: (plan) => ipcRenderer.invoke('ascent:start', plan),
     stop: () => ipcRenderer.invoke('ascent:stop'),
@@ -171,6 +177,9 @@ contextBridge.exposeInMainWorld('dreamteam', {
     friendSign: (accountId, friendId, playerId) => ipcRenderer.invoke('social:friend-sign', { accountId, friendId, playerId }),
     claimMail: (accountId, mailId) => ipcRenderer.invoke('social:claimMail', { accountId, mailId }),
     claimAllMail: () => ipcRenderer.invoke('social:claimAllMail'),
+    passView: () => ipcRenderer.invoke('social:passView'),
+    passScan: () => ipcRenderer.invoke('social:passScan'),
+    passClaim: (accountId) => ipcRenderer.invoke('social:passClaim', { accountId }),
     poll: () => ipcRenderer.invoke('social:poll')
   },
   cheer: {
@@ -225,7 +234,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     add: (players) => ipcRenderer.invoke('hunter:add', players),
     update: (playerId, patch) => ipcRenderer.invoke('hunter:update', { playerId, patch }),
     remove: (ids) => ipcRenderer.invoke('hunter:remove', ids),
-    start: () => ipcRenderer.invoke('hunter:start'),
+    start: (opts) => ipcRenderer.invoke('hunter:start', opts || null),
     stop: () => ipcRenderer.invoke('hunter:stop'),
     clearWarnings: () => ipcRenderer.invoke('hunter:clear-warnings'),
     setRefresh: (patch) => ipcRenderer.invoke('hunter:set-refresh', patch),
@@ -237,6 +246,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     heal: (items, quantity) => ipcRenderer.invoke('injury:heal', { items, quantity }),
     swap: (ids) => ipcRenderer.invoke('injury:swap', ids),
     replace: (accountIds, action) => ipcRenderer.invoke('injury:replace', { accountIds, action }),
+    decide: (decisions) => ipcRenderer.invoke('injury:decide', { decisions }),
     pageOpen: () => ipcRenderer.invoke('injury:page-open'),
     parkedFire: (items) => ipcRenderer.invoke('injury:parked-fire', items),
     parkedRelist: (items, price, currency) => ipcRenderer.invoke('injury:parked-relist', { items, price, currency }),
