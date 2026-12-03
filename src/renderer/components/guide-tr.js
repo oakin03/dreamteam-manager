@@ -123,7 +123,7 @@ export const GUIDE_TR = {
       ],
       tips: [
         "Hesaplar tarayıcı açmadan, oyunun kendi giriş isteğiyle oyuna girer; tarayıcı yalnızca bu olmazsa açılır. Bu, çok hesap aynı anda çalışırken bilgisayarı rahatlatır.",
-        "Seviye, TK, TIX ve APK Auto Play çalışmasa da 3 dakikada bir okunur; seviye atlayan hesap Aktivite'ye yazılır."
+        "Seviye, TK, TIX ve APK Auto Play çalışmasa da 30 dakikada bir okunur; seviye atlayan hesap Aktivite'ye yazılır."
       ],
       problems: [
         ["Bir hesap sürekli tarayıcıyla açılıyor", "Üst üste 3 hatadan sonra hesap kendiliğinden yeniden tarayıcısız girişi dener. Şifrenin doğru olduğunu Düzenle'den kontrol et."]
@@ -150,9 +150,10 @@ export const GUIDE_TR = {
         "\"Tüm hesapların gelen kutusunu topla\": bütün hesapların ödüllü postalarını aynı anda toplar (giriş yapmadan okur, kimse oyundan atılmaz); ardından bütün hesapların Battle Pass ÜCRETSİZ ödüllerini de toplar. Sonuç bildiriminde ikisi de görünür.",
         "Battle Pass: Season ve Forge aynı XP'yi paylaşır (30 seviye, seviye başı 150 XP). XP: giriş 20; PK maçı 10 (günde 5); Professional 10 (günde 2); PVP 5 (günde 6); Friendly, Group, Draft, serbest oyuncu imzası günde bir kez 10; üretim / geliştirme / rafine / büyü 10 (günde 2). Haftalık görev 100 XP (20 PK, 15 PVP, 10 ekipman işlemi). Ücretli kısım ve biletler ASLA kullanılmaz; yalnızca ücretsiz ödüller toplanır.",
         "Okumalar giriş yapmadan yapılır; mesaj gönderme ve istek kabul etme hesabın kendi oturumuyla yapılır, hesap oyundan atılmaz.",
-        "Uygulama her dakika bütün hesaplarda yeni istek, okunmamış mesaj ve ödüllü posta arar; varsa sol menüde sayı çıkar, Aktivite'ye yazılır ve Windows bildirimi gelir.",
+        "Uygulama her hesapta, rolünün süresinde (Ayarlar sekmesi) yeni istek, okunmamış mesaj ve ödüllü posta arar; varsa sol menüde sayı çıkar, Aktivite'ye yazılır ve Windows bildirimi gelir.",
         "Oyun sohbet geçmişini her gün 19:00 civarında siler; uygulama gördüğü mesajları saklar, böylece önceki günün sohbeti de okunabilir.",
-        "Auto Play çalışırken posta ödülleri 10 dakikada bir kendiliğinden toplanır.",
+        "Posta ödülleri kendiliğinden toplanmaz (2-3 haftada bir geldikleri için elle toplanır): “Tüm hesapların gelen kutusunu topla” düğmesini kullan.",
+        "Ayarlar sekmesi: hesap ROLÜ başına (Main, 2. Main, Side, kendi rollerin…) rozet okuma süresini dakika olarak ayarlarsın ya da kapatırsın. Varsayılan Main ve 2. Main için 10 dakika, diğer roller için 60 dakikadır; bir hesap yalnızca rolünün süresi dolunca okunur. Kapalı rolün hesapları okunmaz ve sohbet arşivine alınmaz.",
         "Arkadaşlık isteği aramasında takım adının en az 2 harfi yazılır; oyunun kendi aramasıyla bütün takımlar ve kendi hesapların bulunur, arkadaşlık durumu da görünür."
       ],
       tips: [], problems: []
@@ -177,7 +178,7 @@ export const GUIDE_TR = {
         ["Günlük plan · Günlük durdurma", "Her gün seçtiğin saatte (varsayılan 14:55, turnuvadan önce) bütün Auto Play'leri durdurur; istersen başka bir saatte aynı hesaplarda yeniden başlatır."], // @strip(basic)
         ["Günlük plan · Turnuva", "Her gün seçtiğin saatte (varsayılan 15:48) turnuva kaydını yapar."], // @strip(basic)
         ["Günlük plan · PVP", "Her gün seçtiğin saatte (varsayılan 05:01) PVP Arena görevini başlatır."], // @strip(basic)
-        ["Daily Reward anahtarı", "Açıkken Stadyumdaki Daily Reward hediyesi Auto Play çalışmayan hesaplarda da süresi dolunca toplanır."]
+        ["Daily Reward anahtarı", "Açıkken Stadyumdaki Daily Reward hediyesi Auto Play çalışmayan hesaplarda da süresi dolunca toplanır. Hepsi için tek bir lider hesap (Main / 2. Main değil; hesap sırasında ilk uygun hesap) sıradaki kademenin süresini bekler; süre dolunca bütün hesaplarda aynı anda toplanır (en fazla 200 hesap aynı anda). Zamanlayıcısı liderden farklı olan hesabın (elle toplanmış, bekleme süresi, başka kademe, maçta, hata) geri uyuşana kadar kendi bekleyicisi olur."]
       ],
       rules: [
         "Başlatma hesapları tek tek açar (rakipler farklı olsun diye); Durdur ise seçili hesapların hepsini aynı anda durdurur. Toplu başlatma arka planda sürer: Durdur'a (bu sayfadan, sayfadan çıktıktan sonra ya da “Tüm otomasyonları durdur” ile) basılınca sıradaki hesaplar hiç başlamaz, o an açılmakta olan hesap da açılır açılmaz durdurulur.",

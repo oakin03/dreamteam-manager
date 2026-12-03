@@ -89,6 +89,9 @@ Kullanıcıya görünen kurallar Rehber'de (`src/renderer/components/guide-tr.js
   - Group Match: `createParty`, `findPartyMatch`, `setPartyReady`, `leaveParty`. Yalnızca lideri bizim hesap olan partiye girilir. Hesap bir maçtaysa bitmesi beklenir.
   - Ödüller `getUserMails` ile toplanır.
 - **Daily Reward** (`daily-reward-service.cjs`): `dailyRewards:getProgress` / `claim`; günde 6 kademe.
+  - Tek bekleyici: lider hesap (Main / 2. Main değil, hesap sırasında ilk uygun, hold'suz) sıradaki kademenin süresini bekler; süre bitince `eachAtOnce` ile (en fazla 200) bütün hesaplar toplar (`runGroup`), sonra liderin yeni süresi beklenir. Zamanlayıcısı liderden 2 dakikadan fazla farklı olan, reddedilen, maçta olan ya da hata veren hesap kendi bekleyicisini (`workers`) alır; liderle uyuşunca bekleyicisi biter (`inStep`).
+  - Kayıt: hesap başı toplama sayaca (`dw.claimed`), dalga başına tek özet satırı (`dw.wave`), hatalar satır olarak. 19:00 sıfırlaması aynı (hold).
+  - Posta ödülleri artık Daily Routine tarafından otomatik toplanmaz (kullanıcı elle toplar).
 - **Daily Slot** (`daily-slot-service.cjs`): `dailySlot:getStatus` / `spin`.
 - **Quiz** (`quiz-service.cjs`): soru bankası `src/main/assets/quiz-bank.json`. Uygulama yeni cevapları öğrenir; bu dosya ayrıca commit edilir.
 - **Toplu Başlat** (`daily-batch.cjs` `runBatch` + `main.cjs` içinde `dailyStepRunner`):
@@ -159,9 +162,9 @@ Kullanıcıya görünen kurallar Rehber'de (`src/renderer/components/guide-tr.js
   - Arkadaşlar: `getFriendsList`.
   - İstekler: `getFriendRequests` / `searchUsers`.
   - Özel mesajlar: `getPrivateMessages` / `sendPrivateMessage`.
-  - Okumalar girişsiz. Her dakika yoklanır (push olayları register ister).
+  - Okumalar girişsiz. Rozetler (istek, okunmamış mesaj, posta) hesabın ROLÜNÜN süresi dolunca okunur (Sosyal > Ayarlar, `settings.socialPoll`: dakika, 0 = kapalı; varsayılan Main / 2. Main 10, diğerleri 60). Zamanlayıcı dakikada bir bakar, yalnızca vadesi gelenleri okur. Saatlik sohbet arşivi taraması da kapalı olmayan roller için çalışır (push olayları register ister).
   - Battle Pass (aylık, Season + Forge, ortak XP; 30 seviye × 150 XP): `battlePass:get {userId}` girişsiz okunur; `battlePass:claim {userId, rewardIds}` hesabın çerezli soketiyle. Yalnızca ÜCRETSİZ ödüller (`isPremium` false, seviyesi gelmiş) id ile toplanır; ücretli pass / bilet asla. `passScan` / `claimPass`, en çok 200 hesap aynı anda (`eachWithSocket`). Sosyal > Battle Pass sekmesi (`BattlePassTab.jsx`); "Tüm gelen kutularını topla" posta sonrası pass ödüllerini de toplar. Kayıt: başlangıç + bitiş özeti, hesap başı `bp.claimed` yalnızca sayılır, hatalar `bp.failed`.
-- **Hesap profili** (`account-profile-service.cjs`): seviye, TK, APK, TIX ve PK durumu 3 dakikada bir okunur.
+- **Hesap profili** (`account-profile-service.cjs`): seviye, TK, APK, TIX ve PK durumu 30 dakikada bir okunur (`PROFILE_REFRESH_MS`).
 - **Veri temizliği** (`data-cleanup.cjs`): günlük, 15 / 30 gün. Şifreler, hesaplar ve lisans asla silinmez.
 - **Lisans ve sürümler** (`license.cjs`, `supabase/`, `scripts/edition/`):
   - Full / Pro / Basic.

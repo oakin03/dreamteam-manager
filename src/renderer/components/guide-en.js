@@ -123,7 +123,7 @@ export const GUIDE_EN = {
       ],
       tips: [
         "Accounts sign in without a browser, with the game's own sign-in request; a browser opens only when that fails. This keeps the computer light when many accounts run.",
-        "Level, TK, TIX and APK are read every 3 minutes even without Auto Play; a level-up is written to Activity."
+        "Level, TK, TIX and APK are read every 30 minutes even without Auto Play; a level-up is written to Activity."
       ],
       problems: [
         ["An account keeps opening with a browser", "After 3 errors in a row it tries the sign-in without a browser again. Check its password with Edit."]
@@ -150,9 +150,10 @@ export const GUIDE_EN = {
         "\"Claim every account's inbox\": claims the reward mails of every account at once (read without signing in, nobody is signed out); then it also claims the FREE Battle Pass rewards of every account. The result notice shows both.",
         "Battle Pass: Season and Forge share one XP (30 levels, 150 XP per level). XP: login 20; PK match 10 (5 a day); Professional 10 (2 a day); PVP 5 (6 a day); Friendly, Group, Draft and Free Agent sign 10 once a day; craft / enhance / refine / enchant 10 (2 a day). Weekly tasks give 100 XP (20 PK, 15 PVP, 10 equipment actions). The paid part and tickets are NEVER used; only free rewards are claimed.",
         "Reading needs no sign-in; sending messages and accepting requests use the account's own session, so it is not signed out of the game.",
-        "Every minute the app looks for new requests, unread messages and mail with rewards on all accounts; if there are any, a number shows in the sidebar, Activity gets an entry and Windows shows a notification.",
+        "The app looks for new requests, unread messages and mail with rewards on each account at the interval of its role (Settings tab); if there are any, a number shows in the sidebar, Activity gets an entry and Windows shows a notification.",
         "The game deletes its chat history every day around 19:00; the app keeps what it has seen, so yesterday's chat can still be read.",
-        "While Auto Play runs, mail rewards are also collected every 10 minutes.",
+        "Mail rewards are not collected automatically (they arrive every 2-3 weeks, so you collect them by hand): use the “Claim every account's inbox” button.",
+        "Settings tab: per account ROLE (Main, 2. Main, Side, your own roles…) set how often the badges are read, in minutes, or switch it off. Default is 10 minutes for Main and 2. Main and 60 minutes for every other role; an account is read only when its role interval is due. Accounts of a role that is off are not read and not copied into the chat archive.",
         "The friend request search needs at least 2 letters of the team name; it uses the game's own search and finds every team plus your own accounts, with the friendship status."
       ],
       tips: [], problems: []
@@ -177,7 +178,7 @@ export const GUIDE_EN = {
         ["Daily plan · Daily stop", "Stops every Auto Play at the chosen time each day (default 14:55, before the tournament); can start the same accounts again at another time."], // @strip(basic)
         ["Daily plan · Tournament", "Registers for the tournament every day at the chosen time (default 15:48)."], // @strip(basic)
         ["Daily plan · PVP", "Starts PVP Arena every day at the chosen time (default 05:01)."], // @strip(basic)
-        ["Daily Reward switch", "When on, the Stadium's Daily Reward gift is collected when due even on accounts not running Auto Play."]
+        ["Daily Reward switch", "When on, the Stadium's Daily Reward gift is collected when due even on accounts not running Auto Play. One leader account for everybody (not Main / 2. Main; the first suitable account in account order) waits for the next tier timer; when it ends, every account claims at once (200 at a time at most). An account whose timer differs from the leader's (claimed by hand, cooldown, another tier, in a match, an error) gets a waiter of its own until it is back in step."]
       ],
       rules: [
         "Start opens the accounts one by one (so they meet different opponents); Stop stops all selected accounts at once. The bulk start runs in the background: Stop — from this page, after leaving it, or with “Stop all automations” — skips the accounts not started yet and stops the one being started as soon as it is up.",

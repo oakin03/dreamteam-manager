@@ -122,22 +122,100 @@ test('An already complete day only waits for the reset', async t => {
   assert.equal(svc.snapshot().main.status, 'completed');
 });
 
-test('Accounts without Auto Play are collected too, unless turned off or everything is stopped', async t => {
-  const { store, service } = fixture(t, fakeGame({ tier: 7 }));
+test('Accounts without Auto Play are collected too, unless turned off or everything is stopped (one group, no worker each)', async t => {
+  const { store } = fixture(t, fakeGame({ tier: 7 }));
   store.saveAccounts([{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'n', name: 'New', signupPending: true }]);
   let paused = false;
   const svc = new DailyRewardService({ store, activity: { add() {} }, engine: { states: () => ({}) }, sessions: {}, isPaused: () => paused, staggerMs: 0, onChanged() {} });
-  svc.runWorker = (id, signal) => new Promise(r => signal.addEventListener('abort', r));
+  svc.runGroup = signal => new Promise(r => signal.addEventListener('abort', r));
   await svc.sync();
-  assert.deepEqual([...svc.workers.keys()].sort(), ['a', 'b'], 'no worker for an unfinished signup');
+  assert.deepEqual(svc.followerIds(), ['a', 'b'], 'no entry for an unfinished signup');
+  assert.equal(svc.workers.size, 0, 'nobody has a waiter of their own');
+  assert.ok(svc.group, 'one shared waiter');
   paused = true;
   await svc.sync();
-  assert.equal(svc.workers.size, 0, 'Stop all automations stops them');
+  assert.deepEqual(svc.followerIds(), [], 'Stop all automations stops them');
   paused = false;
   store.saveSettings({ ...store.getSettings(), dailyRewardIdle: false });
   await svc.sync();
-  assert.equal(svc.workers.size, 0, 'setting off: only Auto Play accounts');
+  assert.deepEqual(svc.followerIds(), [], 'setting off: only Auto Play accounts');
   await svc.stop();
+});
+
+// One game with its own tier model per user (u-<account id>): ready / waiting, a claim starts a 20 minute timer.
+function fakeWorld(users) {
+  const world = { users, claims: [] };
+  world.createSocket = () => {
+    const socket = new EventEmitter();
+    socket.connected = true;
+    socket.close = () => {};
+    socket.emit = (event, payload) => {
+      if (['connect', 'dailyRewards:progressResult', 'dailyRewards:claimResult', 'registrationSuccess'].includes(event)) return EventEmitter.prototype.emit.call(socket, event, payload);
+      setImmediate(() => {
+        const u = world.users[payload?.userId];
+        if (event === 'register') { socket.registered = true; EventEmitter.prototype.emit.call(socket, 'registrationSuccess', { success: true }); return; }
+        if (event === 'dailyRewards:getProgress') {
+          const left = Math.max(0, u.readyAt - Date.now());
+          EventEmitter.prototype.emit.call(socket, 'dailyRewards:progressResult', { success: true, data: { currentTier: u.tier, isComplete: false, isReadyToClaim: left === 0, timeUntilClaim: left, totalTiers: 6, nextClaimTime: left ? new Date(u.readyAt).toISOString() : null } });
+        } else if (event === 'dailyRewards:claim') {
+          if (!socket.registered) { EventEmitter.prototype.emit.call(socket, 'dailyRewards:claimResult', { success: false, error: 'User ID is required' }); return; }
+          world.claims.push(payload.userId);
+          u.tier++; u.readyAt = Date.now() + 1200000;
+          EventEmitter.prototype.emit.call(socket, 'dailyRewards:claimResult', { success: true, data: { currentTier: u.tier - 1, isComplete: false, rewards: [] } });
+        }
+      });
+      return true;
+    };
+    setImmediate(() => EventEmitter.prototype.emit.call(socket, 'connect'));
+    return socket;
+  };
+  return world;
+}
+
+test('One leader waits; at its timer everybody claims at once, an account out of step gets a waiter of its own', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dtm-reward-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = new AppStore(dir);
+  store.saveAccounts([{ id: 'm', name: 'M' }, { id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }]);
+  const profile = store.getAccountProfile?.() || {};
+  store.getAccountProfile = () => ({ ...profile, realMainAccountId: 'm' });
+  const world = fakeWorld({
+    'u-m': { tier: 1, readyAt: 0 }, 'u-a': { tier: 1, readyAt: 0 }, 'u-b': { tier: 1, readyAt: 0 },
+    'u-c': { tier: 2, readyAt: Date.now() + 3600000 } // claimed by hand, an hour to wait
+  });
+  const events = [];
+  const svc = new DailyRewardService({
+    store, activity: { add: e => events.push(e) }, engine: { states: () => ({}) },
+    sessions: { get: async a => ({ userId: 'u-' + a.id, cookieHeader: 'c=1' }), invalidate() {} },
+    createSocket: world.createSocket, onChanged() {}, sliceMs: 20, afterClaimMs: 5
+  });
+  await svc.sync();
+  assert.equal(svc.pickLeader(['m', 'a', 'b', 'c']), 'a', 'the leader is not the Main');
+  await new Promise(r => setTimeout(r, 400));
+  assert.deepEqual([...world.claims].sort(), ['u-a', 'u-b', 'u-m'], 'everybody ready claimed once');
+  assert.equal(svc.leaderId, 'a');
+  assert.deepEqual([...svc.workers.keys()], ['c'], 'the account on another timer waits on its own');
+  const wave = events.find(e => e.code === 'dw.wave');
+  assert.ok(wave && wave.params.claimed === 3 && wave.params.own === 1);
+  assert.equal(events.filter(e => e.code === 'dw.wave').length, 1, 'one summary line per wave');
+  assert.ok(!events.some(e => ['dw.refused', 'dw.failed', 'dw.busy'].includes(e.code)));
+  assert.equal(svc.snapshot().m.status, 'waiting');
+  await svc.stop();
+});
+
+test('A worker of its own ends when its timer is back in step with the leader', async t => {
+  const { store } = fixture(t, fakeGame({ tier: 7 }));
+  const svc = new DailyRewardService({ store, activity: { add() {} }, engine: { states: () => ({}) }, sessions: {}, onChanged() {} });
+  svc.group = {};
+  svc.leaderId = 'a';
+  const at = Date.now() + 1200000;
+  svc.leaderNextAt = at;
+  svc.states.set('x', { status: 'waiting', nextAt: new Date(at + 30000).toISOString(), error: null });
+  assert.equal(svc.inStep('x', at, {}), true);
+  svc.states.set('x', { status: 'waiting', nextAt: new Date(at + 600000).toISOString(), error: null });
+  assert.equal(svc.inStep('x', at, {}), false, 'another tier / hand-claimed');
+  svc.states.set('x', { status: 'waiting', nextAt: new Date(at).toISOString(), error: 'cooldown' });
+  assert.equal(svc.inStep('x', at, { retry: true }), false, 'a refused claim stays on its own');
 });
 
 test('The claim uses the registered connection another service already holds', async t => {

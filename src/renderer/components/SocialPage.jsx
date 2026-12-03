@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { filOf } from '../i18n-fil';
 import { GroupedPicks } from './AccountGroups';
 import BattlePassTab from './BattlePassTab';
+import { roleDefs } from './AccountRoles';
 
 const api = window.dreamteam;
 const SITE = 'https://www.dreamteamph.com';
@@ -15,7 +16,7 @@ const TEXT = {
     title: 'Sosyal', subtitle: 'Gelen kutusu, arkadaşlar, sohbet, istekler ve engellenenler · hesap oyundan atılmaz',
     claimAll: 'Tüm hesapların gelen kutusunu topla', claimAllN: 'Tüm gelen kutularını topla ({n} posta)', claimingAll: 'Toplanıyor… {done}/{total}', claimedAll: '{mails} posta toplandı · {accounts} hesap', claimedNone: 'Toplanacak ödül yok', claimAllFailed: '{n} posta toplanamadı', claimedPass: '{rewards} Battle Pass ödülü toplandı · {accounts} hesap', claimedAllHint: 'Gelen kutularındaki ödüller ve Battle Pass ücretsiz ödülleri birlikte toplanır',
     account: 'Hesap', refresh: 'Yenile', loading: 'Yükleniyor…', loadedAt: '{t} güncellendi', notReady: 'Bu sayfa uygulama yeniden başlatılınca çalışır.',
-    tabs: { mail: 'Gelen Kutusu', friends: 'Arkadaşlar', chat: 'Sohbet', requests: 'İstekler', blocked: 'Engellenenler', pass: 'Battle Pass' },
+    tabs: { mail: 'Gelen Kutusu', friends: 'Arkadaşlar', chat: 'Sohbet', requests: 'İstekler', blocked: 'Engellenenler', pass: 'Battle Pass', settings: 'Ayarlar' },
     overview: 'Hesaplar', badgeHint: '{r} istek · {u} okunmamış mesaj · {m} ödüllü posta',
     mail: { claimAll: 'Hepsini topla ({n})', claim: 'Topla', claimed: 'Toplandı', noRewards: 'Ödül yok', empty: 'Gelen kutusu boş.', system: 'Sistem', expires: '{t} tarihinde silinir', rewards: 'Ödüller', subject: 'Konu', date: 'Tarih', status: 'Durum' },
     scout: { open: 'Scout', title: '{name} · Scout', refresh: '{m} dk sonra yenilenir', sign: 'İmzala', signed: 'İmzalandı', empty: 'Panoda oyuncu yok.', close: 'Kapat', price: 'Fiyat', done: '{name} imzalandı' },
@@ -23,13 +24,14 @@ const TEXT = {
     chat: { pick: 'Soldan bir arkadaş seç.', empty: 'Bu sohbette mesaj yok.', placeholder: '{name} kullanıcısına yaz…', send: 'Gönder', sending: 'Gönderiliyor…', archived: 'Oyun sohbetleri her gün 19:00 civarında siler; uygulama bir gün daha saklar.', you: 'Sen', noFriends: 'Sohbet için önce arkadaş gerekir.' },
     requests: { incoming: 'Gelen istekler', outgoing: 'Gönderilen istekler', accept: 'Kabul et', decline: 'Reddet', cancel: 'İptal et', noneIn: 'Bekleyen gelen istek yok.', noneOut: 'Bekleyen gönderilmiş istek yok.', send: 'Arkadaşlık isteği gönder', search: 'Takım adı (en az 2 harf)…', find: 'Ara', noResults: 'Bu adla takım bulunamadı.', add: 'İstek gönder', status: { PENDING: 'İstek bekliyor', ACCEPTED: 'Zaten arkadaş', BLOCKED: 'Engelli' }, level: 'Lv {n}', sent: 'Arkadaşlık isteği gönderildi' },
     blocked: { unblock: 'Engeli kaldır', empty: 'Engellenen oyuncu yok.' },
+    cfg: { title: 'Okuma sıklığı (role göre)', hint: 'Uygulama istek, okunmamış mesaj ve ödüllü posta rozetlerini bir hesabı yalnızca rolünün süresi dolunca okur. Kapalı rolün hesapları okunmaz ve sohbet arşivine alınmaz. Varsayılan: Main ve 2. Main 10 dk, diğerleri 60 dk.', role: 'Rol', accounts: 'Hesap', every: 'Her (dakika)', off: 'Kapalı' },
     done: { accept: 'İstek kabul edildi', decline: 'İstek reddedildi', cancel: 'İstek iptal edildi', remove: 'Arkadaş çıkarıldı', unblock: 'Engel kaldırıldı', claim: 'Ödüller toplandı', sent: 'Mesaj gönderildi' }
   },
   en: {
     title: 'Social', subtitle: 'Inbox, friends, chat, requests and blocked players · the account is not signed out of the game',
     claimAll: "Claim every account's inbox", claimAllN: 'Claim every inbox ({n} mails)', claimingAll: 'Claiming… {done}/{total}', claimedAll: '{mails} mail(s) claimed · {accounts} account(s)', claimedNone: 'No rewards to claim', claimAllFailed: '{n} mail(s) could not be claimed', claimedPass: '{rewards} Battle Pass reward(s) claimed · {accounts} account(s)', claimedAllHint: 'Inbox rewards and the free Battle Pass rewards are claimed together',
     account: 'Account', refresh: 'Refresh', loading: 'Loading…', loadedAt: 'updated {t}', notReady: 'This page works after the app is restarted.',
-    tabs: { mail: 'Inbox', friends: 'Friends', chat: 'Chat', requests: 'Requests', blocked: 'Blocked', pass: 'Battle Pass' },
+    tabs: { mail: 'Inbox', friends: 'Friends', chat: 'Chat', requests: 'Requests', blocked: 'Blocked', pass: 'Battle Pass', settings: 'Settings' },
     overview: 'Accounts', badgeHint: '{r} request(s) · {u} unread message(s) · {m} mail(s) with rewards',
     mail: { claimAll: 'Claim all ({n})', claim: 'Claim', claimed: 'Claimed', noRewards: 'No rewards', empty: 'The inbox is empty.', system: 'System', expires: 'deleted on {t}', rewards: 'Rewards', subject: 'Subject', date: 'Date', status: 'Status' },
     scout: { open: 'Scout', title: '{name} · Scout', refresh: 'refreshes in {m} min', sign: 'Sign', signed: 'Signed', empty: 'No players on the board.', close: 'Close', price: 'Price', done: '{name} signed' },
@@ -37,6 +39,7 @@ const TEXT = {
     chat: { pick: 'Pick a friend on the left.', empty: 'No messages in this chat.', placeholder: 'Write to {name}…', send: 'Send', sending: 'Sending…', archived: 'The game wipes chats every day around 19:00; the app keeps them one more day.', you: 'You', noFriends: 'A chat needs a friend first.' },
     requests: { incoming: 'Incoming requests', outgoing: 'Sent requests', accept: 'Accept', decline: 'Decline', cancel: 'Cancel', noneIn: 'No incoming requests.', noneOut: 'No sent requests waiting.', send: 'Send a friend request', search: 'Team name (at least 2 letters)…', find: 'Search', noResults: 'No team with this name.', add: 'Send request', status: { PENDING: 'Request pending', ACCEPTED: 'Already friends', BLOCKED: 'Blocked' }, level: 'Lv {n}', sent: 'Friend request sent' },
     blocked: { unblock: 'Unblock', empty: 'No blocked players.' },
+    cfg: { title: 'Read interval (per role)', hint: 'The app reads the request, unread message and reward mail badges of an account only when its role interval is due. Accounts of a role that is off are not read and not copied into the chat archive. Default: Main and 2. Main 10 min, every other role 60 min.', role: 'Role', accounts: 'Accounts', every: 'Every (minutes)', off: 'Off' },
     done: { accept: 'Request accepted', decline: 'Request declined', cancel: 'Request cancelled', remove: 'Friend removed', unblock: 'Unblocked', claim: 'Rewards claimed', sent: 'Message sent' }
   },
   get fil() { return filOf(this.en); }
@@ -56,6 +59,33 @@ const when = (iso, lang) => {
   const today = new Date().toDateString() === d.toDateString();
   return today ? d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' }) : d.toLocaleString(lang, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 };
+
+const POLL_DEFAULT = { main: 10, main2: 10 };
+function PollSettings({ state, x, toast }) {
+  const defs = roleDefs(state.settings);
+  const saved = state.settings?.socialPoll || {};
+  const prof = state.accountProfile || {};
+  const roleOfId = a => (prof.realMainAccountId === a.id ? 'main' : prof.secondMainId === a.id ? 'main2' : (a.role && defs.some(d => d.id === a.role) ? a.role : 'side'));
+  const counts = {};
+  for (const a of state.accounts || []) { const r = roleOfId(a); counts[r] = (counts[r] || 0) + 1; }
+  const [draft, setDraft] = useState({});
+  const minutesOf = id => (id in draft ? draft[id] : (saved[id] ?? POLL_DEFAULT[id] ?? 60));
+  const save = (id, v) => {
+    setDraft(d => ({ ...d, [id]: v }));
+    api.settings.update({ socialPoll: { ...saved, ...draft, [id]: v } }).catch(e => toast(e.message, 'error'));
+  };
+  return <div className="panel so-panel">
+    <div className="so-panel-head"><b>{x.title}</b></div>
+    <p className="muted-text">{x.hint}</p>
+    <table className="data-table"><thead><tr><th>{x.role}</th><th>{x.accounts}</th><th>{x.every}</th><th>{x.off}</th></tr></thead><tbody>
+      {defs.map(d => { const m = minutesOf(d.id); const off = Number(m) === 0; return <tr key={d.id}>
+        <td><b>{d.name}</b></td><td className="num">{counts[d.id] || 0}</td>
+        <td><input type="number" min="1" max="1440" disabled={off} value={off ? '' : m} onChange={e => { const n = Math.max(1, Math.min(1440, Math.floor(Number(e.target.value)) || 1)); setDraft(p => ({ ...p, [d.id]: n })); }} onBlur={e => { const n = Math.max(1, Math.min(1440, Math.floor(Number(e.target.value)) || 1)); if (n !== (saved[d.id] ?? POLL_DEFAULT[d.id] ?? 60)) save(d.id, n); }} style={{ width: 80 }} /></td>
+        <td><input type="checkbox" checked={off} onChange={e => save(d.id, e.target.checked ? 0 : (POLL_DEFAULT[d.id] ?? 60))} aria-label={x.off + ' · ' + d.name} /></td>
+      </tr>; })}
+    </tbody></table>
+  </div>;
+}
 
 export default function SocialPage({ state, t, toast }) {
   const lang = t.lang === 'tr' ? 'tr' : t.lang === 'fil' ? 'fil-PH' : 'en';
@@ -263,6 +293,8 @@ export default function SocialPage({ state, t, toast }) {
         </div>)}</div>}
       </div>
     </div>}
+
+    {tab === 'settings' && <PollSettings state={state} x={x.cfg} toast={toast} />}
 
     {tab === 'blocked' && <div className="panel so-panel">
       {!(view?.blocked || []).length ? <div className="empty">{x.blocked.empty}</div> : <div className="so-list">{view.blocked.map(u => <div key={u.id} className="so-row">

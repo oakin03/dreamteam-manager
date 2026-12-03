@@ -33,6 +33,15 @@ const TR_OFFSET_MS = 3 * 3600 * 1000;
 const WIPE_MS = 19 * 3600 * 1000;           // chat wipe, 19:00 TR
 const DAY_MS = 24 * 3600 * 1000;
 const POLL_MS = 60 * 1000;                  // badges: requests, unread messages, mail (13 accounts ≈ 10 s, no sign-in)
+// Poll interval per account role in minutes (Settings tab of the Social page); 0 = off.
+const POLL_DEFAULT_MIN = { main: 10, main2: 10 };
+const POLL_OTHER_MIN = 60;
+const pollMinutesOf = (cfg, role) => {
+  const v = cfg && cfg[role];
+  if (v === 0 || v === '0') return 0;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : (POLL_DEFAULT_MIN[role] ?? POLL_OTHER_MIN);
+};
 const SWEEP_MS = 60 * 60 * 1000;            // every conversation copied into the archive
 const SWEEP_BEFORE_WIPE_MS = 12 * 60 * 1000; // ...and once more at 18:48 TR
 const TIMEOUT_MS = 10000;
@@ -110,8 +119,10 @@ const POLL_PARALLEL = WIDE; // every account at once (user 2026-11-11)
 const itemName = it => it?.itemDetail?.name || it?.metadata?.name || it?.item?.name || it?.itemName || it?.name || it?.itemType || '?';
 
 class SocialService {
-  constructor({ store, activity, sessions, onChanged, createSocket, fetchImpl = (...a) => fetch(...a), now = () => Date.now(), timing = {} }) {
+  constructor({ store, activity, sessions, onChanged, roleOf, createSocket, fetchImpl = (...a) => fetch(...a), now = () => Date.now(), timing = {} }) {
     Object.assign(this, { store, activity, sessions, createSocket, now });
+    this.roleOf = roleOf || (() => 'side');
+    this.lastPoll = {};     // accountId -> time of its last badge read
     this.fetch = fetchImpl;
     this.onChanged = onChanged || (() => {});
     this.timing = { pollMs: POLL_MS, sweepMs: SWEEP_MS, ...timing };
@@ -129,6 +140,9 @@ class SocialService {
 
   // ---------- plumbing ----------
   _accounts() { return this.store.getAccounts?.() || []; }
+  // Minutes between reads of this account (0 = off), from its role.
+  pollMinutes(id) { return pollMinutesOf(this.store.getSettings?.()?.socialPoll, this.roleOf(id)); }
+  pollSettings() { return { ...(this.store.getSettings?.()?.socialPoll || {}) }; }
   _account(id) { return this._accounts().find(a => a.id === id) || null; }
   _userId(id) { return this.store.getAccountProfile?.()?.accounts?.[id]?.userId || null; }
   _log(id, level, code, params, message) {
@@ -540,7 +554,7 @@ class SocialService {
     const gs = await this._read('sweep');
     for (const a of this._accounts()) {
       const userId = this._userId(a.id);
-      if (!userId) continue;
+      if (!userId || this.pollMinutes(a.id) <= 0) continue;
       try {
         const boot = await this._bootstrap(gs, userId).catch(() => null);
         for (const f of boot ? (boot.friends || []) : await this._friends(gs, userId)) {
@@ -559,10 +573,18 @@ class SocialService {
   }
 
   // Badges of every account: one bootstrap + the mail box each (both acks, so a few accounts at once).
-  poll() { return this._once('poll', () => this._poll()); }
-  async _poll() {
+  // `force` (the page's refresh button) reads every account whose role is not off; the timer reads only the due ones.
+  poll(force = false) { return this._once('poll', () => this._poll(force)); }
+  async _poll(force = false) {
+    const t = this.now();
+    const queue = this._accounts().filter(a => {
+      if (!this._userId(a.id)) return false;
+      const min = this.pollMinutes(a.id);
+      return min > 0 && (force || t - (this.lastPoll[a.id] || 0) >= min * 60000 - 5000);
+    });
+    if (!queue.length) return;
     const gs = await this._read('bg');
-    const queue = this._accounts().filter(a => this._userId(a.id));
+    for (const a of queue) this.lastPoll[a.id] = t;
     const one = async a => {
       const userId = this._userId(a.id);
       try {

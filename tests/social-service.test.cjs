@@ -100,15 +100,15 @@ test('Chats are archived so they survive the daily wipe, and sending uses the se
 test('Polling spots new requests and messages once, and actions and mail claims refresh the view', async () => {
   const game = fakeGame();
   const { s, logs } = service(game);
-  await s.poll();
+  await s.poll(true);
   assert.equal(logs.length, 0, 'the first look only remembers');
   game.state.requests = [{ id: 'fs7', from: { id: 'f3', teamName: 'New' } }];
   game.state.unread = [{ senderId: 'f2', unreadCount: 2 }];
   game.state.history.f2 = [{ id: 'm9', senderId: 'f2', receiverId: 'u1', message: 'hey', timestamp: '2026-10-25T08:59:00Z' }];
-  await s.poll();
+  await s.poll(true);
   assert.deepEqual(logs.map(l => l.code).sort(), ['so.newMessage', 'so.newRequest']);
   assert.deepEqual(s.snapshot().totals, { requests: 1, unread: 2, mail: 1 });
-  await s.poll();
+  await s.poll(true);
   assert.equal(logs.length, 2, 'nothing new, nothing logged');
   await s.view('a1');
   const v = await s.act('a1', 'accept', 'fs7');
@@ -148,4 +148,28 @@ test('The page reads on its own connection, not behind the background badge roun
   const p1 = s.poll(), p2 = s.poll();
   assert.equal(p1, p2, 'a second round waits for the running one instead of starting again');
   s.stop();
+});
+
+test('Badges are read per role interval: Main 10 min, others 60 min, a role that is off never', async () => {
+  const game = fakeGame();
+  let now = NOW;
+  const settings = {};
+  const store = {
+    getAccounts: () => [{ id: 'a1', name: 'M' }, { id: 'a2', name: 'S' }, { id: 'a3', name: 'D' }],
+    getAccountProfile: () => ({ accounts: { a1: { userId: 'u1' }, a2: { userId: 'u2' }, a3: { userId: 'u3' } } }),
+    getSettings: () => settings,
+    getSocialArchive: () => ({ version: 1, accounts: {} }), saveSocialArchive() {}
+  };
+  const role = { a1: 'main', a2: 'side', a3: 'dummy' };
+  const s = new SocialService({ store, activity: { add() {} }, sessions: {}, createSocket: game.createSocket, fetchImpl: async () => ({ json: async () => ({}) }), now: () => now, roleOf: id => role[id] });
+  assert.deepEqual([s.pollMinutes('a1'), s.pollMinutes('a2')], [10, 60]);
+  settings.socialPoll = { dummy: 0, side: 5 };
+  assert.deepEqual([s.pollMinutes('a2'), s.pollMinutes('a3')], [5, 0]);
+  await s.poll();
+  assert.deepEqual(Object.keys(s.lastPoll).sort(), ['a1', 'a2'], 'the off role is not read');
+  now += 6 * 60000;
+  const before = { ...s.lastPoll };
+  await s.poll();
+  assert.equal(s.lastPoll.a1, before.a1, 'Main is not due after 6 minutes');
+  assert.ok(s.lastPoll.a2 > before.a2, 'the 5 minute role is due');
 });

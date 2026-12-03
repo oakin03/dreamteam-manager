@@ -371,32 +371,7 @@ class DailyRoutineService {
 
   async _claimWith(account, main, userId, signal) {
     const sum = await this._claimTasks(account, main, userId, signal);
-    // Mail rewards (event gifts, compensation) ride along every task-reward check.
-    try { await this._claimMail(account, main, userId, signal); } catch (error) {
-      if (error?.name === 'AbortError') throw error;
-      this._log(account, 'warning', 'ml.failed', { error: error.message }, `Mail rewards could not be claimed: ${error.message}`);
-    }
     return sum;
-  }
-
-  // Mail box (captured from the game client 2026-10-25, /socket/, acks, cookie only):
-  //   getUserMails {userId} -> {success, mails:[{id, title, isRead, isClaimed, items:[...]}]}
-  //   claimMailItems {mailId} -> {success, message}  (one by one: the game removed claimAllMailItems 2026-11-05)
-  async _claimMail(account, main, userId, signal) {
-    const box = await main.ack('getUserMails', { userId }, { signal });
-    if (!box?.success) throw new Error(reasonOf(box));
-    const open = (box.mails || []).filter(m => !m.isClaimed && Array.isArray(m.items) && m.items.length);
-    if (!open.length) return { count: 0 };
-    const done = [];
-    let lastError = null;
-    for (const m of open) {
-      const reply = await this._claimAck(main, 'claimMailItems', { mailId: m.id }, signal);
-      if (reply?.success) done.push(m); else lastError = reasonOf(reply);
-    }
-    if (!done.length) throw new Error(lastError || 'mail rewards refused');
-    const items = mailItems(done);
-    this._log(account, 'success', 'ml.claimed', { count: done.length, items: items || '—' }, `Mail rewards claimed · ${done.length} mail(s)${items ? ` · ${items}` : ''}`);
-    return { count: done.length, items };
   }
 
   async _claimTasks(account, main, userId, signal) {

@@ -40,9 +40,6 @@ contextBridge.exposeInMainWorld('dreamteam', {
     exportReport: () => ipcRenderer.invoke('activity:export'),
     summary: (day) => ipcRenderer.invoke('summary:day', day)
   },
-  health: {
-    refresh: () => ipcRenderer.invoke('health:refresh')
-  },
   app: {
     factoryReset: (options) => ipcRenderer.invoke('app:factory-reset', options),
     pauseAll: () => ipcRenderer.invoke('app:pause-all'),

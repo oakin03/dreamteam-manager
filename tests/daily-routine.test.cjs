@@ -391,21 +391,16 @@ test('while Auto Play runs, a done routine still claims rewards every 10 minutes
   assert.equal(game.calls.length, 0, 'not again within 10 minutes');
 });
 
-test('Mail rewards are claimed with the task rewards and summed up by item', async () => {
+test('Mail rewards are NOT claimed automatically (the user collects them by hand)', async () => {
   const game = fakeGame({ tasksStarted: true, pkDone: true, mails: [
     { id: 'm1', isClaimed: false, items: [{ item: { name: 'Gift Box' }, quantity: 2 }] },
     { id: 'm2', isClaimed: false, items: [{ name: 'Gift Box', quantity: 1 }, { itemName: 'Energy Drink', amount: 3 }] },
     { id: 'm3', isClaimed: true, items: [{ name: 'Old', quantity: 1 }] },
     { id: 'm4', isClaimed: false, items: [] }
   ] });
-  const { s, logs } = routine(game);
+  const { s } = routine(game);
   await s.claimRewards(['a1']);
-  // one call per mail with rewards (the game removed claimAllMailItems 2026-11-05)
-  assert.deepEqual(game.calls.filter(c => c.event === 'claimMailItems').map(c => c.payload.mailId), ['m1', 'm2']);
-  const log = logs.find(l => l.code === 'ml.claimed');
-  assert.deepEqual(log.params, { count: 2, items: '3 Gift Box, 3 Energy Drink' });
-  await s.claimRewards(['a1']);
-  assert.equal(game.calls.filter(c => c.event === 'claimMailItems').length, 2, 'nothing left to claim, no second claim');
+  assert.equal(game.calls.filter(c => c.event === 'claimMailItems' || c.event === 'getUserMails').length, 0);
 });
 
 test('Auto Play: what the plugin reports while running (opponent, message) reaches the page state', async () => {

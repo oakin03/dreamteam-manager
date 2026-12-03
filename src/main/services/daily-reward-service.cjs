@@ -1,8 +1,14 @@
 const { GameSocket } = require('./game-socket.cjs');
+const { eachAtOnce } = require('./wide.cjs');
 
 // Daily Rewards (the Stadium gift, 6 tiers a day with a timer between them) are
 // collected over the game socket while Auto Play runs for an account, and (setting
-// `dailyRewardIdle`, on unless turned off; user 2026-10-31) for every other account too:
+// `dailyRewardIdle`, on unless turned off; user 2026-10-31) for every other account too.
+// ONE waiter for everyone (user 2026-12-03): a leader account (not Main / 2. Main) waits for
+// the next tier timer; when it ends, every account claims at once (eachAtOnce, 200 at a time),
+// then the leader's next timer is waited. An account whose timer differs from the leader's
+// (claimed by hand, refused, another tier, busy in a match, error) gets a waiter of its own
+// until it is back in step.
 //   dailyRewards:getProgress {userId} → dailyRewards:progressResult
 //     { success, data: { currentTier, isComplete, isReadyToClaim, timeUntilClaim,
 //       claimedCount, totalTiers, nextClaimTime, currentTierRewards } }
@@ -19,6 +25,8 @@ const IDLE_STAGGER_MS = 0;
 const KICKED_RETRY_MS = 10 * 60 * 1000; // the claim connection was taken back: try again later, quietly
 const IN_MATCH_RETRY_MS = 60 * 1000;    // Auto Play account in a match: claim after the match
 const KICK_LOG_MS = 60 * 60 * 1000;     // one log line per account per hour for those
+const STEP_TOL_MS = 2 * 60 * 1000;      // timers this close to the leader's count as in step
+const GROUP_SLICE_MS = 5000;            // the group wait looks up this often (stop / pause / leader gone)
 
 // The claim lost its connection because the account signed in elsewhere (Auto Play, the game).
 // Not a game outage (2026-11-05: reporting it as one paused every Auto Play in a loop).
@@ -113,7 +121,9 @@ function retryAfterMs(reply) {
 }
 
 class DailyRewardService {
-  constructor({ store, activity, engine, sessions, createSocket, onChanged, gameHealth = null, isPaused = () => false, now = () => Date.now(), staggerMs = IDLE_STAGGER_MS }) {
+  constructor({ store, activity, engine, sessions, createSocket, onChanged, gameHealth = null, isPaused = () => false, now = () => Date.now(), staggerMs = IDLE_STAGGER_MS, sliceMs = GROUP_SLICE_MS, afterClaimMs = 2000 }) {
+    this.afterClaimMs = afterClaimMs;
+    this.sliceMs = sliceMs;
     this.store = store;
     this.gameHealth = gameHealth;
     this.isPaused = isPaused;
@@ -125,7 +135,12 @@ class DailyRewardService {
     this.onChanged = onChanged;
     this.now = now;
     this.states = new Map();
-    this.workers = new Map();
+    this.workers = new Map();   // accounts out of step: one waiter each
+    this.group = null;          // { controller, promise }: the leader + wave loop
+    this.leaderId = null;
+    this.leaderNextAt = null;
+    this.claimTotal = 0;
+    this.active = new Set();
     this.monitor = null;
     this.kickLogAt = new Map();
     for (const [id, hold] of Object.entries(this.store.getDailyRewards()?.accounts || {})) {
@@ -207,24 +222,127 @@ class DailyRewardService {
     return this.store.getAccounts().filter(a => a.id && !a.signupPending).map(a => a.id);
   }
 
-  // A worker runs for every account Auto Play is running (and the idle ones above).
-  async sync() {
-    const runtime = this.engine.states();
-    const playing = Object.entries(runtime)
+  // Accounts the gift is collected for: Auto Play ones plus the idle ones above.
+  activeIds() {
+    if (this.isPaused()) return new Set();
+    const playing = Object.entries(this.engine.states())
       .filter(([, r]) => r?.status === 'running')
       .map(([id]) => id);
-    const active = new Set(this.isPaused() ? [] : playing);
-    for (const id of active) {
-      if (!this.workers.has(id)) this.startWorker(id);
-    }
-    let n = 0;
-    for (const id of this.idleIds()) {
-      if (active.has(id)) continue;
-      active.add(id);
-      if (!this.workers.has(id)) this.startWorker(id, (n++) * this.staggerMs);
-    }
+    const active = new Set(playing);
+    for (const id of this.idleIds()) active.add(id);
+    return active;
+  }
+
+  // Followers = active accounts without a waiter of their own, in account order.
+  followerIds() {
+    return this.store.getAccounts().filter(a => a.id && this.active.has(a.id) && !this.workers.has(a.id)).map(a => a.id);
+  }
+
+  async sync() {
+    this.active = this.activeIds();
     for (const id of [...this.workers.keys()]) {
-      if (!active.has(id)) this.stopWorker(id);
+      if (!this.active.has(id)) this.stopWorker(id);
+    }
+    for (const [id, st] of this.states) {
+      if (!this.active.has(id) && !['idle', 'completed', 'reset-wait'].includes(st.status)) this.setState(id, { status: 'idle', nextAt: null, timerText: null });
+    }
+    if (!this.group && this.followerIds().length) this.startGroup();
+  }
+
+  startGroup() {
+    const controller = new AbortController();
+    const group = { controller, promise: null };
+    this.group = group;
+    group.promise = this.runGroup(controller.signal)
+      .catch(error => { if (error?.name !== 'AbortError') this.activity.add({ level: 'error', taskName: 'Daily Reward', code: 'dw.failed', params: { error: error.message }, message: `Daily Reward: ${error.message}` }); })
+      .finally(() => { if (this.group === group) { this.group = null; this.leaderId = null; } });
+    return group.promise;
+  }
+
+  // The leader: the first follower in account order that is not Main / 2. Main, has no hold and is not in trouble.
+  pickLeader(followers) {
+    const prof = this.store.getAccountProfile?.() || {};
+    const mains = new Set([prof.realMainAccountId, prof.secondMainId].filter(Boolean));
+    const fit = id => !this.dailyHold(id) && this.states.get(id)?.status !== 'error' && !this.states.get(id)?.error;
+    return followers.find(id => fit(id) && !mains.has(id)) || followers.find(id => fit(id)) || null;
+  }
+
+  async groupSleep(ms, signal, leaderId) {
+    const until = this.now() + ms;
+    while (!signal.aborted && this.now() < until) {
+      await sleep(Math.min(this.sliceMs, Math.max(1, until - this.now())), signal);
+      if (this.isPaused() || (leaderId && (!this.active.has(leaderId) || this.workers.has(leaderId)))) return;
+    }
+  }
+
+  // In step with the leader: a hold (completed / waiting for the reset), or waiting for a tier at about the same time.
+  inStep(id, leaderNextAt, result) {
+    if (this.dailyHold(id)) return true;
+    const st = this.states.get(id);
+    if (!st || result?.retry || st.status !== 'waiting' || st.error) return false;
+    return Number.isFinite(leaderNextAt) && Math.abs(Date.parse(st.nextAt) - leaderNextAt) <= STEP_TOL_MS;
+  }
+
+  async runGroup(signal) {
+    while (!signal.aborted) {
+      const followers = this.followerIds();
+      if (!followers.length) return;
+      if (this.gameHealth?.isDown?.()) await this.gameHealth.waitUp(signal);
+      const leaderId = this.pickLeader(followers);
+      if (!leaderId) {
+        // everybody holds until the reset
+        const ends = followers.map(id => Date.parse(this.dailyHold(id)?.nextAt)).filter(Number.isFinite);
+        await this.groupSleep(ends.length ? Math.min(...ends) - this.now() + 1000 : 30000, signal, null);
+        continue;
+      }
+      const leader = this.accountById(leaderId);
+      this.leaderId = leaderId;
+      const before = this.claimTotal;
+      let result;
+      try {
+        result = await this.checkOrClaim(leader, signal, { quiet: true });
+      } catch (error) {
+        if (error?.name === 'AbortError') throw error;
+        result = { retry: true };
+      }
+      if (result.retry) {
+        // the leader itself is not in a normal state: it gets its own waiter, the next one leads
+        this.leaderId = null;
+        this.startWorker(leaderId);
+        await sleep(1000, signal);
+        continue;
+      }
+      const leaderNextAt = Date.parse(this.states.get(leaderId)?.nextAt) || (this.now() + result.delayMs);
+      this.leaderNextAt = leaderNextAt;
+      const others = this.followerIds().filter(id => id !== leaderId && !this.dailyHold(id));
+      let own = 0;
+      await eachAtOnce(others, async id => {
+        if (signal.aborted) return;
+        const account = this.accountById(id);
+        if (!account) return;
+        let r;
+        try {
+          r = await this.checkOrClaim(account, signal, { quiet: true });
+          if (!r.retry && r.delayMs <= STEP_TOL_MS && this.states.get(id)?.status === 'waiting' && !this.dailyHold(id)) {
+            await sleep(r.delayMs, signal);
+            r = await this.checkOrClaim(account, signal, { quiet: true });
+          }
+        } catch (error) {
+          if (error?.name === 'AbortError') return;
+          r = { retry: true }; // its own waiter reads, retries and logs the error
+        }
+        if (!this.inStep(id, leaderNextAt, r)) { own++; this.startWorker(id); }
+      });
+      if (signal.aborted) return;
+      const claimed = this.claimTotal - before;
+      if (claimed > 0 || own > 0) {
+        this.activity.add({
+          level: 'success', taskName: 'Daily Reward', code: 'dw.wave', params: { claimed, accounts: others.length + 1, own },
+          message: `Daily Reward wave · ${claimed} claimed on ${others.length + 1} account(s)${own ? ` · ${own} with a timer of their own` : ''}`
+        });
+      }
+      const until = Date.parse(this.states.get(leaderId)?.nextAt) || (this.now() + result.delayMs);
+      await this.groupSleep(Math.max(1000, until - this.now()), signal, leaderId);
     }
   }
 
@@ -284,7 +402,7 @@ class DailyRewardService {
             this.kickLogAt.set(accountId, this.now());
             this.log(account, 'info', 'dw.busy', {}, 'Daily Reward: the account is busy in another connection · trying again in 10 minutes');
           }
-          result = { delayMs: KICKED_RETRY_MS };
+          result = { delayMs: KICKED_RETRY_MS, retry: true };
         } else {
           if (/auth|session|login|unauthor/i.test(error.message)) this.sessions.invalidate?.(account.id);
           else if (isOutageError(error)) this.gameHealth?.reportDown?.('Daily Reward', error);
@@ -295,9 +413,11 @@ class DailyRewardService {
             if (outage) this.outageLogAt = this.now();
             this.log(account, outage ? 'warning' : 'error', 'dw.failed', { error: error.message }, `Daily Reward: ${error.message}`);
           }
-          result = { delayMs: ERROR_RETRY_MS + (outage ? spreadOf(accountId) : 0) };
+          result = { delayMs: ERROR_RETRY_MS + (outage ? spreadOf(accountId) : 0), retry: true };
         }
       }
+      // back in step with the leader: no waiter of its own any more
+      if (this.group && this.leaderId !== accountId && this.inStep(accountId, this.leaderNextAt, result)) return;
       await sleep(Math.max(1000, Number(result?.delayMs) || 30000), signal);
     }
   }
@@ -307,7 +427,7 @@ class DailyRewardService {
   }
 
   // One look at the gift: claims every tier that is ready, then says how long to wait.
-  async checkOrClaim(account, signal) {
+  async checkOrClaim(account, signal, { quiet = false } = {}) {
     if (signal?.aborted) throw abortError();
     this.setState(account.id, { status: 'checking', error: null });
     const { userId, cookieHeader: cookie } = await this.sessions.get(account, { owner: 'daily-reward' });
@@ -336,7 +456,7 @@ class DailyRewardService {
         const borrowedFirst = GameSocket.borrow?.(userId);
         if (!borrowedFirst && this.isPlaying(account.id) && await this.inMatch(userId, cookie, signal)) {
           this.setState(account.id, { status: 'waiting', tier, timerText: '00:00', nextAt: new Date(this.now() + IN_MATCH_RETRY_MS).toISOString(), error: null });
-          return { delayMs: IN_MATCH_RETRY_MS };
+          return { delayMs: IN_MATCH_RETRY_MS, retry: true };
         }
         this.setState(account.id, { status: 'claiming', tier, timerText: '00:00', error: null });
         // Another service of this account (Auto Play, Auto Trade…) already holds its one
@@ -352,20 +472,21 @@ class DailyRewardService {
         if (!reply?.success) {
           const wait = retryAfterMs(reply);
           const message = reply?.error || 'claim refused';
-          this.log(account, 'warning', 'dw.refused', { error: message }, `Daily Reward could not be claimed · ${message}`);
+          if (!quiet) this.log(account, 'warning', 'dw.refused', { error: message }, `Daily Reward could not be claimed · ${message}`);
           const delayMs = (wait || ERROR_RETRY_MS) + SAFETY_MS;
           this.setState(account.id, { status: 'waiting', tier, timerText: formatCountdown(delayMs / 1000), nextAt: new Date(this.now() + delayMs).toISOString(), error: message });
-          return { delayMs };
+          return { delayMs, retry: true };
         }
         const claimedTier = tier || Number(reply.data?.currentTier) || null;
         const items = rewardText(reply.data?.rewards);
         this.log(account, 'success', 'dw.claimed', { tier: claimedTier, rewards: items },
           `Daily Reward${claimedTier ? ` Tier ${claimedTier}` : ''} collected${items ? ` · ${items}` : ''}`);
+        this.claimTotal++;
         this.setState(account.id, { lastClaimAt: new Date(this.now()).toISOString() });
         if (reply.data?.isComplete || claimedTier >= 6) return this.holdUntilReset(account, 'completed', 6);
-        await sleep(2000, signal); // the game itself re-reads the progress 2 s after a claim
+        await sleep(this.afterClaimMs, signal); // the game itself re-reads the progress 2 s after a claim
       }
-      return { delayMs: ERROR_RETRY_MS };
+      return { delayMs: ERROR_RETRY_MS, retry: true };
     } finally {
       try { gs.close(); } catch {}
     }
@@ -393,6 +514,8 @@ class DailyRewardService {
     this.monitor = null;
     for (const worker of this.workers.values()) worker.controller.abort();
     this.workers.clear();
+    this.group?.controller.abort();
+    this.group = null;
   }
 }
 

@@ -46,7 +46,7 @@ function isDummyAccount(id) {
 // the account's role as the Accounts page shows it: Main, 2. Main, its own role, or Side
 function accountRoleOf(id) {
   const prof = store.getAccountProfile?.() || {};
-  if (prof.mainAccountId === id) return 'main';
+  if (prof.realMainAccountId === id) return 'main';
   if (prof.secondMainId === id) return 'main2';
   const role = store.getAccounts().find(a => a.id === id)?.role;
   const defs = store.getSettings()?.accountRoleDefs;
@@ -99,12 +99,11 @@ const { TowerService } = require('./services/tower-service.cjs');
 const { SynthesisService } = require('./services/synthesis-service.cjs');
 const { AutoPlayStop } = require('./services/autoplay-stop.cjs'); // @strip(basic)
 const { GameHealth } = require('./services/game-health.cjs');
-const { AccountHealth } = require('./services/account-health.cjs');
 const { watchAlerts } = require('./services/watch-alerts.cjs'); // @strip(basic)
 const { EquipmentService } = require('./services/equipment-service.cjs');
 const { SignupService } = require('./services/signup-service.cjs'); // @strip(basic)
 const { DataCleanup } = require('./services/data-cleanup.cjs');
-const PROFILE_REFRESH_MS = 3 * 60 * 1000;
+const PROFILE_REFRESH_MS = 30 * 60 * 1000;
 
 let mainWindow;
 let store;
@@ -190,7 +189,6 @@ let quizDone = null;
 let buy;
 let tower;
 let gameHealth;
-let accountHealth;
 let dataCleanup;
 let synthesis;
 let towerDone = null;
@@ -284,7 +282,6 @@ function snapshot({ incremental = false } = {}) {
     gameHealth: gameHealth?.snapshot() || { down: false },
     dataCleanup: dataCleanup?.snapshot() || null,
     globalPause: globalPauseSnapshot(),
-    accountHealth: accountHealth?.snapshot() || { rows: [] },
     synthesis: synthesis?.snapshot() || { running: false, run: null, summary: {} },
     props: props?.snapshot() || { runs: {}, bags: {}, busy: [] },
     activate: activate?.snapshot() || { running: false, run: null, levels: [5, 4, 3, 2] },
@@ -1271,8 +1268,6 @@ function initServices() {
   scheduler.start();
   new AutoPlayStop({ store, engine, activity, onChanged: emitState, onAttention: autoTradeAttention, scheduleTournament: addDailyTournamentSchedule, schedulePvp: addDailyPvpSchedule }).start();
   // @strip-end
-  accountHealth = new AccountHealth({ store, engine, gameHealth, onChanged: emitState });
-  accountHealth.start();
   // daily data cleanup: browser caches, profiles of removed accounts, old logs (never passwords / settings / license)
   dataCleanup = new DataCleanup({ store, activity, dataDir, isOpen: id => Boolean(browserService?.shared?.has(id)), onChanged: emitState });
   dataCleanup.start();
@@ -1282,9 +1277,9 @@ function initServices() {
   dailyRewards.start();
   office.start();
   big3.start();
-  gameEvents = new GameEvents({ store, activity, onChat: emitState, onSalaryUpdate: async () => { await players.refresh({ automatic: true, pushed: true }); await accountHealth.refresh(); } });
+  gameEvents = new GameEvents({ store, activity, onChat: emitState, onSalaryUpdate: async () => { await players.refresh({ automatic: true, pushed: true }); } });
   gameEvents.start();
-  social = new SocialService({ store, activity, sessions: gameSessions, onChanged: emitState });
+  social = new SocialService({ store, activity, sessions: gameSessions, onChanged: emitState, roleOf: accountRoleOf });
   social.start();
   // @strip-begin(basic)
   // an account creation the app was closed in the middle of: go on with it
@@ -1726,7 +1721,6 @@ function registerIpc() {
     require('fs').writeFileSync(result.filePath, lines.join('\r\n'), 'utf8');
     return result.filePath;
   });
-  ipcMain.handle('health:refresh', async () => accountHealth.refresh());
   ipcMain.handle('app:pause-all', async () => pauseAll());
   // After a native confirm()/alert() Electron may leave the page without keyboard focus: inputs
   // then take no typing until the window is clicked away and back (user 2026-11-13, Draft prices).
@@ -1880,7 +1874,7 @@ function registerIpc() {
   ipcMain.handle('social:passScan', async () => social.passScan());
   ipcMain.handle('social:passClaim', async (_event, { accountId } = {}) => social.claimPass(accountId || null));
   ipcMain.handle('social:claimMail', async (_event, { accountId, mailId } = {}) => social.claimMail(accountId, mailId || null));
-  ipcMain.handle('social:poll', async () => { await social.poll(); return social.snapshot(); });
+  ipcMain.handle('social:poll', async () => { await social.poll(true); return social.snapshot(); });
   ipcMain.handle('slot:scan', async (_event, ids) => dailySlot.scan(Array.isArray(ids) ? ids : []));
   ipcMain.handle('slot:spin', async (_event, ids) => dailySlot.spin(Array.isArray(ids) ? ids : []));
   ipcMain.handle('slot:stop', async () => { dailySlot.stop(); return dailySlot.snapshot(); });
@@ -2099,7 +2093,6 @@ async function shutdownServices() {
     () => tower?.stop(),
     () => dataCleanup?.stop(),
     () => gameHealth?.shutdown(),
-    () => accountHealth?.stop(),
     () => activity?.flushArchive(),
     () => synthesis?.stop(),
     () => buy?.shutdown(),
