@@ -13,7 +13,8 @@ function readJson(file, fallback) {
 function writeJsonAtomic(file, value) {
   ensureDir(path.dirname(file));
   const temp = `${file}.tmp`;
-  fs.writeFileSync(temp, JSON.stringify(value, null, 2), 'utf8');
+  // compact: the big files (daily-routine 3.5 MB, settings 3 MB) were a third spaces
+  fs.writeFileSync(temp, JSON.stringify(value), 'utf8');
   fs.renameSync(temp, file);
 }
 
@@ -22,6 +23,8 @@ const DEFAULT_PRESETS = [
   { id: 'preset-s', name: 'S/S-', salaryMax: 1400, gradeMin: 'S-', gradeMax: 'S' },
   { id: 'preset-ba', name: 'B-/A', salaryMax: 400, gradeMin: 'B-', gradeMax: 'A+' }
 ];
+
+const SAVE_BATCH_MS = 2000;
 
 class AppStore {
   constructor(baseDir) {
@@ -100,11 +103,19 @@ class AppStore {
   // Factory reset: after the files are deleted nothing may be written back.
   freeze() { this.frozen = true; if (this.flushTimer) clearTimeout(this.flushTimer); this.flushTimer = null; this.dirty.clear(); }
 
+  // Every save reaches the disk in a batch (2026-12-03: account-profile.json, 450 KB, was rewritten
+  // twice a second while PVP / Scout Avcısı ran — ~10 MB/s of disk writes). The cache and revision
+  // change at once, so readers see the new value; the account list (passwords) is written at once.
   _save(key, value) {
     if (this.frozen) return;
-    writeJsonAtomic(this.files[key], value);
-    this.cache.set(key, value);
-    this.revisions.set(key, (this.revisions.get(key) || 0) + 1);
+    if (key === 'accounts') {
+      writeJsonAtomic(this.files[key], value);
+      this.cache.set(key, value);
+      this.revisions.set(key, (this.revisions.get(key) || 0) + 1);
+      this.dirty.delete(key);
+      return;
+    }
+    this._saveDeferred(key, value, SAVE_BATCH_MS);
   }
   revision(key) { return this.revisions.get(key) || 0; }
 
@@ -115,10 +126,13 @@ class AppStore {
     this.cache.set(key, value);
     this.revisions.set(key, (this.revisions.get(key) || 0) + 1);
     this.dirty.add(key);
-    if (!this.flushTimer) {
-      this.flushTimer = setTimeout(() => this.flush(), delayMs);
-      this.flushTimer.unref?.();
-    }
+    // the earliest deadline wins (a 2 s batch must not hold back a 400 ms one)
+    const at = Date.now() + delayMs;
+    if (this.flushTimer && this.flushAt <= at) return;
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.flushAt = at;
+    this.flushTimer = setTimeout(() => this.flush(), delayMs);
+    this.flushTimer.unref?.();
   }
 
   flush() {

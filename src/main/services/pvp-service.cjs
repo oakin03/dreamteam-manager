@@ -21,6 +21,18 @@ const MATCH_MAX_MS = 15 * 60 * 1000;     // a match lasts ~4 min; never wait for
 const MAX_FIND_FAILURES = 3;
 const ARENA_WAIT_MS = 3 * 60 * 60 * 1000; // the daily PVP waits this long for a closed arena
 const ARENA_POLL_MS = 60 * 1000;          // besides the game's open/close broadcast
+// 2026-12-03: with 1146 accounts (141 before 11-30) every account read the arena state before
+// each find and its attempts after each match on ONE /socket/ connection, where the game answers
+// one request at a time (~0.26 s each): ~2300 queued reads per round, ~150 s of waiting before
+// AND after every match, so a 4.5-minute match took ~10 minutes and accounts played 5-6 of their
+// 10 matches in the hour. Now the arena state is shared (the game's push + one read at most
+// every ARENA_TTL_MS), attempts are read at the start and counted down locally (one check at 0),
+// those reads go over READ_SOCKETS connections, and the end of a match is watched on the
+// account's own simulation socket, polled only after MATCH_MIN_MS (matches last 260-310 s).
+const ARENA_TTL_MS = 20 * 1000;
+const READ_SOCKETS = 8;
+const MATCH_MIN_MS = 240 * 1000;
+const REGISTER_WAIT_MS = 2000;            // a fresh sim socket's first find may beat its register
 
 // The PVP day starts at 19:10 TR (16:10 UTC), when the attempts come back.
 function pvpDay(now) { return new Date(now - (16 * 60 + 10) * 60000).toISOString().slice(0, 10); }
@@ -46,7 +58,11 @@ class PvpService {
     this.onChanged = onChanged || (() => {});
     this.createSocket = createSocket;
     this.now = now;
-    this.timing = { pollMs: POLL_MS, appearGraceMs: APPEAR_GRACE_MS, matchMaxMs: MATCH_MAX_MS, arenaWaitMs: ARENA_WAIT_MS, arenaPollMs: ARENA_POLL_MS, ...timing };
+    this.timing = { pollMs: POLL_MS, appearGraceMs: APPEAR_GRACE_MS, matchMaxMs: MATCH_MAX_MS, arenaWaitMs: ARENA_WAIT_MS, arenaPollMs: ARENA_POLL_MS, arenaTtlMs: ARENA_TTL_MS, matchMinMs: MATCH_MIN_MS, registerWaitMs: REGISTER_WAIT_MS, ...timing };
+    this.readers = [];      // a few anonymous /socket/ connections for attempt reads
+    this.readerNext = 0;
+    this.arena = null;      // shared arena state: { active, at } (+ the read in flight)
+    this.arenaReading = null;
     this.run = null;        // live run: { startedAt, accounts: { id: row } }
     this.controller = null;
   }
@@ -121,6 +137,7 @@ class PvpService {
       signal?.removeEventListener('abort', onAbort);
       const report = this._report(controller.signal.aborted);
       this.store.savePvpReport?.(report);
+      this._closeShared();
       this.controller = null;
       this.run = null;
       this.onChanged();
@@ -148,7 +165,26 @@ class PvpService {
   async _anon(signal) {
     if (this.anon?.socket?.connected) return this.anon;
     this.anon = await GameSocket.open({ createSocket: this.createSocket, signal });
+    // the game's open / close broadcast keeps the shared arena state fresh without reads
+    this.anon.socket.on('pvpArenaStatusChanged', data => { if (data && typeof data.isActive === 'boolean') this.arena = { active: data.isActive, at: this.now() }; });
     return this.anon;
+  }
+  // Attempt reads go round-robin over a few connections (each answers one request at a time).
+  async _reader(signal) {
+    const i = this.readerNext++ % READ_SOCKETS;
+    const slot = this.readers[i];
+    if (slot && !(slot.gs && slot.gs.socket?.connected === false)) return slot.gs || slot.opening;
+    const entry = { gs: null, opening: null };
+    entry.opening = GameSocket.open({ createSocket: this.createSocket, signal }).then(gs => (entry.gs = gs), error => { if (this.readers[i] === entry) this.readers[i] = null; throw error; });
+    this.readers[i] = entry;
+    try { slot?.gs?.close(); } catch {}
+    return entry.opening;
+  }
+  _closeShared() {
+    try { this.anon?.close(); } catch {}
+    try { this.anonSim?.close(); } catch {}
+    for (const r of this.readers) { try { r?.gs?.close(); } catch {} }
+    this.anon = null; this.anonSim = null; this.readers = []; this.arena = null; this.arenaReading = null;
   }
   async _anonSim(signal) {
     if (this.anonSim?.socket?.connected) return this.anonSim;
@@ -159,7 +195,7 @@ class PvpService {
   // broadcasts that it opened ("pvpArenaStatusChanged" on /socket/, heard without
   // signing in) or a once-a-minute check sees it open. Throws after arenaWaitMs.
   async waitForArena(signal) {
-    if (await this._arenaActive(signal).catch(error => { if (error?.name === 'AbortError') throw error; return false; })) return true;
+    if (await this._arenaActive(signal, { fresh: true }).catch(error => { if (error?.name === 'AbortError') throw error; return false; })) return true;
     this._log(null, 'info', 'pvp.waitArena', {}, 'PVP arena is closed · PVP starts as soon as it opens (Auto Play keeps running until then)');
     this.waitingArena = true;
     this.onChanged();
@@ -171,7 +207,7 @@ class PvpService {
         const onAbort = () => finish(abortError());
         const poll = setInterval(async () => {
           if (this.now() > until) return finish(new Error('The PVP arena did not open in time.'));
-          if (await this._arenaActive(signal).catch(() => false)) finish();
+          if (await this._arenaActive(signal, { fresh: true }).catch(() => false)) finish();
         }, this.timing.arenaPollMs);
         function finish(error) {
           clearInterval(poll);
@@ -190,20 +226,44 @@ class PvpService {
     return true;
   }
 
-  async _arenaActive(signal) {
-    const r = await (await this._anon(signal)).call('getPvpArenaStatus', {}, 'pvpArenaStatus', { signal, timeoutMs: 10000 });
-    return r?.isActive === true;
+  // Shared by every account: the cached state (pushed by the game or read in the last
+  // arenaTtlMs), else ONE read that all waiting accounts share. `fresh` skips the cache
+  // (after a refused find). A failed read falls back to the last known state.
+  async _arenaActive(signal, { fresh = false } = {}) {
+    if (signal?.aborted) throw abortError();
+    if (!fresh && this.arena && this.now() - this.arena.at < this.timing.arenaTtlMs) return this.arena.active;
+    if (!this.arenaReading) {
+      this.arenaReading = (async () => {
+        try {
+          const r = await (await this._anon()).call('getPvpArenaStatus', {}, 'pvpArenaStatus', { timeoutMs: 10000 });
+          this.arena = { active: r?.isActive === true, at: this.now() };
+          return this.arena.active;
+        } catch (error) {
+          if (this.arena) return this.arena.active;
+          throw error;
+        } finally { this.arenaReading = null; }
+      })();
+    }
+    const reading = this.arenaReading;
+    if (!signal) return reading;
+    return new Promise((resolve, reject) => {
+      const onAbort = () => reject(abortError());
+      signal.addEventListener('abort', onAbort, { once: true });
+      reading.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+    });
   }
   async _attempts(userId, signal) {
-    const r = await (await this._anon(signal)).call('getUserBasicInfo', { userId }, 'userBasicInfo', { signal, timeoutMs: 10000 });
+    const r = await (await this._reader(signal)).call('getUserBasicInfo', { userId }, 'userBasicInfo', { signal, timeoutMs: 10000 });
     const n = Number(r?.PVParenaAttempts);
     return Number.isFinite(n) ? n : null;
   }
   async _activeMatch(userId, signal) {
     return (await (await this._anonSim(signal)).ack('getUserActiveMatch', { userId }, { signal, timeoutMs: 10000 }))?.match || null;
   }
-  async _pvpMatch(userId, signal) {
-    return (await (await this._anonSim(signal)).ack('getUserPVPMatch', { userId }, { signal, timeoutMs: 10000 }))?.match || null;
+  // `sim` = the account's own simulation socket (spreads the polling over the accounts'
+  // connections instead of one shared socket)
+  async _pvpMatch(userId, signal, sim = null) {
+    return (await (sim || await this._anonSim(signal)).ack('getUserPVPMatch', { userId }, { signal, timeoutMs: 10000 }))?.match || null;
   }
 
   // Waits while the account plays any match (PVP or another one, e.g. Auto Play's PK).
@@ -212,7 +272,9 @@ class PvpService {
     let match = await read();
     while (match) {
       if (this.now() > until) throw new Error('The match did not end in time.');
-      this._row(id, { status: 'playing', message: match.type === 'PVPARENA' ? 'pvp' : 'otherMatch' });
+      const message = match.type === 'PVPARENA' ? 'pvp' : 'otherMatch';
+      const row = this.run.accounts[id];
+      if (row.status !== 'playing' || row.message !== message) this._row(id, { status: 'playing', message });
       await sleep(this.timing.pollMs, signal);
       match = await read();
     }
@@ -236,6 +298,7 @@ class PvpService {
         this._row(id, { attemptsLeft: left });
       }
       let failures = 0;
+      let reRegistered = false;
       while (left == null || left > 0) {
         if (!(await this._arenaActive(signal))) throw new InactiveError();
         if (!sim) {
@@ -249,7 +312,15 @@ class PvpService {
         if (!r?.success) {
           const msg = String(r?.message || r?.error || 'refused');
           if (/attempt|limit|no more|remaining/i.test(msg)) { left = 0; break; }
-          if (!(await this._arenaActive(signal))) throw new InactiveError();
+          // a fresh socket's first find can arrive before the game took its register: send it
+          // again and retry once (not counted)
+          if (/not logged in/i.test(msg) && !reRegistered) {
+            reRegistered = true;
+            try { sim.socket.emit('register', { userId }); } catch {}
+            await sleep(this.timing.registerWaitMs, signal);
+            continue;
+          }
+          if (!(await this._arenaActive(signal, { fresh: true }))) throw new InactiveError();
           const inj = await handleInjury(id, msg, 'PVP');
           if (inj === false) throw new InjuredError(msg);
           if (inj === true) continue;
@@ -268,10 +339,24 @@ class PvpService {
         this._started?.get(id)?.();
         // The match shows up shortly after the find; then wait for it to end (the
         // button is FIND PVP MATCH again).
-        const appearUntil = this.now() + this.timing.appearGraceMs;
-        while (!(await this._pvpMatch(userId, signal)) && this.now() < appearUntil) await sleep(this.timing.pollMs, signal);
-        await this._waitIdle(id, userId, signal, () => this._pvpMatch(userId, signal));
-        left = await this._attempts(userId, signal);
+        // Polled on the account's own sim socket; once the match is seen nothing is read
+        // until it can be over (matchMinMs after the find).
+        const foundAt = this.now();
+        const appearUntil = foundAt + this.timing.appearGraceMs;
+        const read = () => this._pvpMatch(userId, signal, sim);
+        let seen = await read();
+        while (!seen && this.now() < appearUntil) { await sleep(this.timing.pollMs, signal); seen = await read(); }
+        if (seen) {
+          const settle = foundAt + this.timing.matchMinMs - this.now();
+          if (settle > 0) await sleep(settle, signal);
+          await this._waitIdle(id, userId, signal, read);
+        }
+        // counted down here; the game is asked again only when the count reaches 0
+        left = left == null ? await this._attempts(userId, signal) : left - 1;
+        if (left != null && left <= 0) {
+          const check = await this._attempts(userId, signal).catch(error => { if (error?.name === 'AbortError') throw error; return null; });
+          left = check != null && check > 0 ? check : 0;
+        }
         this._row(id, { attemptsLeft: left });
         this._log(id, 'success', 'pvp.matchDone', { n, left: left ?? '?' }, `PVP match ${n} finished · ${left ?? '?'} attempt(s) left`);
       }
@@ -286,9 +371,7 @@ class PvpService {
       if (this.gameHealth && isNetError(error)) {
         this.gameHealth.reportDown('PVP', error);
         this._row(id, { status: 'waitingGame', message: '' });
-        try { this.anon?.close(); } catch {}
-        try { this.anonSim?.close(); } catch {}
-        this.anon = null; this.anonSim = null;
+        this._closeShared();
         retry = true;
         return;
       }
@@ -301,11 +384,7 @@ class PvpService {
         try { await this.gameHealth.waitUp(signal); } catch { this._row(id, { status: 'stopped', reason: 'stopped' }); return; }
         return this._account(id, signal);
       }
-      if (!Object.values(this.run?.accounts || {}).some(r => !['done', 'inactive', 'error', 'stopped'].includes(r.status))) {
-        try { this.anon?.close(); } catch {}
-        try { this.anonSim?.close(); } catch {}
-        this.anon = null; this.anonSim = null;
-      }
+      if (!Object.values(this.run?.accounts || {}).some(r => !['done', 'inactive', 'error', 'stopped'].includes(r.status))) this._closeShared();
     }
   }
 }

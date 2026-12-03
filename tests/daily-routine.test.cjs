@@ -530,7 +530,9 @@ test('Group Match: over the salary cap → stops at once with the game message, 
   const results = await s.runIfDue(account);
   assert.equal(results.group, 'failed');
   assert.equal(game.calls.filter(c => c.event === 'joinParty').length, 1);
-  assert.ok(logs.some(l => /salary cap/.test(l.message)));
+  // the per-account error is only counted; the round summary line carries the reason
+  s.batch.flush();
+  assert.ok(logs.some(l => l.code === 'bt.failOnly' && /salary cap/.test(l.message)), JSON.stringify(logs.map(l => l.message)));
 });
 
 test('a routine done earlier: an account still sitting in its Group Match party leaves it on the next check', async () => {

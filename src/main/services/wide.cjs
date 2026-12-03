@@ -71,4 +71,34 @@ class Feed {
   }
 }
 
-module.exports = { WIDE, eachAtOnce, eachWithSocket, eachStaggered, Feed };
+// Many anonymous reads (ack) over a few sockets (2026-12-03: Scout Avcısı opened 200 sockets on
+// every 10-second scan and the app's RAM climbed): `sockets` connections, each with `perSocket`
+// requests in flight, so the same speed with 8 sockets instead of 200. A socket that drops is
+// replaced for the lane's next item. Only for ack()-style requests (several may share a socket).
+async function eachOnFewSockets(items, open, fn, { sockets = 8, perSocket = 25, onError = null } = {}) {
+  const list = [...(items || [])];
+  if (!list.length) return;
+  let next = 0;
+  const lanes = Math.max(1, Math.min(sockets, Math.ceil(list.length / perSocket)));
+  await Promise.all(Array.from({ length: lanes }, async () => {
+    let gs = null, opening = null;
+    const get = () => {
+      if (gs) return Promise.resolve(gs);
+      opening ||= open().then(s => (gs = s), error => { opening = null; throw error; });
+      return opening;
+    };
+    try {
+      await Promise.all(Array.from({ length: perSocket }, async () => {
+        for (let i; (i = next++) < list.length;) {
+          try { await fn(await get(), list[i], i); }
+          catch (error) {
+            try { onError?.(list[i], error); } catch {}
+            if (gs?.socket && gs.socket.connected === false) { try { gs.close(); } catch {} gs = null; opening = null; }
+          }
+        }
+      }));
+    } finally { try { gs?.close(); } catch {} }
+  }));
+}
+
+module.exports = { WIDE, eachAtOnce, eachWithSocket, eachOnFewSockets, eachStaggered, Feed };

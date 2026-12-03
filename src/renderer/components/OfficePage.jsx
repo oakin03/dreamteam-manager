@@ -10,10 +10,18 @@ const fill = (s, p = {}) => String(s).replace(/\{(\w+)\}/g, (_, k) => p[k] ?? ''
 const TEXT = {
   tr: {
     title: 'Ofis', subtitle: 'Koç ve Big Three · bilet hiçbir zaman harcanmaz',
-    tabs: { coach: 'Koç', big3: 'Big Three', big3auto: 'Big 3 otomatik' },
+    tabs: { coach: 'Koç', tactics: 'Taktikler', big3: 'Big Three', big3auto: 'Big 3 otomatik' },
     read: 'Durumu oku', reading: 'Okunuyor…', readHint: 'Hesapların koç, taktik ve Big3 bilgisi okunur. Oyun isterse hesaba kısa süreliğine bağlanılır.',
     account: 'Hesap', auto: 'Otomatik', autoShort: 'Oto', autoHint: 'İşaretli hesaplarda uygulama 10 dakikada bir bakar: biten antrenmanı alır, ücretsiz hak varsa yenisini başlatır.',
     run: 'Şimdi çalıştır', notRead: 'Okunmadı', busy: 'Çalışıyor…', left: '{t} kaldı', ready: 'Bitti · alınacak', none: '—', restart: 'Bu bölüm uygulama yeniden başlatılınca çalışır.',
+    tactics: {
+      hint: 'Taktikler maç oynadıkça XP kazanır; 4000 XP (SUPERFINE) dolunca maç o taktiğe XP vermez. Aktif taktik dolmuşsa aynı taraftaki dolmamış taktiğe geçilir.',
+      read: 'Taktikleri oku', swap: 'Seçililerde dolanları değiştir', swapping: 'Değiştiriliyor…', autoTitle: 'Her 6 saatte bir otomatik kontrol (işaretli hesaplar)',
+      offense: 'Hücum taktiği', defense: 'Savunma taktiği', maxedOf: '{n}/{total} dolu', all: 'hepsi dolu', activeNone: 'aktif yok', full: 'DOLU', open: 'Taktikleri göster', close: 'Kapat',
+      name: 'Taktik', level: 'Seviye', xp: 'XP', state: 'Durum', coachOwn: 'koçun taktiği', noneSel: 'Önce hesap seç.',
+      done: '{checked} hesap bakıldı · {changed} değişti · {failed} hata',
+      how: ['Her hesapta bir hücum ve bir savunma taktiği aktif olur. Maç oynandıkça aktif taktik XP kazanır; 4000 XP\'de (SUPERFINE) kazanç durur.', 'Düğme: aktif taktik 4000 XP\'ye ulaşmışsa aynı taraftaki, öğrenilmiş ve dolmamış taktikler arasından XP\'si EN YÜKSEK olana geçer (en çabuk dolacak olan). Aktif taktik hâlâ XP kazanıyorsa dokunulmaz.', 'Aynı taraftaki bütün taktikler dolmuşsa seçili koçun kendi taktiğine geçilir ve orada kalır. Koç seçilmemişse değişiklik yapılmaz.', 'Otomatik: "Oto" işaretli hesaplar 6 saatte bir kontrol edilir (taktiğin dolması günler sürer, sürekli kontrol gerekmez). Hesaba yalnızca okuma isteği gider, oyundan atılma olmaz.', 'Aktif taktiği olmayan taraf değiştirilmez. Kayıtlara yalnızca özet satırı yazılır.']
+    },
     coach: {
       coach: 'Koç', none: 'Seçilmedi', offense: 'Hücum stratejisi', defense: 'Savunma stratejisi', cards: 'Master kart', today: 'Bugün', training: 'Antrenman',
       inspect: 'Koçları incele', hide: 'Kapat', current: 'Şu anki koç', select: 'Bu koçu seç', trainable: 'Antrenmana uygun', notTrainable: 'Antrenman yazmaz (SUPERFINE gerekir)', maxed: 'En üst seviye',
@@ -36,10 +44,18 @@ const TEXT = {
   },
   en: {
     title: 'Office', subtitle: 'Coach and Big Three · tickets are never spent',
-    tabs: { coach: 'Coach', big3: 'Big Three', big3auto: 'Big 3 automatic' },
+    tabs: { coach: 'Coach', tactics: 'Tactics', big3: 'Big Three', big3auto: 'Big 3 automatic' },
     read: 'Read status', reading: 'Reading…', readHint: 'Reads the coach, tactics and Big3 of the accounts. If the game asks for it, the account is signed in for a moment.',
     account: 'Account', auto: 'Automatic', autoShort: 'Auto', autoHint: 'On ticked accounts the app looks every 10 minutes: it claims a finished training and starts a new one when a free attempt is left.',
     run: 'Run now', notRead: 'Not read', busy: 'Working…', left: '{t} left', ready: 'Done · to claim', none: '—', restart: 'This part works after the app is restarted.',
+    tactics: {
+      hint: 'Tactics gain XP as matches are played; at 4000 XP (SUPERFINE) a match gives that tactic nothing. A maxed active tactic is swapped for a non-maxed one of the same side.',
+      read: 'Read tactics', swap: 'Swap maxed on selected', swapping: 'Swapping…', autoTitle: 'Automatic check every 6 hours (ticked accounts)',
+      offense: 'Offense tactic', defense: 'Defense tactic', maxedOf: '{n}/{total} maxed', all: 'all maxed', activeNone: 'none active', full: 'MAXED', open: 'Show tactics', close: 'Close',
+      name: 'Tactic', level: 'Level', xp: 'XP', state: 'State', coachOwn: "coach's own tactic", noneSel: 'Select accounts first.',
+      done: '{checked} account(s) checked · {changed} swapped · {failed} failed',
+      how: ['Every account has one offense and one defense tactic active. The active tactic gains XP as matches are played; at 4000 XP (SUPERFINE) the gain stops.', 'The button: when the active tactic has reached 4000 XP it switches to the learned, non-maxed tactic of the same side with the HIGHEST XP (the one that maxes soonest). An active tactic that still gains XP is left alone.', 'When every tactic of a side is maxed the account switches to the chosen coach\'s own tactic and stays there. With no coach chosen nothing is changed.', 'Automatic: accounts ticked "Auto" are checked every 6 hours (a tactic needs days to max, so no constant checking). Only read requests go to the game, nobody is signed out.', 'A side with no active tactic is not changed. The Activity log gets one summary line only.']
+    },
     coach: {
       coach: 'Coach', none: 'None', offense: 'Offense strategy', defense: 'Defense strategy', cards: 'Master cards', today: 'Today', training: 'Training',
       inspect: 'Inspect coaches', hide: 'Close', current: 'Current coach', select: 'Choose this coach', trainable: 'Trainable', notTrainable: 'Gets no training XP (SUPERFINE needed)', maxed: 'Top level',
@@ -70,6 +86,8 @@ const leftText = (iso, x) => {
   return fill(x.left, { t: `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}` });
 };
 const strat = s => s ? `${s.name} · ${s.level} ${Number(s.xp || 0).toLocaleString()}` : '—';
+const TACTIC_MAX = 4000;
+const isMaxed = s => Number(s.xp) >= TACTIC_MAX || ['SUPERFINE', 'MASTER'].includes(s.level);
 const pct = v => `${Math.round((Number(v) || 0) * 1000) / 10}%`;
 
 // The 8 coaches with what they train on this account; a coach is chosen only with its button.
@@ -150,6 +168,20 @@ export default function OfficePage({ state, t, toast }) {
   const setSuperAuto = ids => api.settings.update({ officeSuperAuto: ids }).catch(e => toast(e.message, 'error'));
   const act = async (fn, okMsg) => { try { const r = await fn(); if (okMsg) toast(okMsg, 'success'); return r; } catch (e) { toast(e.message, 'error'); } };
   const runTick = async (fn, results) => { const r = await act(fn); if (r?.result) toast(results[r.result] || r.result, r.result === 'started' ? 'success' : 'info'); };
+  const [sel, setSel] = useState([]);
+  const [swapping, setSwapping] = useState(false);
+  const tacticAuto = o.auto?.tactic || state.settings?.officeTacticAuto || [];
+  const setTacticAuto = ids => api.settings.update({ officeTacticAuto: ids }).catch(e => toast(e.message, 'error'));
+  const readTactics = async () => {
+    if (!api.office?.tacticsRead) return;
+    setReading(true);
+    try { await api.office.tacticsRead(accounts.map(a => a.id)); } catch (e) { toast(e.message, 'error'); } finally { setReading(false); }
+  };
+  const swapTactics = async () => {
+    if (!sel.length) { toast(x.tactics.noneSel, 'info'); return; }
+    setSwapping(true);
+    try { const r = await api.office.tacticsSwap(sel); toast(fill(x.tactics.done, r.result || {}), r.result?.failed ? 'info' : 'success'); } catch (e) { toast(e.message, 'error'); } finally { setSwapping(false); }
+  };
   const toggleOpen = id => setOpen(v => v === id ? null : id);
 
   const coachRow = a => {
@@ -210,6 +242,39 @@ export default function OfficePage({ state, t, toast }) {
     </tr>{open === a.id && <tr className="of-detail-row"><td colSpan={9}><SuperPicker a={a} info={info} x={x} act={act} toast={toast} onClose={() => setOpen(null)} /></td></tr>}</Fragment>;
   };
 
+  const tacticCell = (list, tx) => {
+    const act = (list || []).find(s => s.active);
+    const full = (list || []).filter(s => s.learned && isMaxed(s)).length;
+    const total = (list || []).filter(s => s.learned).length;
+    return <>{act ? <>{act.name}<small className="cell-sub">{act.level} · {Number(act.xp || 0).toLocaleString()} XP{isMaxed(act) && <b className="warn-text"> · {tx.full}</b>}</small></> : <span className="muted-text">{tx.activeNone}</span>}
+      <small className="cell-sub">{full === total && total > 0 ? tx.all : fill(tx.maxedOf, { n: full, total })}</small></>;
+  };
+  const tacticRow = a => {
+    const info = o.info?.[a.id];
+    const st = info?.strategies;
+    const tx = x.tactics;
+    const coachIds = new Set([info?.coach?.offense?.id, info?.coach?.defense?.id].filter(Boolean));
+    const list = (rows, title) => <div className="of-tactics"><b>{title}</b><table><thead><tr><th>{tx.name}</th><th>{tx.level}</th><th>{tx.xp}</th><th>{tx.state}</th></tr></thead>
+      <tbody>{rows.map(s => <tr key={s.id} className={s.active ? 'on' : s.learned ? '' : 'off'}><td>{s.active ? '● ' : ''}{s.name}{coachIds.has(s.id) && <small className="muted-text"> · {tx.coachOwn}</small>}{!s.learned && <small className="muted-text"> · {x.coach.tNotLearned}</small>}</td><td>{s.level}</td><td className="num">{Number(s.xp).toLocaleString()}</td><td>{s.learned && isMaxed(s) ? <b className="warn-text">{tx.full}</b> : ''}</td></tr>)}</tbody></table></div>;
+    return <Fragment key={a.id}><tr className={open === a.id ? 'selected-row-soft' : ''}>
+      <td className="select-col"><input type="checkbox" checked={sel.includes(a.id)} onChange={() => setSel(v => v.includes(a.id) ? v.filter(i => i !== a.id) : [...v, a.id])} aria-label={a.name} /></td>
+      <td className="select-col" title={tx.autoTitle}><input type="checkbox" checked={tacticAuto.includes(a.id)} onChange={() => setTacticAuto(tacticAuto.includes(a.id) ? tacticAuto.filter(i => i !== a.id) : [...tacticAuto, a.id])} aria-label={x.auto + ' · ' + a.name} /></td>
+      <td><b>{a.name}</b></td>
+      <td>{st ? tacticCell(st.offense, tx) : <span className="muted-text">{x.notRead}</span>}</td>
+      <td>{st ? tacticCell(st.defense, tx) : <span className="muted-text">{x.notRead}</span>}</td>
+      <td>{info?.error ? <span className="warn-text">{info.error}</span> : ''}{st && <button className="link-btn" onClick={() => toggleOpen(a.id)}>{open === a.id ? tx.close : tx.open}</button>}</td>
+    </tr>{open === a.id && st && <tr className="of-detail-row"><td colSpan={6}><div className="of-tactics-grid">{list(st.offense, x.coach.tOffense)}{list(st.defense, x.coach.tDefense)}</div></td></tr>}</Fragment>;
+  };
+  const tacticGroupRow = (g, { open: isOpen, toggle }) => {
+    const ids = g.accounts.map(a => a.id);
+    const picked = ids.filter(id => sel.includes(id)).length;
+    const auto = ids.filter(id => tacticAuto.includes(id)).length;
+    return <tr key={g.key} className="grp-row">
+      <td className="select-col"><input type="checkbox" checked={picked === ids.length} ref={el => { if (el) el.indeterminate = picked > 0 && picked < ids.length; }} onChange={() => setSel(v => picked === ids.length ? v.filter(i => !ids.includes(i)) : [...new Set([...v, ...ids])])} aria-label={g.label} /></td>
+      <td className="select-col"><input type="checkbox" checked={auto === ids.length} ref={el => { if (el) el.indeterminate = auto > 0 && auto < ids.length; }} onChange={() => setTacticAuto(auto === ids.length ? tacticAuto.filter(i => !ids.includes(i)) : [...new Set([...tacticAuto, ...ids])])} aria-label={x.auto + ' · ' + g.label} /></td>
+      <td className="grp-name" onClick={toggle}><i className="grp-arrow">{isOpen ? '▾' : '▸'}</i><b>{g.label}</b> <small className="muted-text">{picked}/{ids.length}</small></td><td colSpan={3} onClick={toggle} /></tr>;
+  };
+
   const groupRow = (cols, autoOf, setAuto) => (g, { open: isOpen, toggle }) => {
     const ids = g.accounts.map(a => a.id);
     const on = ids.filter(autoOf).length;
@@ -219,13 +284,21 @@ export default function OfficePage({ state, t, toast }) {
   const setBig3Group = (ids, on) => { const m = { ...big3Auto }; for (const id of ids) { const tid = o.info?.[id]?.big3?.teamId; if (on && tid) m[id] = m[id] || tid; else if (!on) delete m[id]; } setBig3Auto(m); };
   const setSuperGroup = (ids, on) => setSuperAuto(on ? [...new Set([...superAuto, ...ids.filter(id => o.info?.[id]?.superBig3?.exists)])] : superAuto.filter(i => !ids.includes(i)));
 
-  const section = tab === 'coach' ? x.coach : x.big3;
+  const section = tab === 'coach' ? x.coach : tab === 'tactics' ? x.tactics : x.big3;
   const big3Head = first => <thead><tr><th className="select-col" title={x.autoHint}>{x.autoShort}</th><th>{x.account}</th><th>{first}</th><th>{x.big3.level}</th><th>{x.big3.bonus}</th><th>{x.big3.attempts}</th><th>{x.big3.training}</th><th>{x.big3.active}</th><th /></tr></thead>;
   return <div className="page office-page">
     <div className="page-title"><div><h1>{x.title}</h1><span className="subtitle">{x.subtitle}</span></div></div>
     <div className="dp-tabs">{Object.keys(x.tabs).map(id => <button key={id} className={tab === id ? 'active' : ''} onClick={() => choose(id)}>{x.tabs[id]}</button>)}</div>
     {tab === 'big3auto' && <Big3AutoTab state={state} t={t} toast={toast} />}
-    {tab !== 'big3auto' && <div className="panel pg-bar"><span className="pg-hint">{x.autoHint}</span><span className="sp" /><span className="pg-hint">{x.readHint}</span><button className="btn primary" disabled={reading || !api.office} onClick={read}>{reading ? x.reading : x.read}</button></div>}
+    {tab !== 'big3auto' && tab !== 'tactics' && <div className="panel pg-bar"><span className="pg-hint">{x.autoHint}</span><span className="sp" /><span className="pg-hint">{x.readHint}</span><button className="btn primary" disabled={reading || !api.office} onClick={read}>{reading ? x.reading : x.read}</button></div>}
+    {tab === 'tactics' && <>
+      <div className="panel pg-bar"><span className="pg-hint">{x.tactics.hint}</span><span className="sp" />
+        <button className="btn ghost" disabled={reading || !api.office?.tacticsRead} onClick={readTactics}>{reading ? x.reading : x.tactics.read}</button>
+        <button className="btn primary" disabled={swapping || !sel.length || !api.office?.tacticsSwap} onClick={swapTactics}>{swapping ? x.tactics.swapping : x.tactics.swap}{sel.length ? ' (' + sel.length + ')' : ''}</button></div>
+      <div className="panel table-panel dp-table"><SortTable><thead><tr><th className="select-col" />
+        <th className="select-col" title={x.tactics.autoTitle}>{x.autoShort}</th><th>{x.account}</th><th>{x.tactics.offense}</th><th>{x.tactics.defense}</th><th /></tr></thead>
+        <tbody>{grp(accounts, tacticRow, tacticGroupRow)}</tbody></SortTable></div>
+    </>}
     {tab === 'coach' && <div className="panel table-panel dp-table"><SortTable><thead><tr><th className="select-col" title={x.autoHint}>{x.autoShort}</th><th>{x.account}</th><th>{x.coach.coach}</th><th>{x.coach.offense}</th><th>{x.coach.defense}</th><th>{x.coach.cards}</th><th>{x.coach.today}</th><th>{x.coach.training}</th><th /></tr></thead>
       <tbody>{grp(accounts, coachRow, groupRow(9, id => coachAuto.includes(id), setCoachGroup))}</tbody></SortTable></div>}
     {tab === 'big3' && <>

@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { Controller, assignBench, fit, secondsOf, MODE_OF_TYPE } = require('../src/main/services/match-control.cjs');
+const { Controller, assignBench, fit, secondsOf, counterOptions, MODE_OF_TYPE } = require('../src/main/services/match-control.cjs');
 
 // The user's plan (2026-11-13), on a fake match.
 function harness() {
@@ -136,6 +136,49 @@ test('rotation tactics: close game → our defense beats their offense', async (
   assert.ok(e, 'a tactic change');
   assert.equal(e[1].strategyType, 'defense');
   assert.equal(e[1].strategy.name, 'Protect the Lane', 'beats their Pick and Roll');
+});
+
+test('rotation tactics: the counter at our highest level', () => {
+  const list = [
+    { name: 'Combination Defense', learned: true, level: 'BASE', scale: 1, beats: ['Hawk Entry', 'Pick and Roll'] },
+    { name: 'Protect the Lane', learned: true, level: 'EXPERT', scale: 1.75, beats: ['Deep Cut', 'Pick and Roll'] },
+    { name: 'Half-court Press', learned: false, level: 'MASTER', scale: 2, beats: ['Pick and Roll'] },
+    { name: '2-3 Zone Defense', learned: true, level: 'MASTER', scale: 2, beats: ['Deep Cut'] }
+  ];
+  assert.deepEqual(counterOptions(list, 'Pick and Roll').map(s => s.name), ['Protect the Lane', 'Combination Defense'], 'not learned / not a counter left out');
+  assert.equal(counterOptions([{ name: 'X', level: 'BASE', experience: 9, beats: ['A'] }, { name: 'Y', level: 'PRIMARY', experience: 1, beats: ['A'] }], 'A')[0].name, 'Y', 'level without scale');
+});
+
+test('rotation tactics: counter held until the opponent changes; then countered again', async () => {
+  const h = harness();
+  h.c.plan = [];
+  const changes = () => h.emits.filter(x => x[0] === 'setActiveStrategyLiveStat');
+  await h.c.tick();
+  assert.equal(changes().length, 1, 'defense vs Pick and Roll');
+  // our offense Run and Gun already beats their 3-2 Zone Defense: kept
+  // the server has not shown our new tactics yet (or never does): still no resend
+  for (let i = 0; i < 5; i++) { h.advance(7000); await h.c.tick(); }
+  assert.equal(changes().length, 1, 'held while the opponent keeps his tactics');
+  // the opponent changes his offense → our defense answers once
+  const op = h.c.state.opponentTeam;
+  h.c.strategies.defense.push({ name: 'Full-court Press', learned: true, beats: ['Weave Entry'] });
+  h.set({ opponentTeam: { ...op, strategies: { ...op.strategies, offense: { name: 'Weave Entry' } } } });
+  h.advance(7000);
+  await h.c.tick();
+  assert.equal(changes().length, 2);
+  assert.equal(changes()[1][1].strategyType, 'defense');
+  assert.equal(changes()[1][1].strategy.name, 'Full-court Press');
+  h.advance(7000); await h.c.tick();
+  assert.equal(changes().length, 2, 'held again');
+});
+
+test('rotation tactics: already on a counter → no change', async () => {
+  const h = harness();
+  h.c.plan = [];
+  const m = h.mine();
+  h.set({ hostTeam: { ...m, strategies: { offense: { name: 'Deep Cut' }, defense: { name: 'Protect the Lane' } } } });
+  await h.c.tick(); h.advance(7000); await h.c.tick();
+  assert.equal(h.emits.filter(x => x[0] === 'setActiveStrategyLiveStat').length, 0);
 });
 
 test('rotation: late in Q4 (no timeout left) the aces come back one at a time, 6 s apart, early enough for all', async () => {

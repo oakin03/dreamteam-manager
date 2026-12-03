@@ -1,6 +1,7 @@
 const { io } = require('socket.io-client');
 const { httpLogin } = require('./http-login.cjs');
 const { handleInjury, waitInjuryClear, injuryBlocked } = require('./injury-guard.cjs');
+const { batchFor, normalizeReason } = require('./batch-summary.cjs');
 
 function abortError() {
   const error = new Error('Aborted');
@@ -47,6 +48,7 @@ class TaskEngine {
     this.registry = registry;
     this.browserService = browserService;
     this.activity = activity;
+    this.failBatches = new Map(); // taskName -> BatchSummary: the per-account refusals / stops of a wave (user 2026-12-03)
     this.onChanged = onChanged;
     this.workers = new Map();
     // a stop that must stay visible on the account's row after the task ended (user 2026-11-21:
@@ -122,27 +124,37 @@ class TaskEngine {
     return account;
   }
 
+  // A per-account warning / error of a task is not an Activity line of its own: it is counted and
+  // summarized in ONE line per wave ("142 failed (A, B) · Reason: injured starter"), user 2026-12-03.
+  _fail(taskName, accountName, message) {
+    let batch = this.failBatches.get(taskName);
+    if (!batch) {
+      batch = batchFor(this.activity, taskName, { failOnly: true, normalize: normalizeReason });
+      this.failBatches.set(taskName, batch);
+    }
+    batch.fail(accountName, message);
+    this.activity.tally?.('ap.failed', accountName);
+  }
+
+  flushBatches() { for (const batch of this.failBatches.values()) batch.flush(); }
+
   buildRuntime(account, manifest, worker, signal) {
     // `{ quiet: true }`: only the account's status line (no Activity entry); `{ tally: code }`:
     // counted for the Daily Summary, no entry (user 2026-11-27: fewer routine log lines)
     const log = (level, message, { quiet = false, tally = null } = {}) => {
       worker.message = String(message);
       if (tally) this.activity.tally?.(tally, account.name);
-      if (quiet || tally) { this.onChanged?.(); return; }
-      this.activity.add({
-        level,
-        accountId: account.id,
-        accountName: account.name,
-        taskId: manifest.id,
-        taskName: manifest.name,
-        message
-      });
+      // info / success steps: the account's live status only; warnings / errors: counted + one summary line
+      if (!quiet && !tally && (level === 'warning' || level === 'error')) this._fail(manifest.name, account.name, message);
       this.onChanged?.();
     };
 
     const alert = (alertType, message) => {
       worker.message = String(message);
+      this._fail(manifest.name, account.name, message);
+      // the page's alert windows (injured starter, salary cap) read this entry; it is not listed or archived
       this.activity.add({
+        alertOnly: true,
         level: 'error',
         accountId: account.id,
         accountName: account.name,
@@ -262,16 +274,7 @@ class TaskEngine {
       return true;
     } catch (error) {
       this.prepared.delete(accountId);
-      if (error?.name !== 'AbortError') {
-        this.activity.add({
-          level: 'error',
-          accountId,
-          accountName: account.name,
-          taskId,
-          taskName: manifest.name,
-          message: `Preparation failed: ${error.message}`
-        });
-      }
+      if (error?.name !== 'AbortError') this._fail(manifest.name, account.name, `Preparation failed: ${error.message}`);
       this.onChanged?.();
       throw error;
     }
@@ -316,16 +319,7 @@ class TaskEngine {
           worker.message = error.message;
           worker.errorCode = error?.code || null;
           worker.errorParams = error?.params || null;
-          if (!error?.suppressEngineLog) {
-            this.activity.add({
-              level: 'error',
-              accountId,
-              accountName: account.name,
-              taskId: worker.taskId,
-              taskName: worker.taskName,
-              message: error.message
-            });
-          }
+          if (!error?.suppressEngineLog) this._fail(worker.taskName, account.name, error.message);
         }
       } finally {
         clearTimeout(worker.beforeRunTimer);
@@ -466,17 +460,8 @@ class TaskEngine {
     worker.controller.abort();
     this.onChanged?.();
 
-    if (!quiet) {
-      const account = this.accountById(accountId);
-      this.activity.add({
-        level: 'warning',
-        accountId,
-        accountName: account.name,
-        taskId: worker.taskId,
-        taskName: worker.taskName,
-        message: reason
-      });
-    }
+    // a stop is the user's own act: counted, no line per account (the bulk stop writes its own)
+    if (!quiet) this.activity.tally?.('ap.stopped', this.accountById(accountId).name);
 
     if (worker.donePromise) {
       await Promise.race([

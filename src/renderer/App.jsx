@@ -208,6 +208,55 @@ const MSG = {
     'mk.claimed':'Satış toplandı · {name} · +{payout} {currency} (kesinti {fee})',
     'mk.claimFailed':'Satış toplanamadı · {name} · {message}',
     'mk.claimDone':'Toplama bitti · {claimed}/{total} satış · +{apk} APK · +{tix} TIX · bakiye APK {balanceApk} · TIX {balanceTix}',
+    'rs.bought':"{n} alındı",
+    'rs.signed':"{n} imzalandı",
+    'rs.listed':"{n} listelendi",
+    'rs.converted':"{n} karta çevrildi",
+    'rs.toSide':"{n} yan hesaba verildi",
+    'rs.fired':"{n} kovuldu",
+    'rs.refreshed':"{n} Scout yenileme",
+    'rs.itemUsed':"{n} geri çağırma eşyası kullanıldı",
+    'rs.befriended':"{n} arkadaşlık kuruldu",
+    'rs.waiting':"{n} pencere bekliyor",
+    'rs.relisted':"{n} yeniden listelendi",
+    'rs.claimed':"{n} satış toplandı",
+    'rs.replaced':"{n} sakat oyuncu değiştirildi",
+    'rs.injuredFired':"{n} sakat oyuncu kovuldu",
+    'rs.friendsAdded':"{n} arkadaş eklendi",
+    'rs.joined':"{n} odaya girildi",
+    'rs.picked':"{n} oyuncu seçildi",
+    'rs.carded':"{n} karta çevrildi",
+    'rs.toMain':"{n} Main'e verildi",
+    'rs.synthesized':"{n} sentezlendi",
+    'rs.rooms':"{n} oda bitti",
+    'rs.pooled':"{n} havuz dolduruldu",
+    'rs.opened':"{n} hesap açıldı",
+    'rs.traded':"{n} takas edildi",
+    'rs.callbacks':"{n} Scout geri çağrıldı",
+    'rs.turns':"{n} hesap sırası",
+    'rs.tempFriends':"{n} geçici arkadaşlık",
+    'rs.cardsMade':"{n} kart yapıldı",
+    'rs.shuffled':"{n} yetenek karıştırma",
+    'rs.learned':"{n} yetenek öğrenildi",
+    'rs.rounds':"{n} tur",
+    'rs.cheers':"{n} tezahürat gönderildi",
+    'rs.cardsOpened':"{n} kart açıldı",
+    'rs.itemsUsed':"{n} eşya kullanıldı",
+    'rs.toSpender':"{n} Harcayıcı'ya verildi",
+    'rs.parked':"{n} kendi kopyası park edildi",
+    'rs.restored':"{n} geri alındı",
+    'rs.fillerTaken':"{n} dolgu oyuncu alındı",
+    'rs.healedLineups':"{n} kadro sakatlardan temizlendi",
+    'rs.injBlocked':"{n} hesap sakatlık yüzünden bekledi",
+    'rs.kicked':"{n} oturum devralındı",
+    'rs.tourWon':"{n} turnuva maçı kazanıldı",
+    'rs.tourLost':"{n} turnuva maçı kaybedildi",
+    'rs.healed':"{n} oyuncu Anestezi ile iyileştirildi",
+    'rs.swapped':"{n} sakat oyuncu kadrodan çıkarıldı",
+    'rs.restoredLineup':"{n} oyuncu kadroya döndü",
+    'rs.injuredListed':"{n} sakat oyuncu listelendi",
+    'rs.failed':"{n} başarısız",
+    'rs.reason':"Sebep: {reason}",
     'mk.nothingToClaim':'Toplanacak satış yok',
     'mk.expiredFound':'{count} expired oyuncu listelenmeye hazır',
     'mk.relistOwned':'{name} pazardan çıkarılamadı · kadroda zaten var',
@@ -462,6 +511,11 @@ const MSG = {
     "dw.failed":"Daily Reward: {error}",
     "dw.busy":"Daily Reward: hesap başka bir bağlantıda (Auto Play) meşgul · 10 dakika sonra tekrar denenecek",
     "dw.wave":"Daily Reward dalgası · {accounts} hesapta {claimed} toplandı · {own} hesabın kendi zamanlayıcısı var",
+    "dw.sumOk":"Daily Reward toplandı {tier}/6 · {ok} başarılı",
+    "dw.sumFail":"Daily Reward toplandı {tier}/6 · {ok} başarılı, {fail} başarısız{names} · Sebep: {reason}",
+    "bt.sumOk":"{ok} başarılı",
+    "bt.sumFail":"{ok} başarılı, {fail} başarısız{names} · Sebep: {reason}",
+    "bt.failOnly":"{fail} başarısız{names} · Sebep: {reason}",
     "bo.start":"Daily Boss başladı · {count} hesap",
     "bo.waitMatch":"Hesap zaten bir maçta · Daily Boss bitmesini bekliyor",
     "bo.matchStarted":"Daily Boss maçı {n} başladı · {boss}",
@@ -520,6 +574,14 @@ const MSG = {
     "of.noCoach":"Henüz koç seçilmedi",
     "of.coachNothing":"{coach}: eğitilecek strateji yok (SUPERFINE gerekir, MASTER en üst)",
     "of.noCard":"Strategy Master Card kalmadı",
+    "of.tacticOffNext":"Hücum taktiği {from} doldu → {to}",
+    "of.tacticDefNext":"Savunma taktiği {from} doldu → {to}",
+    "of.tacticOffCoach":"Hücum taktiği {from} doldu → {to} (hepsi dolu: koçun kendi taktiği)",
+    "of.tacticDefCoach":"Savunma taktiği {from} doldu → {to} (hepsi dolu: koçun kendi taktiği)",
+    "of.tacticsDone":"Taktik kontrolü: {checked} hesap bakıldı · {changed} değişti",
+    "of.tacticsDoneAuto":"Taktik kontrolü (otomatik): {checked} hesap bakıldı · {changed} değişti",
+    "of.tacticsFailed":"Taktik kontrolü: {checked} hesap bakıldı · {changed} değişti · {failed} hata · {errors}",
+    "of.tacticsFailedAuto":"Taktik kontrolü (otomatik): {checked} hesap bakıldı · {changed} değişti · {failed} hata · {errors}",
     "of.bonusUp":"Big3 bonus puanı → {type}",
     "of.activated":"Big3 aktifleştirildi",
     "of.deactivated":"Big3 kapatıldı",
@@ -844,6 +906,7 @@ const MSG = {
     "tl.resumeFailed":"Auto Play yeniden başlatılamadı: {error}",
     "sh.started":"Scout Avcısı başladı · listede {players} oyuncu",
     "sh.stopped":"Scout Avcısı durdu",
+    "sh.drainStarted":"Scout Avcısı taramayı durdurdu · bekleyen {n} oyuncu zamanı gelince alınacak",
     "sh.bought":"{player}, {owner} Scout'undan {buyer} ile alındı · {price} TK",
     "sh.listed":"{player} pazara kondu · {price} {currency}",
     "sh.fired":"{player} %5 indirimle alınmadı · kovuldu (Auto Trade fiyatlandırması)",
@@ -1019,6 +1082,55 @@ const MSG = {
     'mk.claimed':'Sale claimed · {name} · +{payout} {currency} (fee {fee})',
     'mk.claimFailed':'Sale could not be claimed · {name} · {message}',
     'mk.claimDone':'Claim finished · {claimed}/{total} sale(s) · +{apk} APK · +{tix} TIX · balance APK {balanceApk} · TIX {balanceTix}',
+    'rs.bought':"{n} bought",
+    'rs.signed':"{n} signed",
+    'rs.listed':"{n} listed",
+    'rs.converted':"{n} converted to cards",
+    'rs.toSide':"{n} sent to a side account",
+    'rs.fired':"{n} fired",
+    'rs.refreshed':"{n} Scout refreshes",
+    'rs.itemUsed':"{n} callback items used",
+    'rs.befriended':"{n} friend pairs made",
+    'rs.waiting':"{n} waiting for a window",
+    'rs.relisted':"{n} relisted",
+    'rs.claimed':"{n} sales claimed",
+    'rs.replaced':"{n} injured replaced",
+    'rs.injuredFired':"{n} injured fired",
+    'rs.friendsAdded':"{n} friends added",
+    'rs.joined':"{n} rooms joined",
+    'rs.picked':"{n} players picked",
+    'rs.carded':"{n} made into cards",
+    'rs.toMain':"{n} sent to Main",
+    'rs.synthesized':"{n} synthesized",
+    'rs.rooms':"{n} rooms done",
+    'rs.pooled':"{n} pools filled",
+    'rs.opened':"{n} accounts opened",
+    'rs.traded':"{n} traded",
+    'rs.callbacks':"{n} Scout callbacks",
+    'rs.turns':"{n} account turns",
+    'rs.tempFriends':"{n} temporary friendships",
+    'rs.cardsMade':"{n} cards made",
+    'rs.shuffled':"{n} skill shuffles",
+    'rs.learned':"{n} skills learned",
+    'rs.rounds':"{n} rounds",
+    'rs.cheers':"{n} cheers sent",
+    'rs.cardsOpened':"{n} cards opened",
+    'rs.itemsUsed':"{n} items used",
+    'rs.toSpender':"{n} sent to a spender",
+    'rs.parked':"{n} own copies parked",
+    'rs.restored':"{n} restored",
+    'rs.fillerTaken':"{n} fillers taken",
+    'rs.healedLineups':"{n} lineups cleared of injured",
+    'rs.injBlocked':"{n} accounts blocked by injuries",
+    'rs.kicked':"{n} sessions taken over",
+    'rs.tourWon':"{n} tournament matches won",
+    'rs.tourLost':"{n} tournament matches lost",
+    'rs.healed':"{n} healed with Anesthesia",
+    'rs.swapped':"{n} injured swapped out",
+    'rs.restoredLineup':"{n} back in the lineup",
+    'rs.injuredListed':"{n} injured listed",
+    'rs.failed':"{n} failed",
+    'rs.reason':"Reason: {reason}",
     'mk.nothingToClaim':'No sales to claim',
     'mk.expiredFound':'{count} expired player(s) ready to relist',
     'mk.relistOwned':'{name} could not be removed · already in the roster',
@@ -1273,6 +1385,11 @@ const MSG = {
     "dw.failed":"Daily Reward: {error}",
     "dw.busy":"Daily Reward: the account is busy in another connection (Auto Play) · trying again in 10 minutes",
     "dw.wave":"Daily Reward wave · {claimed} claimed on {accounts} account(s) · {own} with a timer of their own",
+    "dw.sumOk":"Daily Reward collected {tier}/6 · {ok} succeeded",
+    "dw.sumFail":"Daily Reward collected {tier}/6 · {ok} succeeded, {fail} failed{names} · Reason: {reason}",
+    "bt.sumOk":"{ok} succeeded",
+    "bt.sumFail":"{ok} succeeded, {fail} failed{names} · Reason: {reason}",
+    "bt.failOnly":"{fail} failed{names} · Reason: {reason}",
     "bo.start":"Daily Boss started · {count} account(s)",
     "bo.waitMatch":"Already in a match · Daily Boss waits for it to end",
     "bo.matchStarted":"Daily Boss match {n} started · {boss}",
@@ -1331,6 +1448,14 @@ const MSG = {
     "of.noCoach":"No coach chosen yet",
     "of.coachNothing":"{coach}: no strategy to train (SUPERFINE needed, MASTER is the top)",
     "of.noCard":"No Strategy Master Card left",
+    "of.tacticOffNext":"Offense tactic {from} is at max → {to}",
+    "of.tacticDefNext":"Defense tactic {from} is at max → {to}",
+    "of.tacticOffCoach":"Offense tactic {from} is at max → {to} (all maxed: the coach's own tactic)",
+    "of.tacticDefCoach":"Defense tactic {from} is at max → {to} (all maxed: the coach's own tactic)",
+    "of.tacticsDone":"Tactic check: {checked} checked · {changed} swapped",
+    "of.tacticsDoneAuto":"Tactic check (automatic): {checked} checked · {changed} swapped",
+    "of.tacticsFailed":"Tactic check: {checked} checked · {changed} swapped · {failed} failed · {errors}",
+    "of.tacticsFailedAuto":"Tactic check (automatic): {checked} checked · {changed} swapped · {failed} failed · {errors}",
     "of.bonusUp":"Big3 bonus point → {type}",
     "of.activated":"Big3 activated",
     "of.deactivated":"Big3 deactivated",
@@ -1655,6 +1780,7 @@ const MSG = {
     "tl.resumeFailed":"Auto Play could not start again: {error}",
     "sh.started":"Scout Hunter started · {players} player(s) on the list",
     "sh.stopped":"Scout Hunter stopped",
+    "sh.drainStarted":"Scout Hunter stopped scanning · {n} waiting player(s) are still signed when their window opens",
     "sh.bought":"{player} signed from {owner}'s Scout by {buyer} · {price} TK",
     "sh.listed":"{player} listed · {price} {currency}",
     "sh.fired":"{player} was not signed 5% off · fired (Auto Trade pricing)",
@@ -1751,9 +1877,22 @@ function msgText(t,code,params={},fallback=''){
     const m=MSG[t.lang]||MSG.en;
     return [ok.length?`${ok.map(r=>r.name).join(', ')} ${m['report.ok']}`:'',not.length?`${not.map(r=>`${r.name} (${outcomeText(t,r)})`).join(', ')} ${m['report.not']}`:''].filter(Boolean).join(' · ');
   }
+  if(code==='run.summary')return runSummaryText(t,params);
   const tpl=(MSG[t.lang]||MSG.en)[code];
   if(!tpl)return KNOWN_TEXT[fallback]?.[t.lang]||(t.lang==='tr'?legacyTr(fallback):t.lang==='fil'?(FIL[KNOWN_TEXT[fallback]?.en||fallback]??KNOWN_TEXT[fallback]?.en??fallback):fallback);
   return tpl.replace(/\{(\w+)\}/g,(_,k)=>fmtParam(k,params?.[k],t.lang));
+}
+// One batch line of a run (run-summary.cjs): "12 bought · 11 listed · 2 failed (Reason: …) [A, B]"
+function runSummaryText(t,{items=[],failN=0,reasons=[],names=[]}={}){
+  const m=MSG[t.lang]||MSG.en;const fill=(tpl,k,v)=>tpl.replace('{'+k+'}',typeof v==='number'?v.toLocaleString(LOCALE[t.lang]):v);
+  const parts=items.map(i=>fill(m['rs.'+i.k]||MSG.en['rs.'+i.k]||'{n} '+i.k,'n',i.n));
+  if(failN){
+    let f=fill(m['rs.failed'],'n',failN);
+    if(reasons.length)f+=' ('+fill(m['rs.reason'],'reason',reasons.length===1?reasons[0].r:reasons.map(r=>r.r+' ('+r.n+')').join(', '))+')';
+    if(names.length)f+=' ['+names.join(', ')+']';
+    parts.push(f);
+  }
+  return parts.join(' · ');
 }
 const outcomeText=(t,{outcome,details})=>`${t[`tournamentOutcome_${outcome}`]||outcome}${details?` · ${details}`:''}`;
 function tradeStatusText(t,rt){
@@ -2714,7 +2853,7 @@ function Activity({ state, t, refresh, toast }) {
   const openDay=async day=>{if(!day){setArchive(null);return}setArchBusy(true);try{setArchive({label:day,entries:await api.activityArchive.day(day)})}finally{setArchBusy(false)}};
   const searchAll=async()=>{if(!q.trim())return;setArchBusy(true);try{setArchive({label:'"'+q.trim()+'"',entries:await api.activityArchive.search(q)})}finally{setArchBusy(false)}};
   const exportReport=async()=>{try{const p=await api.activityArchive.exportReport();if(p)toast?.(t.activityExported,'success')}catch(e){toast?.(e.message,'error')}};
-  const source=archive?archive.entries:(state.activity||[]);
+  const source=archive?archive.entries:(state.activity||[]).filter(e=>!e.alertOnly);
   const ql=q.trim().toLocaleLowerCase('tr-TR');
   const activity=useMemo(()=>!ql||archive?source:source.filter(x=>`${x.accountName} ${x.taskName} ${x.message} ${x.code?msgText(t,x.code,x.params||{},x.message):''}`.toLocaleLowerCase('tr-TR').includes(ql)),[source,ql,archive]);
   const services=useMemo(()=>[...new Set(activity.map(item=>item.taskName).filter(Boolean))].sort(),[activity]);
@@ -2848,7 +2987,7 @@ export default function App(){
     // players Auto Buy / Scout Avcısı bought and still in their table (clearing the table clears it)
     autobuy:{n:(state.buy?.bought||[]).filter(e=>e.source==='auto').length,tone:'good',title:t.navBought}, // @strip(basic)
     hunter:{n:(state.buy?.bought||[]).filter(e=>e.source==='scout').length,tone:'good',title:t.navBought}, // @strip(basic)
-    activity:{n:(state.activity||[]).filter(e=>e.level==='error'&&Date.parse(e.at)>activitySeen).length,tone:'',title:t.navErrors}
+    activity:{n:(state.activity||[]).filter(e=>!e.alertOnly&&e.level==='error'&&Date.parse(e.at)>activitySeen).length,tone:'',title:t.navErrors}
   };
   return <div className="shell"><aside className="sidebar"><div className="brand"><div>DT</div><b>DreamTeam<span>Manager</span></b></div><nav>{nav.map(([head,items],gi)=><React.Fragment key={gi}>{head&&<small className="nav-group">{head}</small>}{items.map(([id,icon,label])=>{const so=id==='social'?state.social?.totals:null;const alert=so?(so.requests||0)+(so.unread||0):0;const b=navBadges[id];return <button key={id} className={page===id?'active':''} onClick={()=>setPage(id)} title={so?String(t.socialBadge||'').replace('{r}',so.requests||0).replace('{u}',so.unread||0):b?.title}><Icon name={icon}/><span className="nav-label">{label}{navRun[id]&&<i className="nav-run" aria-label={t.running}/>}</span>{alert>0?<i className="nav-badge">{alert>999?'999+':alert}</i>:so?.mail>0?<i className="nav-badge soft">!</i>:b?.n>0?<i className={`nav-badge ${b.tone}`}>{b.n>999?'999+':b.n}</i>:null}</button>})}</React.Fragment>)}</nav><StopAllButton state={state} t={t} toast={toast}/></aside><main>{state.globalPause?.active&&<div className="global-paused">⏸ {t.gpBanner} · {new Date(state.globalPause.at).toLocaleTimeString()}<button className="btn success small" onClick={()=>api.app.resumeAll().catch(e=>toast(e.message,'error'))}>▶ {t.gpResume}</button></div>}{state.gameHealth?.down&&<div className="game-down">⚠ {t.gameDown}{state.gameHealth.nextProbeAt?` · ${t.gameDownNext} ${new Date(state.gameHealth.nextProbeAt).toLocaleTimeString()}`:''} <button type="button" className="link-btn game-down-retry" onClick={()=>api.game?.probeNow?.().then(r=>{if(r?.down)toast(t.gameStillDown,'error')}).catch(e=>toast(e.message,'error'))}>{t.gameRetry}</button><small>{state.gameHealth.lastError}</small></div>}<PageBoundary key={page} lang={t.lang}>{page==='home'&&<HomePage state={state} t={t} go={setPage} msgText={msgText} toast={toast}/>} {page==='accounts'&&<Accounts state={state} t={t} refresh={refresh} toast={toast}/>}
   {page==='players'&&<PlayersPage key={'players:'+(subTab||'')} tab={subTab} state={state} t={t} toast={toast}/>} {page==='draft'&&<DraftPage state={state} t={t} toast={toast}/>}

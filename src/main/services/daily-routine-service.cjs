@@ -1,4 +1,5 @@
 const { GameSocket } = require('./game-socket.cjs');
+const { batchFor } = require('./batch-summary.cjs');
 const { handleInjury, InjuredError, injuryBlocked } = require('./injury-guard.cjs');
 const { WIDE, eachAtOnce, eachWithSocket } = require('./wide.cjs');
 // The routine's day turns at 19:10 TR (16:10 UTC); it runs at 19:12. Its own copy: the market's listing
@@ -104,6 +105,7 @@ class DailyRoutineService {
   constructor({ store, activity, sessions, onChanged, createSocket, fetchImpl = (...a) => fetch(...a), now = () => Date.now(), timing = {} }) {
     this.store = store;
     this.activity = activity;
+    this.batch = batchFor(activity, 'Daily routine', { idleMs: 90000, failOnly: true });
     this.sessions = sessions;
     this.onChanged = onChanged;
     this.createSocket = createSocket;
@@ -181,7 +183,14 @@ class DailyRoutineService {
     this.onChanged?.();
   }
 
+  // The per-account lines are only counted; the routine round writes ONE summary line
+  // ("12 succeeded, 3 failed · Reason: …") through this.batch (user 2026-12-03).
   _log(account, level, code, params, message) {
+    if (code === 'dr.done') this.batch.ok(account.name);
+    else if (/^dr\.\w+Failed$/.test(code) || code === 'dr.failed') this.batch.fail(account.name, params?.error);
+    else if (code === 'dr.partial') this.batch.fail(account.name, params?.failed);
+    // errors are never "counted-only" in the Activity service: count them here, the summary names them
+    if (level === 'error') { this.activity.tally?.(code, account.name, params); return; }
     this.activity.add({ level, accountId: account.id, accountName: account.name, code, params, message });
   }
 

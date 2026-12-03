@@ -612,7 +612,7 @@ async function pauseAll() {
   try { synthesis?.stop(); } catch {}
   try { chat?.stop(); } catch {}
   // Scout Hunter too; its saved "running" stays so Resume (or a restart after Resume) brings it back
-  const hunterWasRunning = Boolean(hunter?.snapshot()?.running);
+  const hunterWasRunning = Boolean(hunter?.snapshot()?.running || hunter?.snapshot()?.draining);
   if (hunterWasRunning) { try { hunter.stop({ remember: false }); } catch {} } // @strip(basic)
   globalPause = { at: new Date().toISOString(), autoPlay, resumeServices, hunter: hunterWasRunning };
   saveGlobalPause();
@@ -1183,6 +1183,7 @@ function initServices() {
     friendNet: new FriendNetwork({ store, sessions: gameSessions, activity, onChanged: emitState }),
     priceOf: (player, accountId) => { const r = autoTrade?._listPrice?.(player, accountId); return r ? (r.fire ? { fire: true } : { price: r.price, currency: r.currency, isDefault: r.isDefault }) : null; },
     recordListed: e => buy?.recordListed?.(e),
+    roleOf: accountRoleOf,
     isBusy: id => Boolean(autoTrade?.usesAccount?.(id)) || (engine?.workers?.get(id)?.status === 'running' && engine.workers.get(id).mode === 'browser')
   });
   // @strip-end
@@ -1742,9 +1743,11 @@ function registerIpc() {
   ipcMain.handle('hunter:update', async (_event, { playerId, patch }) => hunter.updateWatch(playerId, patch || {})); // @strip(basic)
   ipcMain.handle('hunter:remove', async (_event, ids) => hunter.removeWatch(ids || [])); // @strip(basic)
   ipcMain.handle('hunter:start', async (_event, opts) => hunter.start(opts || null)); // @strip(basic)
-  ipcMain.handle('hunter:stop', async () => hunter.stop()); // @strip(basic)
+  ipcMain.handle('hunter:stop', async (_event, opts) => hunter.stop({ keepWaiting: Boolean(opts?.keepWaiting) })); // @strip(basic)
   ipcMain.handle('hunter:clear-warnings', async () => hunter.clearWarnings()); // @strip(basic)
+  ipcMain.handle('hunter:clear-waiting', async () => hunter.clearWaiting()); // @strip(basic)
   ipcMain.handle('hunter:set-option', async (_event, patch) => hunter.setOption(patch || {})); // @strip(basic)
+  ipcMain.handle('hunter:set-accounts', async (_event, opts) => hunter.setAccounts(opts || {})); // @strip(basic)
   ipcMain.handle('hunter:set-refresh', async (_event, patch) => hunter.setRefresh(patch || {})); // @strip(basic)
   ipcMain.handle('bag:read', async (_event, { accountIds } = {}) => bag.read(Array.isArray(accountIds) ? accountIds : null));
   ipcMain.handle('bag:use', async (_event, { accountIds, itemId } = {}) => bag.use(Array.isArray(accountIds) ? accountIds : [], { itemId: itemId || null }));
@@ -1835,7 +1838,9 @@ function registerIpc() {
   ipcMain.handle('big3:bonus', async (_event, { accountId, type } = {}) => big3.setBonus(accountId, type));
   ipcMain.handle('office:status', async (_event, { accountIds, teamIds } = {}) => office.status(accountIds, { teamIds: teamIds || {} }));
   ipcMain.handle('office:select-coach', async (_event, { accountId, coachId }) => { await office.selectCoach(accountId, coachId); return office.snapshot(); });
-  ipcMain.handle('office:coach-tick', async (_event, { accountId }) => ({ result: await office.coachTick(accountId, { manual: true }), snapshot: office.snapshot() }));
+  ipcMain.handle('office:tactics-read', async (_event, { accountIds } = {}) => office.readTactics(accountIds));
+  ipcMain.handle('office:tactics-swap', async (_event, { accountIds } = {}) => ({ result: await office.tacticSwapMany(accountIds || []), snapshot: office.snapshot() }));
+  ipcMain.handle('office:coach-tick',async (_event, { accountId }) => ({ result: await office.coachTick(accountId, { manual: true }), snapshot: office.snapshot() }));
   ipcMain.handle('office:big3-tick', async (_event, { accountId, teamId }) => ({ result: await office.big3Tick(accountId, teamId, { manual: true }), snapshot: office.snapshot() }));
   ipcMain.handle('office:bonus', async (_event, { accountId, teamId, type }) => { await office.upgradeBonus(accountId, teamId, type); return office.snapshot(); });
   ipcMain.handle('office:active', async (_event, { accountId, on }) => { await office.setActive(accountId, Boolean(on)); return office.snapshot(); });
@@ -2093,7 +2098,7 @@ async function shutdownServices() {
     () => tower?.stop(),
     () => dataCleanup?.stop(),
     () => gameHealth?.shutdown(),
-    () => activity?.flushArchive(),
+    () => { activity?.flushBatches(); activity?.flushArchive(); },
     () => synthesis?.stop(),
     () => buy?.shutdown(),
     () => tournament?.shutdown(),

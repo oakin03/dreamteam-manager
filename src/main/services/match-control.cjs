@@ -24,7 +24,8 @@ const { eachAtOnce } = require('./wide.cjs');
 //   No bench: timeouts only, never in the first half (props may be used at halftime). Fouls ignored.
 //   The match always ends with the aces. Tactics: when not far behind and not winning easily, our
 //   defense switches to the one that beats their offense, our offense to the one that beats their
-//   defense (one at a time, both in a timeout).
+//   defense (one at a time, both in a timeout), at our highest level, and kept until the opponent
+//   changes that tactic.
 const SCAN_MS = 8000;
 const SUB_GAP_MS = 6000;
 const STRATEGY_GAP_MS = 6500;
@@ -50,7 +51,20 @@ const MODES = ['tournament', 'professional', 'tower', 'ascent', 'goup', 'boss', 
 const SLOTS = ['PG', 'SG', 'SF', 'PF', 'C'];
 const GROUP = { PG: 'G', SG: 'G', SF: 'F', PF: 'F', C: 'B' };
 
-const secondsOf = t => { const m = String(t || '').match(/(\d+):(\d+)/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+// getUserStrategies items: {name, learned, level BASE..MASTER, scale 1..2, matchBoost, experience,
+// beats[], losesTo[]} (live 2026-12-03). The learned ones that beat `beatName`, best first: the
+// highest level (the Coach trains these levels), then the bigger boost, then more experience.
+const LEVELS = ['BASE', 'PRIMARY', 'SUPERIOR', 'EXPERT', 'SUPERFINE', 'MASTER'];
+function counterOptions(list, beatName) {
+  const rank = s => [Number(s.scale) || 1, LEVELS.indexOf(String(s.level || '').toUpperCase()), Number(s.matchBoost) || 0, Number(s.experience) || 0];
+  return (list || []).filter(x => x.learned !== false && (x.beats || []).includes(beatName)).sort((a, b) => {
+    const ra = rank(a), rb = rank(b);
+    for (let i = 0; i < ra.length; i++) if (ra[i] !== rb[i]) return rb[i] - ra[i];
+    return 0;
+  });
+}
+
+const secondsOf = t =>{ const m = String(t || '').match(/(\d+):(\d+)/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
 const positionsOf = p => String(p?.position || '').toUpperCase().split('/').map(s => s.trim()).filter(Boolean);
 // how well a player fits a slot: his first position 3, the second 2, the same group 1
 function fit(position, slot) {
@@ -287,6 +301,10 @@ class Controller {
     this.acesBack = true;
   }
 
+  // The opponent's tactics come in every matchUpdate (opponentTeam.strategies {offense, defense}),
+  // so no browser and no extra request is needed. Against each of them our counter (the strategy
+  // whose `beats` has it) at our highest level; then we hold it until the opponent changes that
+  // tactic (user 2026-12-03). this.countered[type] = the opponent tactic our `type` already answers.
   async _tactics(mine, theirs) {
     if (!this.strategies || !theirs) return;
     const now = this.mgr.now();
@@ -295,14 +313,17 @@ class Controller {
     if (diff < -FAR_BEHIND || diff >= EASY_LEAD) return;
     const their = theirs.strategies || {};
     const ours = mine.strategies || {};
-    const counter = (list, beatName) => (list || []).filter(x => x.learned !== false && (x.beats || []).includes(beatName));
+    this.countered ||= {};
     const tryOne = async (type, list, theirsName) => {
-      if (!theirsName) return false;
+      if (!theirsName || this.countered[type] === theirsName) return false;
       const cur = ours[type]?.name;
-      const options = counter(list, theirsName);
-      if (!options.length || options.some(o => o.name === cur)) return false;
-      const pick = options.sort((a, b) => (b.scale || 1) - (a.scale || 1))[0];
+      const options = counterOptions(list, theirsName);
+      if (!options.length) return false;
+      // already on a counter (ours or the game's choice): keep it, no change
+      if (options.some(o => o.name === cur)) { this.countered[type] = theirsName; return false; }
+      const pick = options[0];
       this._emit('setActiveStrategyLiveStat', { userId: this.userId, matchId: this.match.match_id, strategyType: type, strategy: { ...pick, isActive: true } });
+      this.countered[type] = theirsName;
       this.lastStrategyAt = now;
       this.strategyChanges += 1;
       this._log('info', 'strategy', { type, name: pick.name, vs: theirsName }, `Rotation: ${type} tactic → ${pick.name} (beats ${theirsName})`);
@@ -444,4 +465,4 @@ class MatchControl {
   }
 }
 
-module.exports = { MatchControl, Controller, assignBench, fit, secondsOf, MODE_OF_TYPE, MODES };
+module.exports = { MatchControl, Controller, assignBench, fit, secondsOf, counterOptions, MODE_OF_TYPE, MODES };

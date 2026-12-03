@@ -38,7 +38,7 @@ function setup({ accounts, boards, friends, funds, watch, attempts = {}, items =
   const profile = { mainAccountId: 'M', accounts: Object.fromEntries(accounts.map(a => [a.id, { userId: 'u' + a.id, level: a.level }])) };
   let data = { watch, running: false, warnings: [], ...(refresh ? { refresh } : {}), ...extra };
   const store = {
-    getAccounts: () => accounts.map(a => ({ id: a.id, name: a.id })),
+    getAccounts: () => accounts.map(a => ({ id: a.id, name: a.id, ...(a.role ? { role: a.role } : {}) })),
     getAccountProfile: () => profile,
     getScoutHunter: () => data, saveScoutHunter: v => { data = JSON.parse(JSON.stringify(v)); },
     getPlayersData: () => ({ players: [] })
@@ -190,6 +190,10 @@ test('scout hunter: a friend Scout outside its 10-minute window → waits (no re
   assert.deepEqual(h.signed, [['B', 'uA', 'p1']]);
   assert.equal(h.svc.snapshot().waiting.length, 0);
   assert.equal(h.listed.length, 1);
+  const opened = h.svc.snapshot().opened;
+  assert.equal(opened.length, 1, 'stays 10 minutes in the table with its result');
+  assert.equal(opened[0].result, 'signed');
+  assert.ok(opened[0].until > Date.now() + 9 * 60e3);
 });
 
 test('scout hunter: when the window opens and the player is gone, it leaves the waiting table (nothing signed)', async () => {
@@ -202,6 +206,7 @@ test('scout hunter: when the window opens and the player is gone, it leaves the 
   clearInterval(h.svc.timer); clearTimeout(h.svc.waitTimer);
   assert.equal(h.signed.length, 0);
   assert.equal(h.svc.snapshot().waiting.length, 0);
+  assert.equal(h.svc.snapshot().opened[0]?.result, 'gone');
 });
 
 test('scout hunter: the game still refuses (window not open) → it goes back to waiting, not to the warnings', async () => {
@@ -244,4 +249,50 @@ test('scout hunter: a buyer that may not list hands the player to a lister, whic
   const bad = await run(null);
   assert.ok(!bad.calls.some(c => c[0] === 'market:sellPlayer'), 'not listed on a non-lister');
   assert.equal(bad.data().warnings[0]?.reason, 'error');
+});
+
+test('scout hunter: roles — only accounts of the chosen work roles are read; the role choice replaces the old account lists', async () => {
+  const h = setup({ accounts: [{ id: 'A', level: 15, role: 'spender' }, { id: 'C', level: 20, role: 'dummy' }, { id: 'M', level: 40 }], boards: { uA: [P('p1')], uC: [P('p1')] }, friends: {}, funds: { A: 1000, C: 1000 }, watch: [W('p1')] });
+  h.svc.setAccounts({ work: ['A'] });
+  const snap = h.svc.setAccounts({ workRoles: ['dummy'] });
+  assert.equal(snap.work, null);
+  assert.deepEqual(snap.workRoles, ['dummy']);
+  h.svc.setAccounts({ listerRoles: [] });
+  clearInterval(h.svc.timer); h.svc.timer = null;
+  assert.throws(() => h.svc.start(), /at least one role/, 'an empty role list cannot start');
+  h.svc.setAccounts({ listerRoles: null });
+  h.svc.timer = setInterval(() => {}, 1e9);
+  await h.svc.tick();
+  clearInterval(h.svc.timer);
+  assert.ok(h.calls.some(c => c[0] === 'getFreeAgent' && c[1] === 'uC'));
+  assert.ok(!h.calls.some(c => c[0] === 'getFreeAgent' && c[1] === 'uA'), "a spender's Scout is not read");
+});
+
+test('scout hunter: Stop with "sign the waiting ones" — no scanning, the waiting player is signed at its window, then it stops by itself', async () => {
+  const h = setup({ accounts: [{ id: 'A', level: 15 }, { id: 'B', level: 35 }, { id: 'M', level: 40 }], boards: { uA: [P('p1')] }, friends: { uB: ['uA'] }, funds: { A: 10, B: 1000 }, watch: [W('p1', true)], cooldownMs: 30 * 60e3 });
+  await h.svc.tick();
+  assert.equal(h.svc.snapshot().waiting.length, 1);
+  const s = h.svc.stop({ keepWaiting: true });
+  assert.equal(s.running, false);
+  assert.equal(s.draining, true);
+  assert.equal(h.data().draining, true);
+  const d = h.data(); d.waiting[0].opensAt = Date.now() - 1; h.svc._save(d);
+  await h.svc._runWaiting();
+  clearTimeout(h.svc.waitTimer);
+  assert.deepEqual(h.signed, [['B', 'uA', 'p1']]);
+  assert.equal(h.svc.snapshot().draining, false, 'stops by itself when the list is empty');
+  assert.equal(h.data().draining, false);
+});
+
+test('scout hunter: Stop without keeping → the waiting list stays and the next Start looks at it first', async () => {
+  const h = setup({ accounts: [{ id: 'A', level: 15 }, { id: 'B', level: 35 }, { id: 'M', level: 40 }], boards: { uA: [P('p1')] }, friends: { uB: ['uA'] }, funds: { A: 10, B: 1000 }, watch: [W('p1', true)], cooldownMs: 30 * 60e3 });
+  await h.svc.tick();
+  h.svc.stop();
+  assert.equal(h.svc.snapshot().waiting.length, 1, 'kept');
+  const d = h.data(); d.waiting[0].opensAt = Date.now() - 1; h.svc._save(d);
+  h.svc.start();
+  for (let i = 0; i < 100 && !h.signed.length; i++) await new Promise(r => setTimeout(r, 20));
+  h.svc.stop();
+  clearTimeout(h.svc.waitTimer);
+  assert.deepEqual(h.signed, [['B', 'uA', 'p1']]);
 });

@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { GameSocket } = require('./game-socket.cjs');
 const { WIDE, eachAtOnce, eachWithSocket } = require('./wide.cjs');
+const { RunSummary } = require('./run-summary.cjs');
 const { OwnedSwap, isOwnedError } = require('./owned-swap.cjs');
 const { pageSizeOf, isLastPage } = require('./market-pages.cjs');
 
@@ -101,6 +102,18 @@ function affordableCurrencies(rows, order, balances) {
 }
 // @strip-end
 
+const SUMMARY_MAP = {
+  'by.bought': 'bought', 'by.converted': 'converted', 'by.listed': 'listed', 'by.parked': 'listed', 'by.fired': 'fired',
+  'by.buyFailed': { fail: p => p.error, who: p => p.name },
+  'by.parkFailed': { fail: p => p.error, who: p => p.name },
+  'by.convertFailed': { fail: p => p.error, who: p => p.name },
+  'by.sellFailed': { fail: p => p.error, who: p => p.name },
+  'by.unlistFailed': { fail: p => p.error, who: p => p.name },
+  'by.fireFailed': { fail: p => p.error, who: p => p.name },
+  'by.bulkNoFunds': { fail: () => 'not enough funds', who: p => p.name },
+  'by.bulkNoCard': { fail: () => 'already in the roster', who: p => p.name },
+  'os.failed': { fail: p => p.error, who: p => p.name }
+};
 class BuyService {
   constructor({ store, activity, sessions, accountProfile, onChanged, onAttention, onScan, onBought = null, pauseAccount = null, gameHealth = null, createSocket, now = () => Date.now(), timing = {}, checkCooldown = true }) {
     this.checkCooldown = checkCooldown;
@@ -136,7 +149,15 @@ class BuyService {
   _accounts() { return this.store.getAccounts(); }
   _name(id) { return this._accounts().find(a => a.id === id)?.name || id; }
   _userId(id) { return this.store.getAccountProfile?.()?.accounts?.[id]?.userId || null; }
+  // per-item entries are only counted; each task (Auto Buy / Trading Hall) also feeds ONE summary line (30 min at most, a final one when a run ends)
+  _sum(taskName) {
+    this.sums ||= new Map();
+    if (!this.sums.has(taskName)) this.sums.set(taskName, new RunSummary({ everyMs: 30 * 60 * 1000, now: this.now, log: (level, message, code, params) => this.activity.add({ level, taskName, code, params, message }) }));
+    return this.sums.get(taskName);
+  }
   _log(level, code, params, message, accountId = null, taskName = 'Auto Buy') {
+    this._sum(taskName).note(SUMMARY_MAP, code, params || {});
+    if (code === 'by.bulkDone' || /^ab\.(stopped|failed|allBought|noFunds)$/.test(code)) this._sum(taskName).flush();
     this.activity.add({ level, accountId, accountName: accountId ? this._name(accountId) : '', taskName, code, params, message });
   }
 
@@ -421,7 +442,7 @@ class BuyService {
     const r = await this._makeCall(conn, entry.playerId);
     if (!r?.success) {
       const message = r?.message || r?.error || 'unknown reply';
-      this._log('error', 'by.convertFailed', { name: entry.name, error: message }, `${entry.name} could not be turned into a card · ${message}`, entry.accountId, task);
+      this._log('warning', 'by.convertFailed', { name: entry.name, error: message }, `${entry.name} could not be turned into a card · ${message}`, entry.accountId, task);
       return false;
     }
     const data = this._data();
@@ -482,7 +503,7 @@ class BuyService {
       entry.state = 'owned';
       this._save(data);
       const message = r?.message || 'unknown reply';
-      this._log('error', 'by.sellFailed', { name: entry.name, error: message }, `${entry.name} could not be listed · ${message}`, entry.accountId, task);
+      this._log('warning', 'by.sellFailed', { name: entry.name, error: message }, `${entry.name} could not be listed · ${message}`, entry.accountId, task);
       throw new Error(message);
     }
     Object.assign(entry, { state: 'listed', listPrice: p, listCurrency: currency, listedAt: new Date(this.now()).toISOString() });
@@ -523,7 +544,7 @@ class BuyService {
         const r = await this._makeCall(conn, entry.playerId);
         if (!r?.success) {
           const message = r?.message || r?.error || 'unknown reply';
-          this._log('error', 'by.convertFailed', { name: entry.name, error: message }, `${entry.name} could not be turned into a card · ${message}`, entry.accountId, task);
+          this._log('warning', 'by.convertFailed', { name: entry.name, error: message }, `${entry.name} could not be turned into a card · ${message}`, entry.accountId, task);
           throw new Error(message);
         }
         const data = this._data();

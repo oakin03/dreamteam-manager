@@ -1,5 +1,6 @@
 const { GameSocket } = require('./game-socket.cjs');
 const { eachAtOnce } = require('./wide.cjs');
+const { batchFor } = require('./batch-summary.cjs');
 
 // Daily Rewards (the Stadium gift, 6 tiers a day with a timer between them) are
 // collected over the game socket while Auto Play runs for an account, and (setting
@@ -143,6 +144,8 @@ class DailyRewardService {
     this.active = new Set();
     this.monitor = null;
     this.kickLogAt = new Map();
+    // ONE line per claim wave (user 2026-12-03): "Daily Reward collected 5/6 · 1140 succeeded, 5 failed · Reason: …"
+    this.batch = batchFor(activity, 'Daily Reward', { base: 'dw', prefixEn: 'Daily Reward collected {tier}/6 · ' });
     for (const [id, hold] of Object.entries(this.store.getDailyRewards()?.accounts || {})) {
       if (Date.parse(hold?.nextAt) > this.now()) this.showDailyHold(id, hold);
     }
@@ -159,6 +162,10 @@ class DailyRewardService {
   }
 
   log(account, level, code, params, message) {
+    // per-account results feed the wave summary (this.batch); the per-account lines are only counted
+    if (code === 'dw.claimed') this.batch.ok(account.name, { tier: params?.tier });
+    else if (code === 'dw.failed' || code === 'dw.refused') this.batch.fail(account.name, params?.error);
+    if (code === 'dw.failed') { this.activity.tally?.(code, account.name, params); return; }
     this.activity.add({ level, accountId: account.id, accountName: account.name, taskName: 'Daily Reward', code, params, message });
   }
 
@@ -334,13 +341,7 @@ class DailyRewardService {
         if (!this.inStep(id, leaderNextAt, r)) { own++; this.startWorker(id); }
       });
       if (signal.aborted) return;
-      const claimed = this.claimTotal - before;
-      if (claimed > 0 || own > 0) {
-        this.activity.add({
-          level: 'success', taskName: 'Daily Reward', code: 'dw.wave', params: { claimed, accounts: others.length + 1, own },
-          message: `Daily Reward wave · ${claimed} claimed on ${others.length + 1} account(s)${own ? ` · ${own} with a timer of their own` : ''}`
-        });
-      }
+      // the wave's result is written by this.batch (one line when the accounts are done)
       const until = Date.parse(this.states.get(leaderId)?.nextAt) || (this.now() + result.delayMs);
       await this.groupSleep(Math.max(1000, until - this.now()), signal, leaderId);
     }
@@ -510,6 +511,7 @@ class DailyRewardService {
   }
 
   async stop() {
+    this.batch.flush();
     if (this.monitor) clearInterval(this.monitor);
     this.monitor = null;
     for (const worker of this.workers.values()) worker.controller.abort();

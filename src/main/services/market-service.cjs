@@ -1,6 +1,16 @@
 const { GameSocket } = require('./game-socket.cjs');
 const { WIDE, eachAtOnce, eachWithSocket } = require('./wide.cjs');
 const { OwnedSwap } = require('./owned-swap.cjs');
+const { RunSummary } = require('./run-summary.cjs');
+
+// per-sale / per-listing entries are only counted; a job's end writes ONE summary line (30 min at most when no job end comes)
+const SUMMARY_MAP = {
+  'mk.claimed': 'claimed', 'mk.relisted': 'relisted',
+  'mk.claimFailed': { fail: p => p.message, who: p => p.name },
+  'mk.relistOwned': { fail: p => p.message, who: p => p.name },
+  'mk.relistRemoveFailed': { fail: p => p.message, who: p => p.name },
+  'mk.relistSellFailed': { fail: p => p.message, who: p => p.name }
+};
 
 // Market (City -> Market building) without a browser: everything below is the
 // game's own /socket/ traffic, captured from the page.
@@ -142,7 +152,11 @@ class MarketService {
   }
 
   log(account, level, message, code = null, params = null) {
+    if (code) this._summary().note(SUMMARY_MAP, code, params || {});
     this.activity.add({ level, accountId: account?.id || 'market', accountName: account?.name || '', taskName: 'Market', message, code, params });
+  }
+  _summary() {
+    return this.sum ||= new RunSummary({ everyMs: 30 * 60 * 1000, log: (level, message, code, params) => this.activity.add({ level, accountId: 'market', taskName: 'Market', code, params, message }) });
   }
 
   // ---------- plumbing ----------
@@ -194,6 +208,7 @@ class MarketService {
       }
       return results;
     } finally {
+      this._summary().flush();
       this.job = null;
       this.onChanged?.();
     }
@@ -557,7 +572,7 @@ class MarketService {
     } else {
       const message = listed?.message || 'unknown reply';
       this._setRelistRow(row.ticketId, { state: 'removedNotListed', message });
-      this.log(account, 'error', `${row.name} was removed but could not be listed again · ${message}. The player is back in the roster.`, 'mk.relistSellFailed', { name: row.name, message });
+      this.log(account, 'warning', `${row.name} was removed but could not be listed again · ${message}. The player is back in the roster.`, 'mk.relistSellFailed', { name: row.name, message });
     }
   }
 

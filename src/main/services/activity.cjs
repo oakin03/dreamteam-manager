@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { RunSummary, BATCH_MAP, FLUSH_RE } = require('./run-summary.cjs');
 const fs = require('fs');
 const path = require('path');
 
@@ -35,12 +36,26 @@ const TALLY_ONLY = new Set([
   'at2.opened', 'at2.signed', 'at2.friendSigned', 'at2.spenderSigned', 'at2.secretSigned', 'at2.converted', 'at2.traded', 'at2.callback', 'at2.sideTurn', 'at2.leftForSpender', 'at2.listed', 'fn.added', 'fn.progress',
   'sh.queued', 'sh.waitDropped', 'inj.friendWindow',
   'sc.stopped', 'sc.restarted', 'ml.claimed', 'bp.claimed', 'b3.started', 'b3.bonus', 'eq.crafted', 'eq.eventReward',
-  'tl.autoResumed', 'tn.waitLookOn', 'tn.waitBlank', 'tn.accountDone'
+  'tl.autoResumed', 'tn.waitLookOn', 'tn.waitBlank', 'tn.accountDone',
+  'of.tacticOffNext', 'of.tacticDefNext', 'of.tacticOffCoach', 'of.tacticDefCoach'   // per-account tactic swaps (of.tacticsDone stays)
 ]);
 // an Auto Play pause / restart around another service, on every account (…pausedTask, …resumedTask,
 // …servicePaused, …serviceResumed): counted only
 const TALLY_SUFFIX = /\.(pausedTask|resumedTask|servicePaused|serviceResumed)$/;
+// user 2026-12-03: the Daily routine's per-account lines (dr.*; its errors are counted by the service
+// itself and summarized in its round line) and other per-account steps: counted only
+const TALLY_PREFIX = code => code.startsWith('dr.');
+for (const code of ['dw.refused', 'dw.busy', 'dw.failed', 'gu.cancelled', 'tn.registered', 'inj.viewOpened', 'st.updated', 'ac.ok', 'b3.rebuilt', 'qz.already', 'qz.answerFailed', 'qz.relearned', 'qz.claimFailed']) TALLY_ONLY.add(code);
+// per-account failures that a service reports as an error / warning line: counted, and summarized in ONE
+// line per wave per service ("77 failed (A, B) · Reason: …", batch-summary.cjs). code -> params key of the reason
+const FAIL_BATCH = {
+  'pvp.failed': 'error', 'tw.failed': 'error', 'gu.failed': 'error', 'b3.failed': 'error', 'of.autoFailed': 'error',
+  'qz.failed': 'error', 'ac.failed': 'error', 'ac.unexpected': 'error', 'pvp.inactive': 'error', 'tw.salaryCap': 'error',
+  'bo.failed': 'error', 'ea.failed': 'error', 'pf.failed': 'error', 'bo.startFailed': 'error', 'ea.startFailed': 'error', 'pf.startFailed': 'error'
+};
+const { batchFor, normalizeReason } = require('./batch-summary.cjs');
 const TALLY_FLUSH_MS = 10000;
+const BATCH_EVERY_MS = 30 * 60 * 1000;
 const trDay = (ms = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date(ms));
 
 class ActivityService {
@@ -61,8 +76,22 @@ class ActivityService {
 
   // `code` + `params` let the page show the entry in the selected language;
   // `message` stays as the English fallback.
-  add({ level = 'info', accountId = null, accountName = '', taskId = null, taskName = '', message, alertType = null, code = null, params = null }) {
-    if (code && (TALLY_ONLY.has(code) || TALLY_SUFFIX.test(code)) && level !== 'error') { this.tally(code, accountName, params); return; }
+  add({ level = 'info', accountId = null, accountName = '', taskId = null, taskName = '', message, alertType = null, code = null, params = null, alertOnly = false }) {
+    if (code && FAIL_BATCH[code]) {
+      this.tally(code, accountName, params);
+      this.failBatches ||= new Map();
+      if (!this.failBatches.has(taskName)) this.failBatches.set(taskName, batchFor(this, taskName, { failOnly: true, normalize: normalizeReason }));
+      this.failBatches.get(taskName).fail(accountName, params?.[FAIL_BATCH[code]] ?? message);
+      return;
+    }
+    // user 2026-12-03: one summary line per run instead of one line per item. Codes of BATCH_MAP are only counted
+    // and feed a per-service summary (written when a run ends, at most every 30 min otherwise).
+    if (code && FLUSH_RE.test(code) && this.batches?.has(taskName)) this.batches.get(taskName).flush();
+    if (code && (TALLY_ONLY.has(code) || BATCH_MAP[code] || TALLY_SUFFIX.test(code) || TALLY_PREFIX(code)) && level !== 'error') {
+      this.tally(code, accountName, params);
+      if (BATCH_MAP[code] && BATCH_MAP[code] !== true) this._batch(taskName || code.split('.')[0]).note(BATCH_MAP, code, params || {});
+      return;
+    }
     const settings = this.store.getSettings();
     const max = Number(settings.maxActivityEntries || 500);
     const items = this.store.getActivity();
@@ -76,12 +105,26 @@ class ActivityService {
       taskName,
       message: String(message),
       alertType: alertType || null,
-      ...(code ? { code, params: params || {} } : {})
+      ...(code ? { code, params: params || {} } : {}),
+      ...(alertOnly ? { alertOnly: true } : {})
     };
     items.unshift(entry);
     this.store.saveActivity(items.slice(0, max));
-    this._archive(entry);
+    if (!alertOnly) this._archive(entry); // an alert-only entry just opens the page's alert window
     this.onChanged?.();
+  }
+
+  _batch(taskName) {
+    this.batches ||= new Map();
+    if (!this.batches.has(taskName)) this.batches.set(taskName, new RunSummary({ everyMs: BATCH_EVERY_MS, log: (level, message, code, params) => this.add({ level, taskName, code, params, message }) }));
+    return this.batches.get(taskName);
+  }
+
+  // writes the pending summaries now (app shutdown)
+  flushBatches() {
+    for (const b of this.batches?.values() || []) b.flush();
+    for (const b of this.failBatches?.values() || []) b.flush();
+    for (const b of this.serviceBatches || []) b.flush();
   }
 
   clear() {

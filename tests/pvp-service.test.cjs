@@ -7,7 +7,7 @@ const { PvpService } = require('../src/main/services/pvp-service.cjs');
 // `closeAfter` closes the arena after that many finds in total.
 function fakeGame({ users, matchPolls = 2, closeAfter = Infinity, active = true }) {
   const calls = [];
-  const st = { active, finds: 0, users: Object.fromEntries(Object.entries(users).map(([k, v]) => [k, { attempts: v.attempts, match: null, left: 0, other: v.otherMatch || 0, refuse: v.refuse || 0 }])) };
+  const st = { active, finds: 0, users: Object.fromEntries(Object.entries(users).map(([k, v]) => [k, { attempts: v.attempts, match: null, left: 0, other: v.otherMatch || 0, refuse: v.refuse || 0, unreg: v.unreg || 0, free: v.free || 0 }])) };
   const sim = (event, p) => {
     const u = st.users[p.userId];
     if (event === 'getUserActiveMatch') {
@@ -19,10 +19,12 @@ function fakeGame({ users, matchPolls = 2, closeAfter = Infinity, active = true 
       return { success: true, match: u.match };
     }
     if (event === 'findPvpMatch') {
+      if (u.unreg > 0) { u.unreg--; return { success: false, message: 'You are not logged in. Please refresh the page and try again.' }; }
       if (u.refuse > 0) { u.refuse--; return { success: false, message: 'You are already in a match' }; }
       if (!st.active) return { success: false, message: 'PVP Arena is not active' };
       if (u.attempts <= 0) return { success: false, message: 'No attempts remaining' };
-      u.attempts--; st.finds++;
+      if (u.free > 0) u.free--; else u.attempts--;
+      st.finds++;
       if (st.finds >= closeAfter) st.active = false;
       u.match = { match_id: 'pvp-' + st.finds, type: 'PVPARENA', status: 'started' }; u.left = matchPolls;
       return { success: true, matchId: u.match.match_id, server: 1 };
@@ -57,7 +59,7 @@ function service(game, accounts) {
   const svc = new PvpService({
     store, activity: { add: e => logs.push(e) }, onChanged() {},
     sessions: { get: async a => ({ userId: 'u-' + a.id, cookieHeader: 'session=x' }), invalidate() {} },
-    createSocket: game.createSocket, timing: { pollMs: 1, appearGraceMs: 200 }
+    createSocket: game.createSocket, timing: { pollMs: 1, appearGraceMs: 200, matchMinMs: 0, registerWaitMs: 1 }
   });
   return { svc, logs, report: () => report };
 }
@@ -70,7 +72,8 @@ test('PVP plays every account until its attempts are used up, then reports', asy
   assert.equal(game.st.users['u-a'].attempts, 0);
   // Finding a match uses the cookie; reads do not.
   assert.ok(game.calls.filter(c => c.event === 'findPvpMatch').every(c => c.cookie));
-  assert.ok(game.calls.filter(c => c.event === 'getUserPVPMatch').every(c => !c.cookie));
+  // the end of a match is watched on the account's own (signed-in) sim socket
+  assert.ok(game.calls.filter(c => c.event === 'getUserPVPMatch').every(c => c.cookie));
   assert.ok(logs.some(l => l.code === 'pvp.summary' && l.params.done === 2 && l.params.played === 4));
   assert.equal(svc.snapshot().running, false);
 });
@@ -121,4 +124,44 @@ test('status reads arena state and attempts per account without logging in', asy
   assert.deepEqual(st.attempts, { a: 7, b: 0 });
   assert.ok(game.calls.every(c => !c.cookie));
   assert.deepEqual(svc.snapshot().status.attempts, { a: 7, b: 0 });
+});
+
+test('many accounts share the arena read and read their attempts only at the start and at 0', async () => {
+  const users = {}, accounts = [];
+  for (let i = 0; i < 30; i++) { users['u-' + i] = { attempts: 3 }; accounts.push([String(i), 'Trophy' + i]); }
+  const game = fakeGame({ users });
+  const { svc, report } = service(game, accounts);
+  await svc.runAndWait(accounts.map(a => a[0]));
+  assert.ok(report().rows.every(r => r.status === 'done' && r.played === 3));
+  // was 1 + 3 per account (start + after every match) and one arena read before every find
+  assert.equal(game.calls.filter(c => c.event === 'getUserBasicInfo').length, 60);
+  assert.ok(game.calls.filter(c => c.event === 'getPvpArenaStatus').length <= 3);
+  // attempt reads are spread over a few connections, not one
+  assert.ok(game.calls.filter(c => c.path === '/socket/' && c.event === 'getUserBasicInfo').length > 0);
+});
+
+test('a match the game did not count is played again after the check at 0', async () => {
+  const game = fakeGame({ users: { 'u-a': { attempts: 2, free: 1 } } });
+  const { svc, report } = service(game, [['a', 'Trophy3']]);
+  await svc.runAndWait(['a']);
+  assert.deepEqual(report().rows.map(r => [r.status, r.played, r.attemptsLeft]), [['done', 3, 0]]);
+});
+
+test('"not logged in" on a fresh sim socket: register again and retry once, not counted', async () => {
+  const game = fakeGame({ users: { 'u-a': { attempts: 2, unreg: 1 } } });
+  const { svc, logs, report } = service(game, [['a', 'Trophy3']]);
+  await svc.runAndWait(['a']);
+  assert.deepEqual(report().rows.map(r => [r.status, r.played]), [['done', 2]]);
+  assert.ok(!logs.some(l => l.code === 'pvp.findFailed'));
+  assert.ok(game.calls.filter(c => c.path === '/simulation-socket/' && c.event === 'register').length >= 1);
+});
+
+test('the arena state pushed by the game is used without a read', async () => {
+  const game = fakeGame({ users: { 'u-a': { attempts: 1 } } });
+  const { svc } = service(game, [['a', 'Trophy3']]);
+  const anon = await svc._anon();
+  anon.socket.listeners('pvpArenaStatusChanged').forEach(fn => fn({ isActive: false }));
+  assert.equal(await svc._arenaActive(), false);
+  assert.equal(game.calls.filter(c => c.event === 'getPvpArenaStatus').length, 0);
+  svc._closeShared();
 });

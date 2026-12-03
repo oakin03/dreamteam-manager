@@ -101,6 +101,7 @@ test('Sixth claim holds the account until the reset and survives a restart', asy
   assert.ok(events.some(e => e.code === 'dw.completed'));
   const saved = store.getDailyRewards().accounts.main;
   assert.equal(saved.reason, 'completed');
+  store.flush(); // the app writes pending saves on quit
   const restarted = service(new AppStore(dir));
   assert.equal(restarted.snapshot().main.status, 'completed');
 });
@@ -195,9 +196,11 @@ test('One leader waits; at its timer everybody claims at once, an account out of
   assert.deepEqual([...world.claims].sort(), ['u-a', 'u-b', 'u-m'], 'everybody ready claimed once');
   assert.equal(svc.leaderId, 'a');
   assert.deepEqual([...svc.workers.keys()], ['c'], 'the account on another timer waits on its own');
-  const wave = events.find(e => e.code === 'dw.wave');
-  assert.ok(wave && wave.params.claimed === 3 && wave.params.own === 1);
-  assert.equal(events.filter(e => e.code === 'dw.wave').length, 1, 'one summary line per wave');
+  svc.batch.flush();
+  const sum = events.filter(e => e.code === 'dw.sumOk');
+  assert.equal(sum.length, 1, 'one summary line per wave');
+  assert.equal(sum[0].message, 'Daily Reward collected 1/6 · 3 succeeded');
+  assert.deepEqual([sum[0].params.ok, sum[0].params.tier], [3, 1]);
   assert.ok(!events.some(e => ['dw.refused', 'dw.failed', 'dw.busy'].includes(e.code)));
   assert.equal(svc.snapshot().m.status, 'waiting');
   await svc.stop();

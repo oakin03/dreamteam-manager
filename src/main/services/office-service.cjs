@@ -40,12 +40,38 @@ const LEVELS = ['BASE', 'PRIMARY', 'SUPERIOR', 'EXPERT', 'SUPERFINE', 'MASTER'];
 
 function trainable(strategy) { return Boolean(strategy?.trainable) && !strategy?.maxed; }
 
+// Tactics (strategies) gain XP from matches; at SUPERFINE (4000 XP) a match gives them nothing more.
+// setActiveStrategy {userId, strategyId} (verified live 2026-12-03 on a cookie-only socket, no register)
+// answers with the event strategiesUpdated {offense[], defense[]} (or strategyActivationError).
+const TACTIC_MAX_XP = 4000;
+const TACTIC_AUTO_MS = 6 * 60 * 60 * 1000;
+const tacticMaxed = s => Boolean(s) && (Number(s.xp ?? s.experience) >= TACTIC_MAX_XP || LEVELS.indexOf(s.level) >= LEVELS.indexOf('SUPERFINE'));
+
+// What to activate per side. Active tactic maxed -> the learned, not maxed tactic of the same side with the
+// MOST XP (it maxes soonest). Every learned tactic of the side maxed -> the tactic of the chosen coach itself
+// (and it stays there). A side with no active tactic, or an active one still gaining XP, is left alone.
+function planTacticSwap(strategies, coach) {
+  const plan = {};
+  for (const side of ['offense', 'defense']) {
+    const list = (strategies?.[side] || []).filter(s => s.learned !== false);
+    const active = list.find(s => s.active ?? s.isActive);
+    const xp = s => Number(s.xp ?? s.experience) || 0;
+    if (!active || !tacticMaxed(active)) { plan[side] = null; continue; }
+    const open = list.filter(s => !tacticMaxed(s)).sort((a, b) => xp(b) - xp(a));
+    if (open.length) { plan[side] = { from: active, to: open[0], why: 'next' }; continue; }
+    const own = coach?.[side]?.id ? list.find(s => s.id === coach[side].id) : null;
+    plan[side] = own && own.id !== active.id ? { from: active, to: own, why: 'coach' } : null;
+  }
+  return plan;
+}
+
 class OfficeService {
   constructor({ store, activity, sessions, onChanged, createSocket, gameHealth = null, now = () => Date.now(), autoMs = AUTO_MS }) {
     Object.assign(this, { store, activity, sessions, createSocket, gameHealth, now, autoMs });
     this.onChanged = onChanged || (() => {});
     this.info = {};       // accountId -> { coach, big3, readAt, error }
     this.busy = new Set();
+    this.lastTacticRun = 0;
     this.timer = null;
   }
 
@@ -55,7 +81,7 @@ class OfficeService {
   _log(id, level, code, params, message) {
     this.activity.add({ level, accountId: id || null, accountName: id ? this._name(id) : '', taskName: 'Office', code: `of.${code}`, params, message });
   }
-  _auto() { const s = this.store.getSettings?.() || {}; return { coach: Array.isArray(s.officeCoachAuto) ? s.officeCoachAuto : [], big3: s.officeBig3Auto && typeof s.officeBig3Auto === 'object' ? s.officeBig3Auto : {}, superBig3: Array.isArray(s.officeSuperAuto) ? s.officeSuperAuto : [] }; }
+  _auto() { const s = this.store.getSettings?.() || {}; return { tactic: Array.isArray(s.officeTacticAuto) ? s.officeTacticAuto : [], coach: Array.isArray(s.officeCoachAuto) ? s.officeCoachAuto : [], big3: s.officeBig3Auto && typeof s.officeBig3Auto === 'object' ? s.officeBig3Auto : {}, superBig3: Array.isArray(s.officeSuperAuto) ? s.officeSuperAuto : [] }; }
 
   snapshot() { return { info: JSON.parse(JSON.stringify(this.info)), busy: [...this.busy], auto: this._auto() }; }
 
@@ -91,7 +117,7 @@ class OfficeService {
 
   _coachView(s) {
     const coach = (s.coaches || []).find(c => c.id === s.selectedCoachId) || null;
-    const strat = x => x ? { name: x.name, level: x.level, xp: x.experience, trainable: trainable(x), maxed: Boolean(x.maxed) } : null;
+    const strat = x => x ? { id: x.id, name: x.name, level: x.level, xp: x.experience, trainable: trainable(x), maxed: Boolean(x.maxed) } : null;
     return {
       coaches: (s.coaches || []).map(c => ({ id: c.id, name: c.name, description: c.description || '', offense: { ...strat(c.offense), id: c.offense?.id }, defense: { ...strat(c.defense), id: c.defense?.id } })),
       config: s.config ? { minXp: s.config.minXp, maxXp: s.config.maxXp, xpPerStrat: s.config.xpPerStrat } : null,
@@ -194,6 +220,80 @@ class OfficeService {
       this._log(id, 'success', 'coachStarted', { coach: s.coachName }, `Coach training started · ${s.coachName} · 3 h`);
       return 'started';
     }, { signal });
+  }
+
+  // ---------- Tactics (strategies) ----------
+  async _activate(c, strategyId, signal) {
+    const run = () => c.gs.call('setActiveStrategy', { userId: c.userId, strategyId }, 'strategiesUpdated', { signal, timeoutMs: TIMEOUT_MS, errorEvents: ['strategyActivationError'] });
+    let r = await run();
+    if (r?.success === false && AUTH.test(String(r?.error || r?.message || '')) && c.own && !c.registered) {
+      await c.gs.register(c.userId, { signal, owner: 'Office' });
+      c.registered = true;
+      r = await run();
+    }
+    if (r?.success === false) throw new Error(r.error || r.message || 'The tactic could not be activated.');
+    return r;
+  }
+  // Light read (tactics + the coach's own ones only, no Big3): sets info[id].strategies / coach.
+  async _readTactics(c, signal) {
+    const strategies = await this._strategies(c, signal);
+    if (!strategies) throw new Error('Tactics could not be read.');
+    const coach = await this._coachState(c, signal).then(s => this._coachView(s)).catch(() => null);
+    return { strategies, coach };
+  }
+  _keepTactics(id, { strategies, coach }) {
+    const prev = this.info[id] || {};
+    this.info[id] = { ...prev, strategies, coach: coach || prev.coach, readAt: new Date(this.now()).toISOString(), error: null };
+  }
+  async readTactics(accountIds) {
+    const ids = (accountIds && accountIds.length ? accountIds : this._accounts().map(a => a.id)).filter(id => this._account(id));
+    await eachAtOnce(ids, async id => {
+      const c = { ...(await this._open(this._account(id)).catch(() => null)), accountId: id };
+      if (!c.gs) { this.info[id] = { ...(this.info[id] || {}), error: 'No connection.' }; return; }
+      try { this._keepTactics(id, await this._readTactics(c)); }
+      catch (e) { this.info[id] = { ...(this.info[id] || {}), error: e.message }; }
+      finally { this._close(c); }
+    });
+    this.onChanged();
+    return this.snapshot();
+  }
+  // One account: swap a maxed active tactic (see planTacticSwap). Returns { changes: [{side, from, to, why}] }.
+  async tacticSwap(id, { signal = null } = {}) {
+    const account = this._account(id);
+    if (!account) throw new Error('Account not found.');
+    const c = { ...(await this._open(account, signal)), accountId: id };
+    try {
+      let read = await this._readTactics(c, signal);
+      const plan = planTacticSwap(read.strategies, read.coach);
+      const changes = [];
+      for (const side of ['offense', 'defense']) {
+        const p = plan[side];
+        if (!p) continue;
+        await this._activate(c, p.to.id, signal);
+        changes.push({ side, from: p.from.name, to: p.to.name, why: p.why });
+        const code = (side === 'offense' ? 'tacticOff' : 'tacticDef') + (p.why === 'coach' ? 'Coach' : 'Next');
+        this._log(id, 'success', code, { from: p.from.name, to: p.to.name }, `${side === 'offense' ? 'Offense' : 'Defense'} tactic ${p.from.name} is at max → ${p.to.name}${p.why === 'coach' ? ' (all maxed: the coach\'s own tactic)' : ''}`);
+      }
+      if (changes.length) read = await this._readTactics(c, signal);
+      this._keepTactics(id, read);
+      return { changes };
+    } finally { this._close(c); }
+  }
+  // Several accounts at once (200 max, wide.cjs): one summary line, the single swaps are counted only.
+  async tacticSwapMany(accountIds, { auto = false } = {}) {
+    const ids = (accountIds || []).filter(id => this._account(id));
+    if (!ids.length) return { checked: 0, changed: 0, failed: 0 };
+    const sum = { checked: 0, changed: 0, failed: 0 };
+    const errors = [];
+    await eachAtOnce(ids, async id => {
+      try { const r = await this.tacticSwap(id); sum.checked++; if (r.changes.length) sum.changed++; }
+      catch (e) { sum.failed++; if (errors.length < 3) errors.push(`${this._name(id)}: ${e.message}`); this.info[id] = { ...(this.info[id] || {}), error: e.message }; }
+    });
+    const kind = auto ? 'Tactic check (automatic)' : 'Tactic check';
+    if (sum.failed) this._log(null, 'warning', auto ? 'tacticsFailedAuto' : 'tacticsFailed', { ...sum, errors: errors.join('; ') }, `${kind}: ${sum.checked} checked · ${sum.changed} swapped · ${sum.failed} failed · ${errors.join('; ')}`);
+    else this._log(null, 'success', auto ? 'tacticsDoneAuto' : 'tacticsDone', sum, `${kind}: ${sum.checked} checked · ${sum.changed} swapped`);
+    this.onChanged();
+    return sum;
   }
 
   // ---------- Big Three ----------
@@ -342,6 +442,13 @@ class OfficeService {
     if (this.gameHealth?.isDown?.()) return;
     const { coach, big3, superBig3 } = this._auto();
     await eachAtOnce(coach.filter(id => this._account(id)), id => this.coachTick(id).catch(e => this._log(id, 'warning', 'autoFailed', { error: e.message }, `Coach: ${e.message}`)));
+    // tactics: a tactic needs days of matches to reach 4000 XP, so a check every 6 hours is plenty
+    // (anonymous reads, no register); only the ticked accounts, never a poll of all
+    if (this.now() - this.lastTacticRun >= TACTIC_AUTO_MS) {
+      this.lastTacticRun = this.now();
+      const ticked = this._auto().tactic.filter(id => this._account(id));
+      if (ticked.length) await this.tacticSwapMany(ticked, { auto: true }).catch(() => {});
+    }
     // the Big 3 trainer (big3-auto.cjs) does Big3 / Super Big 3 for every account when it is on
     if (this.big3AutoOn?.()) return;
     await eachAtOnce(Object.entries(big3).filter(([id, teamId]) => this._account(id) && teamId), ([id, teamId]) => this.big3Tick(id, teamId).catch(e => this._log(id, 'warning', 'autoFailed', { error: e.message }, `Big3: ${e.message}`)));
@@ -468,4 +575,4 @@ class MagicTeamService extends ProvingBase {
   }
 }
 
-module.exports = { OfficeService, MagicTeamService, LEVELS, trainable };
+module.exports = { OfficeService, MagicTeamService, LEVELS, trainable, planTacticSwap, tacticMaxed, TACTIC_MAX_XP };

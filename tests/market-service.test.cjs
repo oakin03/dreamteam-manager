@@ -162,7 +162,7 @@ test('a player already in the roster is reported, and a failed sale after remova
   assert.equal(snap.relist.rows.e2.message, 'Salary cap exceeded');
   assert.equal(snap.relist.report.owned, 1);
   assert.equal(snap.relist.report.removedNotListed, 1);
-  assert.ok(logs.some(l => l.level === 'error' && l.code === 'mk.relistSellFailed'));
+  assert.ok(logs.some(l => l.level === 'warning' && l.code === 'mk.relistSellFailed'));
   assert.equal(game.calls.filter(c => c.event === 'market:sellPlayer').length, 1, 'never sells an owned player twice');
   const rescanned = await s.scan(['a1']);
   assert.equal(rescanned.relist.rows.e2.state, 'removedNotListed', 'still shown after the next scan');
