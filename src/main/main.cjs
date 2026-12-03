@@ -80,6 +80,7 @@ const { DailyRoutineService } = require('./services/daily-routine-service.cjs');
 const { PvpService } = require('./services/pvp-service.cjs');
 const { GoUpService } = require('./services/goup-service.cjs');
 const { DailyBossService, EliteAscentService, ProfessionalService } = require('./services/proving-service.cjs');
+const { OtsService } = require('./services/ots-service.cjs'); // @strip(basic)
 const { SecretArenaService, normDifficulty, normLimits, DIFFS: SECRET_DIFFS } = require('./services/secret-arena-service.cjs');
 const { OfficeService, MagicTeamService } = require('./services/office-service.cjs');
 const { Big3Auto } = require('./services/big3-auto.cjs');
@@ -150,6 +151,7 @@ let injuryGuard;
 let hunter;
 let matchControl; // @strip(basic)
 let tournamentLive; // @strip(basic)
+let ots; // @strip(basic)
 // Auto Play start batches running in the main process (accounts:start-many)
 const startBatches = new Set();
 const apBatchState = () => { try { emitState(); } catch {} };
@@ -257,6 +259,7 @@ function snapshot({ incremental = false } = {}) {
     hunter: hunter?.snapshot() || null, // @strip(basic)
     rotation: matchControl?.snapshot() || null, // @strip(basic)
     tournamentLive: tournamentLive?.snapshot() || null, // @strip(basic)
+    ots: ots?.snapshot() || null, // @strip(basic)
     apBatch: startBatches.size ? [...startBatches].reduce((o, r) => ({ running: true, done: o.done + r.done, total: o.total + r.total, started: o.started + r.started }), { running: true, done: 0, total: 0, started: 0 }) : null,
     dailyRoutine: dailyRoutine?.snapshot({ withTasks: false }) || { selected: [], accounts: {} },
     dailyTasks: dailyRoutine?.tasksSnapshot?.() || {},
@@ -377,6 +380,7 @@ const STATE_VERSIONS = {
   schedules: () => store.revision('schedules'),
   accounts: () => store.revision('accounts'),
   office: () => office?.version?.(),
+  ots: () => ots?.version?.(), // @strip(basic)
   // the task lists change only with the saved routine data, not with each step of a run
   dailyTasks: () => `${store.revision('dailyRoutine')}:${dailyRoutine?.cycle?.() || ''}`
 };
@@ -495,12 +499,22 @@ async function pauseTasksFor(accountIds, taskName, prefix, { keepSocket = false 
   // over); every account is brought back once
   const back = new Set();
   return async (only = null) => {
-    const since = pausedAt;
-    const list = resume.filter(r => !back.has(r.accountId) && (!only || only.includes(r.accountId)));
+    let list = resume.filter(r => !back.has(r.accountId) && (!only || only.includes(r.accountId)));
     list.forEach(r => back.add(r.accountId));
+    // an account Secret Arena took over (queued start) gets its Auto Play back when ITS Secret Arena
+    // run is over, not now (it would play Quick Play next to Secret Arena)
+    if (taskName !== 'Secret Arena') {
+      const held = list.filter(r => secretArena?.usesAccount?.(r.accountId));
+      for (const r of held) deferredAutoPlay.set(r.accountId, () => startOne(r));
+      if (held.length) list = list.filter(r => !held.includes(r));
+    }
     // AUTOPLAY_START_PARALLEL at once (2026-11-25: one by one, 1141 accounts after the Daily Quiz took
     // 40 minutes and "Daily Quiz" looked never finished in Toplu Başlat)
-    await startInGroups(list, r => r.accountId, async r => {
+    await startInGroups(list, r => r.accountId, startOne);
+  };
+  async function startOne(r) {
+    const since = pausedAt;
+    {
       try {
         if (engine.stoppedByUserSince(r.accountId, since)) return;
         await engine.startAccount(r.accountId, r.taskId, { visibleBrowser: r.visibleBrowser, forceFresh: false, config: r.config, since });
@@ -508,8 +522,99 @@ async function pauseTasksFor(accountIds, taskName, prefix, { keepSocket = false 
       } catch (error) {
         activity.add({ level: 'error', accountId: r.accountId, accountName: name(r.accountId), taskName, code: `${prefix}.resumeFailed`, params: { task: r.taskName || '', error: error.message }, message: `${r.taskName} could not start again: ${error.message}` });
       }
-    });
+    }
+  }
+}
+// Auto Play restarts another service handed over to Secret Arena (accountId -> start())
+const deferredAutoPlay = new Map();
+async function flushDeferredAutoPlay(ids = null) {
+  const list = (ids || [...deferredAutoPlay.keys()]).filter(id => deferredAutoPlay.has(id)).map(id => { const fn = deferredAutoPlay.get(id); deferredAutoPlay.delete(id); return { id, fn }; });
+  if (list.length) await startInGroups(list, x => x.id, x => x.fn());
+}
+
+// What an account is busy with right now, for Secret Arena's queued start (in memory only: read on
+// every tick of its one shared timer). A service row that is not final holds the account; then a
+// running / preparing Auto Play.
+const JOB_FINAL = new Set(['done', 'finished', 'stopped', 'error', 'salaryCap', 'inactive', 'noAttempts', 'locked', 'eliminated', 'champion', 'needPick', 'hofDone', 'cleared', 'stopLimit', 'weeklyDone', 'claimed', 'pkLimit', 'already', 'askUser']);
+function accountJob(id) {
+  const jobs = [[dailyBoss, 'boss'], [eliteAscent, 'ascent'], [professional, 'pro'], [magicTeam, 'magic'], [tower, 'tower'], [pvp, 'pvp'], [goup, 'goup'], [quiz, 'quiz']];
+  for (const [svc, job] of jobs) {
+    const row = svc?.run?.accounts?.[id];
+    if (!row || JOB_FINAL.has(row.status)) continue;
+    if (svc === tower ? svc.controllers?.size > 0 : Boolean(svc.controller)) return { job };
+  }
+  const w = engine?.workers?.get(id);
+  if ((w && ['running', 'preparing', 'starting'].includes(w.status)) || engine?.prepared?.has(id)) return { job: 'autoplay' };
+  return null;
+}
+const secretArenaBusy = {
+  of: accountJob,
+  // Auto Play starts no new match while the account waits (its running match is not cut)
+  holdAutoPlay: id => {
+    let release = null;
+    const held = new Promise(resolve => { release = resolve; });
+    return engine.hold(id, () => held, 'secretArena') ? release : null;
+  },
+  pauseAutoPlay: async id => { const resume = await pauseTasksFor([id], 'Secret Arena', 'sa'); return () => resume(); }
+};
+// @strip-begin(basic)
+// OTS (user 2026-12-03): ~6 min before a round ONLY the taking-part accounts stop what they run —
+// Auto Play (pauseTasksFor, per account), their rows of Daily Boss / Elite Ascent / Professional /
+// Magic Team / Secret Arena (stopAccounts: the run goes on for the others) and of Tower (stop(ids)).
+// The tournament (registration, its matches, MP rotation) is never touched. PVP / Go-up / Quiz run
+// as one job and are left alone (an account still in such a match is refused by the queue and tried
+// again). resume() gives each account back what it ran; a service whose run is still going takes
+// the rows back (Toplu Başlat feed) or starts them again when that run is over.
+async function pauseForOts(ids) {
+  const set = new Set(ids);
+  const back = [];
+  const note = (level, code, params, message) => activity.add({ level, accountId: null, accountName: '', taskName: 'OTS', code, params, message });
+  const proving = [[dailyBoss, 'Daily Boss', 'bo', p => { bossDone = p; }, () => bossDone], [eliteAscent, 'Elite Ascent', 'ea', p => { ascentDone = p; }, () => ascentDone], [professional, 'Professional', 'pf', p => { proDone = p; }, () => proDone], [magicTeam, 'Magic Team', 'mt', p => { magicDone = p; }, () => magicDone], [secretArena, 'Secret Arena', 'sa', p => { secretDone = p; }, () => secretDone]];
+  for (const [svc, label, prefix, setDone, getDone] of proving) {
+    const plan = svc?.stopAccounts?.(ids) || {};
+    if (!Object.keys(plan).length) continue;
+    back.push([label, async () => {
+      if (svc.readdAccounts?.(plan)) return;
+      if (svc.snapshot().running) await getDone()?.catch(() => {});
+      if (svc.snapshot().running) throw new Error(`${label} is running again · start these accounts by hand`);
+      if (label === 'Secret Arena') startSecretArenaManual(plan); else await startProvingManual(svc, plan, label, prefix, setDone);
+    }]);
+  }
+  const tw = tower?.snapshot();
+  if (tw?.running) {
+    const active = Object.values(tw.run?.accounts || {}).filter(r => set.has(r.accountId) && !['done', 'finished', 'stopped', 'error', 'salaryCap'].includes(r.status)).map(r => r.accountId);
+    if (active.length) {
+      tower.stop(active);
+      back.push(['Kule', async () => {
+        if (tower.snapshot().running) await towerDone?.catch(() => {});
+        if (tower.snapshot().running) throw new Error('Tower is running again · start these accounts by hand');
+        await startTower(active);
+      }]);
+    }
+  }
+  for (const [service] of back) note('info', 'ots.servicePaused', { service, task: 'OTS' }, `${service} stopped for OTS`);
+  const resumeAutoPlay = await pauseTasksFor(ids, 'OTS', 'ots');
+  return async () => {
+    await resumeAutoPlay();
+    // a service waits for its own run to end: in the background, the Auto Play above is not held up
+    for (const [service, start] of back) {
+      Promise.resolve().then(start)
+        .then(() => note('success', 'ots.serviceResumed', { service, task: 'OTS' }, `${service} started again`))
+        .catch(error => note('error', 'ots.serviceResumeFailed', { service, task: 'OTS', error: error.message }, `${service} could not start again: ${error.message}`));
+    }
   };
+}
+// accounts whose Auto Play runs / prepares now (in memory)
+const autoPlayIdsOf = ids => ids.filter(id => { const w = engine?.workers?.get(id); return (w && ['running', 'preparing', 'starting'].includes(w.status)) || engine?.prepared?.has(id); });
+// @strip-end
+// Secret Arena by hand (user 2026-12-03): accounts busy with another job are queued, each one
+// starts the moment it is free (see SecretArenaService.runAndWait).
+function startSecretArenaManual(plan) {
+  if (!Object.keys(plan || {}).length) throw new Error('Select at least one account.');
+  if (secretArena.snapshot().running) throw new Error('Secret Arena is already running.');
+  secretDone = secretArena.runAndWait(plan, { source: 'manual', busy: secretArenaBusy, onAccountDone: id => { flushDeferredAutoPlay([id]).catch(() => {}); } })
+    .catch(() => {}).finally(() => flushDeferredAutoPlay().catch(() => {}));
+  return secretArena.snapshot();
 }
 
 // A scheduled task stops every service working on its accounts — Auto Trade, Auto Buy,
@@ -580,7 +685,7 @@ async function pauseServicesFor(accountIds, taskName, { prefix = 'sc', logTask =
     const plan = Object.fromEntries(active.map(id => [id, snap.run.accounts[id].target]));
     svc.stop();
     await getDone()?.catch(() => {});
-    resume.push([label, () => startProvingManual(svc, plan, label, { 'Daily Boss': 'bo', 'Elite Ascent': 'ea', Professional: 'pf', 'Secret Arena': 'sa' }[label], p => { if (label === 'Daily Boss') bossDone = p; else if (label === 'Elite Ascent') ascentDone = p; else if (label === 'Secret Arena') secretDone = p; else proDone = p; })]);
+    resume.push([label, () => label === 'Secret Arena' ? startSecretArenaManual(plan) : startProvingManual(svc, plan, label, { 'Daily Boss': 'bo', 'Elite Ascent': 'ea', Professional: 'pf', 'Secret Arena': 'sa' }[label], p => { if (label === 'Daily Boss') bossDone = p; else if (label === 'Elite Ascent') ascentDone = p; else if (label === 'Secret Arena') secretDone = p; else proDone = p; })]);
   }
   const gu = goup.snapshot();
   if (!skipAutoBuy && gu.running) {
@@ -1318,6 +1423,9 @@ function initServices() {
   tournamentLive.start(); // @strip(basic)
   matchControl = new MatchControl({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState, roleOf: accountRoleOf, isDummyRole: roleId => isDummyRoleId(roleId), allowed: (id, mode) => mode !== 'tournament' || tournamentLive.rotationOn(id) }); // @strip(basic)
   matchControl.start(); // @strip(basic)
+  // OTS (user 2026-12-03): its own weekly schedule (Thu–Sun rounds), one timer, switch on the OTS tab
+  ots = new OtsService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState, hooks: { pauseFor: pauseForOts, autoPlayIds: autoPlayIdsOf } }); // @strip(basic)
+  ots.start(); // @strip(basic)
   // @strip-begin(basic)
   scheduler.registerBuiltin('tournament-register', (accountIds, { signal }) => tournament.runAndWait(accountIds, { signal }));
   scheduler.registerBuiltin('market-claim', async (accountIds, { signal }) => {
@@ -1822,6 +1930,9 @@ function registerIpc() {
   ipcMain.handle('rotation:set-mode', async (_event, { mode, on }) => matchControl.setMode(mode, on)); // @strip(basic)
   ipcMain.handle('rotation:stop', async (_event, accountId) => matchControl.stopAccount(accountId)); // @strip(basic)
   ipcMain.handle('rotation:set-role', async (_event, { mode, roleId, on }) => matchControl.setRole(mode, roleId, on)); // @strip(basic)
+  ipcMain.handle('ots:set-enabled', async (_event, on) => ots.setEnabled(Boolean(on))); // @strip(basic)
+  ipcMain.handle('ots:scan', async () => ots.scan()); // @strip(basic)
+  ipcMain.handle('ots:ranking', async () => ots.readRanking()); // @strip(basic)
   ipcMain.handle('tlive:set-auto', async (_event, ids) => tournamentLive.setAuto(Array.isArray(ids) ? ids : [])); // @strip(basic)
   ipcMain.handle('tlive:set-rotation', async (_event, { ids, on }) => tournamentLive.setRotation(Array.isArray(ids) ? ids : [], Boolean(on))); // @strip(basic)
   ipcMain.handle('hunter:add', async (_event, players) => hunter.addWatch(players || [])); // @strip(basic)
@@ -1908,7 +2019,7 @@ function registerIpc() {
   ipcMain.handle('pro:createHof', async (_event, accountId) => professional.createHof(accountId));
   ipcMain.handle('secret:start', async (_event, accountIds) => {
     const ids = [...new Set(Array.isArray(accountIds) ? accountIds : [])];
-    return startProvingManual(secretArena, secretArenaPlan(ids), 'Secret Arena', 'sa', p => { secretDone = p; });
+    return startSecretArenaManual(secretArenaPlan(ids));
   });
   ipcMain.handle('secret:stop', async () => { secretArena.stop(); return secretArena.snapshot(); });
   ipcMain.handle('secret:status', async (_event, accountIds) => secretArena.status(Array.isArray(accountIds) ? accountIds : null));
@@ -2153,6 +2264,7 @@ async function shutdownServices() {
   const steps = [
     () => matchControl?.stop(), // @strip(basic)
     () => tournamentLive?.stop(), // @strip(basic)
+    () => ots?.stop(), // @strip(basic)
     () => hunter?.stop({ remember: false }), // @strip(basic)
     () => scheduler?.stop(), // @strip(basic)
     () => trading?.stop(),

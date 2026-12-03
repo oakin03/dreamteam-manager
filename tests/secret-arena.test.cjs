@@ -151,3 +151,95 @@ test('Secret Arena continues a run already in progress from the stage the game s
   assert.deepEqual(game.st.played.map(m => m.stage), [5]);
   assert.equal(report().status, 'cleared');
 });
+
+// ---- Queued start (user 2026-12-03) ----
+function queueSetup(ids, busy, { accountMs = 20 } = {}) {
+  const logs = [];
+  let settings = {};
+  const store = {
+    getAccounts: () => ids.map(id => ({ id, name: id })),
+    getAccountProfile: () => ({ accounts: Object.fromEntries(ids.map(id => [id, { userId: `u-${id}` }])) }),
+    getSettings: () => settings, saveSettings: v => { settings = v; }
+  };
+  const svc = new SecretArenaService({ store, activity: { add: e => logs.push(e) }, sessions: {}, createSocket: () => { throw new Error('no socket in this test'); }, timing: { pollMs: 1, queueTickMs: 5, queueMatchMs: 0 } });
+  const events = [];
+  const active = new Set();      // userIds with a running match
+  svc._activeMatch = async userId => (active.has(userId) ? { match_id: 'pk' } : null);
+  svc._account = async id => { events.push(`start:${id}`); svc._row(id, { status: 'playing' }); await new Promise(r => setTimeout(r, accountMs)); svc._row(id, { status: 'cleared' }); events.push(`end:${id}`); };
+  return { svc, logs, events, active, report: () => settings.secretArenaReport };
+}
+const until = async (fn, ms = 3000) => { const t = Date.now(); while (!fn()) { if (Date.now() - t > ms) throw new Error('timed out'); await new Promise(r => setTimeout(r, 2)); } };
+
+test('Queued start: a free account starts at once, Auto Play waits for its match, another service for its own end; each one alone', async () => {
+  const jobs = { a2: 'autoplay', a3: 'boss' };
+  const holds = [], released = [], paused = [], resumed = [];
+  const busy = {
+    of: id => (jobs[id] ? { job: jobs[id] } : null),
+    holdAutoPlay: id => { holds.push(id); return () => released.push(id); },
+    pauseAutoPlay: async id => { paused.push(id); delete jobs[id]; return () => resumed.push(id); }
+  };
+  const q = queueSetup(['a1', 'a2', 'a3'], busy);
+  q.active.add('u-a2');                          // a2's Auto Play match is still running
+  const done = q.svc.runAndWait({ a1: 'NORMAL', a2: 'NORMAL', a3: 'NORMAL' }, { busy });
+  await until(() => q.events.includes('start:a1'));
+  const rows = q.svc.run.accounts;
+  assert.deepEqual([rows.a2.status, rows.a2.waitFor, rows.a3.status, rows.a3.waitFor], ['waiting', 'autoplay', 'waiting', 'boss']);
+  await until(() => holds.includes('a2'));
+  await until(() => q.events.includes('end:a1'));
+  assert.deepEqual(paused, [], 'Auto Play is not stopped while its match runs');
+  assert.ok(!q.events.includes('start:a2') && !q.events.includes('start:a3'));
+  q.active.delete('u-a2');                       // a2's match is over: pause, start, resume after ITS run
+  await until(() => q.events.includes('end:a2'));
+  await until(() => resumed.includes('a2'));
+  assert.deepEqual(paused, ['a2']);
+  assert.ok(released.includes('a2'), 'the hold is let go');
+  assert.ok(!q.events.includes('start:a3'), 'a3 still waits for Daily Boss, a2 did not wait for it');
+  assert.equal(q.svc.run.accounts.a3.status, 'waiting');
+  delete jobs.a3;                                // Daily Boss is done with a3
+  await done;
+  assert.deepEqual(q.events, ['start:a1', 'end:a1', 'start:a2', 'end:a2', 'start:a3', 'end:a3']);
+  assert.deepEqual(paused, ['a2'], 'no Auto Play to pause on a3');
+  assert.ok(q.report().rows.every(r => r.status === 'cleared'));
+  assert.ok(q.logs.some(l => l.code === 'sa.queued' && l.params.count === 2));
+});
+
+test('Queued start: a job changing from a service to Auto Play is followed; Stop lets every waiting account go', async () => {
+  const jobs = { a1: 'tower' };
+  const released = [], resumed = [];
+  const busy = { of: id => (jobs[id] ? { job: jobs[id] } : null), holdAutoPlay: id => () => released.push(id), pauseAutoPlay: async () => () => resumed.push('x') };
+  const q = queueSetup(['a1'], busy);
+  q.active.add('u-a1');
+  const done = q.svc.runAndWait({ a1: 'NORMAL' }, { busy });
+  await until(() => q.svc.run?.accounts?.a1?.waitFor === 'tower');
+  jobs.a1 = 'autoplay';
+  await until(() => q.svc.run.accounts.a1.waitFor === 'autoplay');
+  assert.ok(q.svc.usesAccount('a1'), 'a waiting account counts as used (another service gives its Auto Play back later)');
+  q.svc.stop();
+  await done;
+  assert.deepEqual(released, ['a1']);
+  assert.deepEqual(resumed, [], 'never paused, nothing to resume');
+  assert.equal(q.report().rows[0].status, 'stopped');
+  assert.equal(q.events.length, 0);
+});
+
+test('Queued start: with nothing busy it is the plain run (all start at once)', async () => {
+  const busy = { of: () => null, holdAutoPlay: () => null, pauseAutoPlay: async () => null };
+  const q = queueSetup(['a1', 'a2'], busy, { accountMs: 30 });
+  await q.svc.runAndWait({ a1: 'NORMAL', a2: 'NORMAL' }, { busy });
+  assert.deepEqual(q.events.slice(0, 2).sort(), ['start:a1', 'start:a2']);
+  assert.ok(!q.logs.some(l => l.code === 'sa.queued'));
+});
+
+test('Queued start with the fake game: Auto Play account plays after its running match ends', async () => {
+  const game = fakeGame({ outcomes: [{ win: true, to: 10, cleared: true }] });
+  game.st.active = 3;   // Auto Play's PK match: active for 3 more reads
+  const { svc, report } = setup(game, L);
+  svc.timing.queueTickMs = 5; svc.timing.queueMatchMs = 0;
+  let job = 'autoplay';
+  const order = [];
+  const busy = { of: () => (job ? { job } : null), holdAutoPlay: () => () => order.push('release'), pauseAutoPlay: async () => { order.push(`pause@${game.st.active}`); job = null; return () => order.push('resume'); } };
+  await svc.runAndWait({ a1: 'NORMAL' }, { busy });
+  assert.deepEqual(order, ['pause@0', 'release', 'resume']);
+  assert.equal(game.st.played.length, 1);
+  assert.equal(report().status, 'cleared');
+});

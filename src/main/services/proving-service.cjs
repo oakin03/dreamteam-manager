@@ -58,6 +58,32 @@ class ProvingBase {
   }
   _row(id, patch) { Object.assign(this.run.accounts[id], patch); this.onChanged(); }
   stop() { this.controller?.abort(); }
+  // OTS (user 2026-12-03): only these accounts stop, the run goes on for the others. Returns the
+  // plan { accountId: target } of the rows it stopped (to start them again later).
+  stopAccounts(ids) {
+    if (!this.controller || !this.run) return {};
+    const final = ['done', 'noAttempts', 'locked', 'error', 'stopped', ...(this.finalStatuses || [])];
+    const plan = {};
+    for (const id of ids || []) {
+      const r = this.run.accounts[id];
+      if (!r || final.includes(r.status)) continue;
+      plan[id] = r.target;
+      (this._dropped ||= new Set()).add(id);
+      this._accCtl?.get(id)?.abort();
+      if (!this._accCtl?.has(id)) r.status = 'stopped';
+    }
+    if (Object.keys(plan).length) this.onChanged();
+    return plan;
+  }
+  // stopped rows come back into a run that takes more accounts (Toplu Başlat feed)
+  readdAccounts(plan) {
+    if (!this.run || !this._feed || this._feed.closed) return false;
+    const ids = Object.keys(plan || {}).filter(id => this.store.getAccounts().some(a => a.id === id));
+    for (const id of ids) { this._dropped?.delete(id); this._initRow(id, plan[id]); }
+    this._feed.push(ids);
+    this.onChanged();
+    return true;
+  }
 
   snapshot() {
     return { running: Boolean(this.controller), run: this.run ? JSON.parse(JSON.stringify(this.run)) : null, info: { ...this.info }, lastReport: this.store.getSettings?.()?.[this.reportKey] || null };
@@ -134,6 +160,8 @@ class ProvingBase {
     this._initRow = (id, target) => { this.run.accounts[id] = { accountId: id, name: this._name(id), status: 'queued', played: 0, won: 0, lost: 0, left: null, target, reason: null, last: null }; };
     for (const id of ids) this._initRow(id, plan[id]);
     this._feed = feed;
+    this._dropped = new Set();
+    this._accCtl = new Map();
     this._log(null, 'info', 'start', { count: ids.length }, `${this.taskName} started · ${ids.length} account(s)`);
     this.onChanged();
     try {
@@ -147,6 +175,8 @@ class ProvingBase {
       this.controller = null;
       this.run = null;
       this._feed = null;
+      this._dropped = null;
+      this._accCtl = null;
       this._closeAnon();
       this.onChanged();
     }
@@ -154,7 +184,17 @@ class ProvingBase {
     return this.snapshot();
   }
 
+  // one abort per account (stopAccounts) next to the run's own
   async _safe(id, signal) {
+    if (this._dropped?.has(id)) { this._row(id, { status: 'stopped', reason: 'stopped' }); return; }
+    const ctl = new AbortController();
+    const onAbort = () => ctl.abort();
+    if (signal?.aborted) ctl.abort(); else signal?.addEventListener('abort', onAbort, { once: true });
+    this._accCtl?.set(id, ctl);
+    try { return await this._safeRun(id, ctl.signal); }
+    finally { signal?.removeEventListener('abort', onAbort); if (this._accCtl?.get(id) === ctl) this._accCtl.delete(id); }
+  }
+  async _safeRun(id, signal) {
     let retry = false;
     try {
       if (this.gameHealth?.isDown()) { this._row(id, { status: 'waitingGame' }); await this.gameHealth.waitUp(signal); }
@@ -173,7 +213,7 @@ class ProvingBase {
     }
     if (retry) {
       try { await this.gameHealth.waitUp(signal); } catch { this._row(id, { status: 'stopped', reason: 'stopped' }); return; }
-      return this._safe(id, signal);
+      return this._safeRun(id, signal);
     }
   }
 

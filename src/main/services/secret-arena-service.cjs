@@ -1,7 +1,7 @@
 const { ProvingBase } = require('./proving-service.cjs');
 const { GameSocket } = require('./game-socket.cjs');
 const { handleInjury, InjuredError } = require('./injury-guard.cjs');
-const { eachAtOnce } = require('./wide.cjs');
+const { eachAtOnce, Feed } = require('./wide.cjs');
 const { matchStartSlot } = require('./match-start-gate.cjs');
 
 // Secret Arena (Proving Grounds, Lv30+, one run a week; read from the game client and tried live
@@ -29,6 +29,10 @@ const DEFAULT_DROP_AFTER = 2;
 const DEFAULT_STOP_AFTER = 3;
 const MAX_MATCHES = 80; // safety: a run cannot loop forever
 const RESULT_READS = 4;
+// Queued start (user 2026-12-03): one shared timer for every waiting account (in-memory checks)
+// and a running-match read of an account at most every QUEUE_MATCH_MS.
+const QUEUE_TICK_MS = 5000;
+const QUEUE_MATCH_MS = 15000;
 
 function sleep(ms, signal) {
   return new Promise((resolve, reject) => {
@@ -71,6 +75,115 @@ class SecretArenaService extends ProvingBase {
   }
 
   limits() { return normLimits(this.store.getSettings?.()?.secretArena || {}); }
+
+  // The account is in this run and not finished yet (waiting ones too).
+  usesAccount(id) {
+    const r = this.run?.accounts?.[id];
+    return Boolean(this.controller && r && !['done', 'error', 'locked', 'stopped', ...this.finalStatuses].includes(r.status));
+  }
+
+  // Queued start (user 2026-12-03: "ne çalışıyorsa o bittiğinde onlar çalışacak, biten hesap direkt
+  // başlasın diğerlerini beklemesin"). `busy` (from main.cjs):
+  //   of(id) -> null | { job: 'autoplay' | 'boss' | 'tower' | … }   (in memory, cheap)
+  //   holdAutoPlay(id) -> release() | null   Auto Play starts no new match meanwhile (task-engine hold)
+  //   pauseAutoPlay(id) -> Promise<resume()>  stops this account's Auto Play; resume() starts it again
+  // A free account goes to the start places (200) at once. A busy one waits OUTSIDE them: another
+  // service until that service is done with the account; Auto Play until its current match is over
+  // (Auto Play is held so it starts no new one, then stopped for this account only). Each account
+  // goes on the moment it is free, and its Auto Play comes back as soon as ITS run is over.
+  // One timer for all waiting accounts; the running match is read over the shared anonymous socket.
+  async runAndWait(plan, opts = {}) {
+    const busy = opts.busy;
+    if (!busy || opts.feed) return super.runAndWait(plan, opts);
+    if (this.controller) throw new Error(`${this.taskName} is already running.`);
+    const ids = Object.keys(plan || {}).filter(id => this.store.getAccounts().some(a => a.id === id));
+    if (!ids.length) throw new Error('Select at least one account.');
+    const waiting = new Map();   // id -> { job, release, checkAt }
+    this._waiting = waiting;
+    const resumes = new Map();   // id -> resume() of the Auto Play paused for this account
+    const free = [];
+    for (const id of ids) { const b = busy.of(id); if (b) waiting.set(id, { job: b.job, release: null, checkAt: 0 }); else free.push(id); }
+    const feed = new Feed(free);
+    if (!waiting.size) feed.close();
+    const onAccountDone = id => {
+      const resume = resumes.get(id);
+      resumes.delete(id);
+      if (resume) Promise.resolve().then(() => resume()).catch(() => {});
+      opts.onAccountDone?.(id);
+    };
+    const running = super.runAndWait(plan, { ...opts, feed, onAccountDone });
+    const signal = this.controller?.signal;
+    if (!signal || !waiting.size) return running;
+    for (const [id, w] of waiting) this.run.accounts[id] = { ...this.run.accounts[id], status: 'waiting', waitFor: w.job };
+    this._log(null, 'info', 'queued', { count: waiting.size }, `Secret Arena · ${waiting.size} account(s) start when their current job is over`);
+    this.onChanged();
+    let timer = null, ticking = false;
+    const finish = () => {
+      clearTimeout(timer);
+      for (const w of waiting.values()) { try { w.release?.(); } catch {} }
+      waiting.clear();
+      feed.close();
+    };
+    const go = async id => {
+      const w = waiting.get(id);
+      if (!w) return;
+      waiting.delete(id);
+      try {
+        if (busy.of(id)?.job === 'autoplay') { const resume = await busy.pauseAutoPlay(id); if (resume) resumes.set(id, resume); }
+      } catch {}
+      try { w.release?.(); } catch {}
+      if (signal.aborted || !this.run?.accounts?.[id]) { const r = resumes.get(id); resumes.delete(id); r?.(); return; }
+      this._row(id, { status: 'queued', waitFor: null });
+      feed.push([id]);
+      if (!waiting.size) feed.close();
+    };
+    const tick = async () => {
+      if (ticking || signal.aborted) return;
+      ticking = true;
+      try {
+        const now = this.now();
+        const due = [];
+        for (const [id, w] of waiting) {
+          const b = busy.of(id);
+          const job = b?.job || null;
+          if (job && job !== 'autoplay') { if (w.job !== job) { w.job = job; this._row(id, { waitFor: job }); } continue; }
+          if (job === 'autoplay') {
+            if (w.job !== 'autoplay') { w.job = 'autoplay'; w.checkAt = 0; this._row(id, { waitFor: 'autoplay' }); }
+            if (!w.release) w.release = busy.holdAutoPlay?.(id) || null;
+          }
+          if (w.checkAt <= now) due.push(id);
+        }
+        // the account's own (or a hand-started) match has to be over
+        await eachAtOnce(due, async id => {
+          const w = waiting.get(id);
+          if (!w) return;
+          w.checkAt = this.now() + (this.timing.queueMatchMs ?? QUEUE_MATCH_MS);
+          const userId = this._userId(id);
+          let m = null;
+          if (userId) { try { m = await this._activeMatch(userId, signal); } catch { m = 'unknown'; } }
+          if (!m && !signal.aborted) await go(id);
+        });
+      } finally {
+        ticking = false;
+        if (!signal.aborted && waiting.size) { timer = setTimeout(() => tick().catch(() => {}), this.timing.queueTickMs ?? QUEUE_TICK_MS); timer.unref?.(); }
+        else if (!waiting.size) feed.close();
+      }
+    };
+    signal.addEventListener('abort', finish, { once: true });
+    tick().catch(() => {});
+    try { return await running; }
+    finally {
+      finish();
+      for (const resume of resumes.values()) { try { resume(); } catch {} }
+      resumes.clear();
+    }
+  }
+
+  // OTS: a waiting account leaves the queue too (it must not start when it gets free)
+  stopAccounts(ids) {
+    for (const id of ids || []) { const w = this._waiting?.get(id); if (w) { try { w.release?.(); } catch {} this._waiting.delete(id); } }
+    return super.stopAccounts(ids);
+  }
 
   async _main(account, signal) {
     const session = await this.sessions.get(account, { owner: 'secret-arena' });

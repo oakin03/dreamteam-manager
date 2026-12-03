@@ -228,6 +228,11 @@ contextBridge.exposeInMainWorld('dreamteam', {
   tlive: { setAuto: (ids) => ipcRenderer.invoke('tlive:set-auto', ids),
     setRotation: (ids, on) => ipcRenderer.invoke('tlive:set-rotation', { ids, on })
   },
+  ots: {
+    setEnabled: (on) => ipcRenderer.invoke('ots:set-enabled', on),
+    scan: () => ipcRenderer.invoke('ots:scan'),
+    ranking: () => ipcRenderer.invoke('ots:ranking')
+  },
   // @strip-end
   // @strip-begin(basic)
   hunter: {

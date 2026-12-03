@@ -45,9 +45,15 @@ const EASY_LEAD = 10;
 const MODE_OF_TYPE = {
   MP: 'tournament', PROFESSIONAL: 'professional', HOF: 'professional', HONOR_WAY: 'professional', LEGACY_WAY: 'professional', PLAYOFF: 'professional',
   TOWER_CHALLENGER: 'tower', TOWER_THREAT: 'tower', TOWER_RIVAL: 'tower', BACK_TO_PEAK: 'ascent', GOUP: 'goup', DAILY_BOSS: 'boss',
-  MAGIC_TEAM: 'magic', PVP: 'pvp', PVP_ARENA: 'pvp', PVPARENA: 'pvp'
+  MAGIC_TEAM: 'magic', PVP: 'pvp', PVP_ARENA: 'pvp', PVPARENA: 'pvp',
+  // getUserActiveMatch says type SECRET_ARENA (seen in the app's own 'not covered' lines 2026-12-01..03,
+  // CelticBC / Yozgt66ers / Pipelne19 / Oggy1): our service's and hand-started matches alike
+  SECRET_ARENA: 'secret',
+  // OTS duels (alliance war, ots-service.cjs): match type "OTS"; off until the user turns it on
+  OTS: 'ots'
 };
-const MODES = ['tournament', 'professional', 'tower', 'ascent', 'goup', 'boss', 'magic', 'pvp'];
+const MODES = ['tournament', 'professional', 'tower', 'ascent', 'goup', 'boss', 'magic', 'pvp', 'secret', 'ots'];
+const DEFAULT_OFF = new Set(['ots']);
 const SLOTS = ['PG', 'SG', 'SF', 'PF', 'C'];
 const GROUP = { PG: 'G', SG: 'G', SF: 'F', PF: 'F', C: 'B' };
 
@@ -359,8 +365,8 @@ class MatchControl {
   _log(level, code, params, message, accountId = null) {
     this.activity.add({ level, accountId, accountName: accountId ? (this._account(accountId)?.name || '') : '', taskName: 'Rotasyon', code: `rt.${code}`, params, message });
   }
-  // settings.rotationModes: { tournament: true, … } (every mode on by default)
-  modes() { const m = this.store.getSettings?.()?.rotationModes || {}; return Object.fromEntries(MODES.map(k => [k, m[k] !== false])); }
+  // settings.rotationModes: { tournament: true, … } (every mode on by default, OTS off by default)
+  modes() { const m = this.store.getSettings?.()?.rotationModes || {}; return Object.fromEntries(MODES.map(k => [k, Object.prototype.hasOwnProperty.call(m, k) ? m[k] !== false : !DEFAULT_OFF.has(k)])); }
   setMode(mode, on) {
     if (!MODES.includes(mode)) throw new Error('Unknown mode.');
     const s = this.store.getSettings?.() || {};
@@ -465,4 +471,4 @@ class MatchControl {
   }
 }
 
-module.exports = { MatchControl, Controller, assignBench, fit, secondsOf, counterOptions, MODE_OF_TYPE, MODES };
+module.exports = { MatchControl, Controller, assignBench, fit, secondsOf, counterOptions, MODE_OF_TYPE, MODES, DEFAULT_OFF };

@@ -9,12 +9,12 @@ const api = window.dreamteam;
 const TEXT = {
   tr: {
     title: 'Rotasyon', hint: 'Bu modların maçlarında uygulama oyuncuları senin planınla değiştirir, molaları kullanır ve taktiği rakibe göre çevirir. Auto Play\'in PK maçlarına dokunmaz.',
-    modes: { tournament: 'Turnuva', professional: 'Professional', tower: 'Kule', ascent: 'Elite Ascent', goup: 'Go-up', boss: 'Daily Boss', magic: 'Magic Team', pvp: 'PVP Arena' },
+    modes: { tournament: 'Turnuva', professional: 'Professional', tower: 'Kule', ascent: 'Elite Ascent', goup: 'Go-up', boss: 'Daily Boss', magic: 'Magic Team', pvp: 'PVP Arena', secret: 'Secret Arena', ots: 'OTS (ittifak savaşı)' },
     rolesHint: 'Rol düğmeleri: o modda hangi hesap rollerinin rotasyon yapacağı. Dummy rolü varsayılan olarak kapalı.', roleTitle: '{role} · bu modda {n} hesap', live: 'Şu an yönetilen maçlar', none: 'Şu an yönetilen maç yok.', account: 'Hesap', mode: 'Mod', time: 'Periyot', score: 'Skor', subs: 'Değişiklik', timeouts: 'Mola', tactics: 'Taktik', stop: 'Bu maçta durdur', aces: 'As kadro döndü', left: 'kalan'
   },
   en: {
     title: 'Rotation', hint: 'In the matches of these modes the app rotates the players by your plan, uses the timeouts and switches tactics against the opponent. Auto Play\'s PK matches are left alone.',
-    modes: { tournament: 'Tournament', professional: 'Professional', tower: 'Tower', ascent: 'Elite Ascent', goup: 'Go-up', boss: 'Daily Boss', magic: 'Magic Team', pvp: 'PVP Arena' },
+    modes: { tournament: 'Tournament', professional: 'Professional', tower: 'Tower', ascent: 'Elite Ascent', goup: 'Go-up', boss: 'Daily Boss', magic: 'Magic Team', pvp: 'PVP Arena', secret: 'Secret Arena', ots: 'OTS (alliance war)' },
     rolesHint: 'Role buttons: which account roles rotate in that mode. The Dummy role is off by default.', roleTitle: '{role} · {n} account(s) in this mode', live: 'Matches handled now', none: 'No match handled right now.', account: 'Account', mode: 'Mode', time: 'Quarter', score: 'Score', subs: 'Substitutions', timeouts: 'Timeouts', tactics: 'Tactics', stop: 'Stop for this match', aces: 'Aces back', left: 'left'
   },
   get fil() { return filOf(this.en); }
