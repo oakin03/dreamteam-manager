@@ -345,6 +345,7 @@ function sendState() {
   const parts = [];
   for (let i = 0; i < sentJsonParts.length; i += 2) parts.push(`${JSON.stringify(sentJsonParts[i])}:${sentJsonParts[i + 1]}`);
   sentJsonParts.length = 0;
+  parts.push(`"__seq":${++stateSeq}`);
   mainWindow.webContents.send('app:state', `{${parts.join(',')}}`);
 }
 
@@ -403,6 +404,11 @@ function onlyChanged(state, { force = false } = {}) {
 }
 // The JSON of the parts onlyChanged() picked, so the send reuses it (see sendState).
 const sentJsonParts = [];
+// Every state / refresh reply is numbered: the page drops a part older than one it already has
+// (2026-12-03: a Market scan stayed "Scanning" forever — a state held back on the page during a
+// scroll / the 1 s render gap was applied AFTER the newer refresh reply, and the main side, which
+// had already sent the final state with the refresh, never sent it again).
+let stateSeq = 0;
 
 function onStateAck() {
   stateInFlightAt = 0;
@@ -1431,6 +1437,7 @@ function registerIpc() {
     const parts = [];
     for (let i = 0; i < sentJsonParts.length; i += 2) parts.push(`${JSON.stringify(sentJsonParts[i])}:${sentJsonParts[i + 1]}`);
     sentJsonParts.length = 0;
+    parts.push(`"__seq":${++stateSeq}`);
     return `{${parts.join(',')}}`;
   });
   ipcMain.on('app:state-ack', onStateAck);
