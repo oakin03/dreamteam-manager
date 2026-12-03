@@ -3,6 +3,7 @@ const { TradeGameAccount, sleep, abortError } = require('./trade-game-client.cjs
 const { listingRow } = require('./market-service.cjs');
 const R = require('./trade-rules.cjs');
 const { GameSocket } = require('./game-socket.cjs');
+const { windowRefusal } = require('./friend-network.cjs');
 const { eachWithSocket, eachAtOnce, WIDE } = require('./wide.cjs');
 
 // APK / TIX transfer (user 2026-11-07): moves the APK and/or TIX of side accounts to one account
@@ -404,6 +405,8 @@ class ApkTransferService {
         const r = await this.friendNet.signFrom(config.mainId, o.u, cand.id, signal).catch(() => null);
         used.add(cand.id);
         if (r?.success) return take(cand, `friend:${o.name || '?'}`);
+        // outside the friend's 10-minute window the whole board is refused: next friend (user 2026-12-03)
+        if (windowRefusal(r)) { emptyOwners.add(o.u); owners.shift(); continue; }
         if (/limit|daily|today|maximum|too many/i.test(String(r?.message || r?.error || ''))) { owners.length = 0; break; }
       }
       friendsDone = true;
@@ -457,6 +460,7 @@ class ApkTransferService {
             used.add(a.id);
             const r = await this.friendNet.signFrom(sp, u, a.id, signal).catch(() => null);
             if (r?.success) got.push(take(a, `spender:${this._name(sp)}`));
+            else if (windowRefusal(r)) { emptyOwners.add(u); used.delete(a.id); break; } // the board's window is shut: the rest would be refused too
           }
         }
       }

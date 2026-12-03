@@ -1642,6 +1642,7 @@ class AutoTradeEngine {
     const r = await this.friendNet.signFrom(h, ownerUserId, agent.signId || agent.id, signal);
     if (!r?.success) {
       const m = String(r?.message || r?.error || 'refused');
+      if (this._shutBoard(ownerUserId, r)) return false;
       if (/limit|daily|today|maximum|too many/i.test(m)) this._block(h, m);
       else if (!/not available|already signed/i.test(m)) this._log('warning', 'at2.signFailed', { player: agent.name, error: m }, `${agent.name} could not be signed`, h);
       return false;
@@ -1698,6 +1699,7 @@ class AutoTradeEngine {
     const r = await this.friendNet.signFrom(sp, ownerUserId, agent.signId || agent.id, signal);
     if (!r?.success) {
       const m = String(r?.message || r?.error || 'refused');
+      if (this._shutBoard(ownerUserId, r)) return false;
       if (/limit|daily|today|maximum|too many/i.test(m)) this._block(sp, m);
       else this._log('warning', 'at2.signFailed', { player: agent.name, error: m }, `${agent.name} could not be signed`, sp);
       return false;
@@ -2113,6 +2115,7 @@ this._log('info', 'at2.leftovers', { count: spenders, cheap, kept, seconds: Math
       const done = new Set();
       for (const agent of board.freeAgents) {
         await this._gate(signal);
+        if (this._boardShut(ownerUser)) break; // the window is the board's: every other player would be refused too
         if (agent.isSigned) continue;
         const base = R.classify(agent, this.state.config, roleMap);
         if (base === 'side' && this._ownSpenderTakes(ownerUser, agent, roleMap)) {
@@ -2148,6 +2151,19 @@ this._log('info', 'at2.leftovers', { count: spenders, cheap, kept, seconds: Math
     }
   }
 
+  // A friend's Scout refused with "only in the last 10 minutes": the window belongs to the BOARD, so
+  // every player on it would get the same answer (user 2026-12-03: don't try them one by one). The
+  // board is left until its window opens; it is read again then.
+  _shutBoard(ownerUser, r) {
+    const closed = windowRefusal(r);
+    if (!closed) return false;
+    const until = this.now() + closed.opensInMs + 5000;
+    (this._boardSeen ||= new Map()).set(ownerUser, until);
+    (this._windowShut ||= new Map()).set(ownerUser, until);
+    return true;
+  }
+  _boardShut(ownerUser) { return (this._windowShut?.get(ownerUser) || 0) > this.now(); }
+
   // `buyerId` (main or the side in its turn, both connected) signs a friend's board player
   // under its own rules, like its own Scout.
   async _friendSign(buyerId, role, ownerUser, ownerName, agent, roleMap, roleNames, signal) {
@@ -2176,8 +2192,7 @@ this._log('info', 'at2.leftovers', { count: spenders, cheap, kept, seconds: Math
     const r = await this.friendNet.signFrom(buyerId, ownerUser, agent.signId || agent.id, signal);
     if (!r?.success) {
       const m = String(r?.message || r?.error || 'refused');
-      const closed = windowRefusal(r);
-      if (closed) { (this._boardSeen ||= new Map()).set(ownerUser, this.now() + closed.opensInMs + 5000); return false; } // not in the window yet: quiet, back when it opens
+      if (this._shutBoard(ownerUser, r)) return false; // not in the window yet: quiet, back when it opens
       if (/limit|daily|today|maximum|too many/i.test(m)) this._block(buyerId, m);
       else if (!/not available|already signed/i.test(m)) this._log('warning', 'at2.signFailed', { player: agent.name, error: m }, `${agent.name} could not be signed`, buyerId);
       return false;
