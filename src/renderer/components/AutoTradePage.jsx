@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import EndTime from './EndTime';
 import SortTable from './SortTable';
 import { filOf } from '../i18n-fil';
 import RatingBadge from './RatingBadge';
@@ -51,7 +52,8 @@ const TEXT = {
       'Side de Scout\'tan alır; Main\'e gidecekleri 5\'er 5\'er verir, Main bunları hemen karta çevirir. Side\'ın kadrosu kalacak oyuncularla dolarsa hangi oyuncuların pazara konacağı sorulur.',
       'Bir Side\'ın TK\'sı yetmezse o hesap atlanır. Main\'in TK\'sı yetmezse ya da bir oyuncu karşı hesapta zaten varsa ve çözülemiyorsa sistem durur; düzeltip "Kaldığı yerden devam et" ile sürdürürsün.',
       'Tüm Side\'lar bitince (döngüde her turun sonunda) Main hesabında Kartlar sayfasındaki kart taraması otomatik yapılır.',
-      'Bitince her Side\'da kalan oyuncuları fiyat ve para birimi seçip pazara koyabilirsin (Satılabilir 20 APK, Stok 99999 TIX varsayılan).'
+      'Bitince her Side\'da kalan oyuncuları fiyat ve para birimi seçip pazara koyabilirsin (Satılabilir 20 APK, Stok 99999 TIX varsayılan).',
+      'Bitiş saati (isteğe bağlı): Başlat\'ın yanındaki saati girersen sistem saati o saate gelince Auto Trade Durdur\'a basılmış gibi durur; saat şimdiden önceyse ertesi gün o saat sayılır. Boş = bitiş saati yok. Çalışırken değiştirebilir ya da silebilirsin; durdurulan işi Devam ettirirsen bitiş saati yeniden geçerli olur.'
     ],
     preTitle: 'Başlamadan önce', checking: 'Hesaplar kontrol ediliyor…', conflictsTitle: 'Bu hesaplar başka bir sistemde kullanılıyor',
     conflict: { autoplay: 'Auto Play çalışıyor', scout: 'Scout açık', equipment: 'Ekipman açık', market: 'Pazar işlemi sürüyor', tournament: 'Turnuva kaydı sürüyor', schedule: 'Zamanlayıcıda bekleyen görev' },
@@ -111,7 +113,8 @@ const TEXT = {
       'Sides scout too and give main-bound players to main 5 at a time; main turns them into cards right away. If a side fills up with players it keeps, you are asked which to list on the market.',
       'A side without enough TK is skipped. If main lacks TK, or a player already exists on the other account and cannot be resolved, the run stops; fix it and press "Continue".',
       'When all sides are done (in a loop: after every cycle) the Cards page scan of the main account runs automatically.',
-      'At the end you can list each side\'s kept players with a price and currency (defaults: Satılabilir 20 APK, Stok 99999 TIX).'
+      'At the end you can list each side\'s kept players with a price and currency (defaults: Satılabilir 20 APK, Stok 99999 TIX).',
+      'End time (optional): enter a time next to Start and Auto Trade stops by itself when the system clock reaches it, as if Stop was pressed; a time earlier than now means that time tomorrow. Empty = no end time. You can change or clear it while running; if you Continue a stopped run the end time applies again.'
     ],
     preTitle: 'Before starting', checking: 'Checking accounts…', conflictsTitle: 'These accounts are used by another system',
     conflict: { autoplay: 'Auto Play running', scout: 'Scout open', equipment: 'Equipment open', market: 'Market job running', tournament: 'Tournament registration running', schedule: 'Scheduled task waiting' },
@@ -204,6 +207,7 @@ export default function AutoTradePage({ state, t, toast, msgText, Modal, refresh
     baseAsSellable: Boolean(last.baseAsSellable),
     sideOnly: Boolean(last.sideOnly),
     keepAutoPlay: Boolean(last.keepAutoPlay),
+    endTime: last.endTime || '',
     synthAfter: last.synthAfter !== false,
     useCallbackItems: Boolean(last.useCallbackItems),
     baseProjected: last.baseProjected !== false,
@@ -300,6 +304,7 @@ export default function AutoTradePage({ state, t, toast, msgText, Modal, refresh
   return <div className="page autotrade2">
     <div className="page-title"><div><h1>{x.title}</h1><span className="subtitle">{x.subtitle}</span></div>
       <div className="toolbar">
+        <EndTime lang={t.lang} value={form.endTime} endAt={running ? run?.config?.endAt : null} running={Boolean(running)} onSave={v => { set({ endTime: v }); run_(() => api.autoTrade.setEndTime(v)); }} />
         {!running && <button className="btn ghost" disabled={!canStart} title={x.prepTopHint} onClick={() => openPreflight('prep')}>{x.prepTop}</button>}
         {!running && <button className="btn primary" disabled={!canStart} onClick={() => openPreflight('start')}>{x.start}</button>}
         {run?.status === 'running' && <button className="btn ghost" onClick={() => run_(() => api.autoTrade.pause())}>{x.pause}</button>}

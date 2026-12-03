@@ -433,6 +433,7 @@ class DailyRewardService {
     this.setState(account.id, { status: 'checking', error: null });
     const { userId, cookieHeader: cookie } = await this.sessions.get(account, { owner: 'daily-reward' });
     const gs = await GameSocket.open({ createSocket: this.createSocket, cookie, signal });
+    gs.noReclaim = true; // taken back by another service: try again later, never sign that one out again
     try {
       for (let guard = 0; guard < 8; guard++) {
         const progress = await this._progress(gs, userId, signal);
@@ -467,8 +468,12 @@ class DailyRewardService {
         // The claim reads the account from a registered socket ("User ID is required"
         // otherwise, seen live 2026-10-25): register once and claim again.
         if (!borrowed && !reply?.success && /user id is required|not authenticated|authentication/i.test(String(reply?.error || reply?.message || '')) && !gs.userId) {
-          await gs.register(userId, { signal, owner: 'Daily Reward' });
-          reply = await gs.call('dailyRewards:claim', { userId }, 'dailyRewards:claimResult', { signal });
+          // another service may have signed the account in meanwhile: use that connection (12-02/03:
+          // Daily Reward and Market signed each other out in the same second); else a brief sign-in
+          // that the other services wait for instead of signing it out
+          const late = GameSocket.borrow?.(userId);
+          if (!late) await gs.register(userId, { signal, owner: 'Daily Reward', brief: true });
+          reply = await (late || gs).call('dailyRewards:claim', { userId }, 'dailyRewards:claimResult', { signal });
         }
         if (!reply?.success) {
           const wait = retryAfterMs(reply);

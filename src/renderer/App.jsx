@@ -397,6 +397,7 @@ const MSG = {
     "at2.paused":"Auto Trade duraklatıldı",
     "at2.resumed":"Auto Trade devam ediyor",
     "at2.stopped":"Auto Trade durduruldu",
+    "at2.endReached":"Bitiş saati geldi, durduruldu ({time})",
     "at2.reset":"Auto Trade ilerlemesi sıfırlandı",
     "at2.done":"Auto Trade tamamlandı · {bought} oyuncu alındı · {converted} karta çevrildi · {trades} oyuncu takaslandı",
     "at2.failed":"Auto Trade durdu: {error}",
@@ -578,6 +579,9 @@ const MSG = {
     "of.tacticDefNext":"Savunma taktiği {from} doldu → {to}",
     "of.tacticOffCoach":"Hücum taktiği {from} doldu → {to} (hepsi dolu: koçun kendi taktiği)",
     "of.tacticDefCoach":"Savunma taktiği {from} doldu → {to} (hepsi dolu: koçun kendi taktiği)",
+    "of.tacticOffFirst":"Hücum taktiği seçili değildi → {to}",
+    "of.tacticDefFirst":"Savunma taktiği seçili değildi → {to}",
+    "of.tacticsFirst":"Taktik kontrolü: {first} tarafa ilk taktik seçildi ({fallback} tanesinde varsayılan bulunamadı, ilk öğrenilmiş taktik kullanıldı)",
     "of.tacticsDone":"Taktik kontrolü: {checked} hesap bakıldı · {changed} değişti",
     "of.tacticsDoneAuto":"Taktik kontrolü (otomatik): {checked} hesap bakıldı · {changed} değişti",
     "of.tacticsFailed":"Taktik kontrolü: {checked} hesap bakıldı · {changed} değişti · {failed} hata · {errors}",
@@ -777,6 +781,7 @@ const MSG = {
     "cf.start":"Kart Fabrikası başladı · {made}/{goal} · {sides} yan hesap, aynı anda {parallel} · en çok {price} TK",
     "cf.done":"Kart Fabrikası bitti · {made}/{goal} kart",
     "cf.stopped":"Kart Fabrikası durduruldu · {made} kart yapıldı",
+    "cf.endReached":"Bitiş saati geldi, durduruldu ({time})",
     "cf.failed":"Kart Fabrikası durdu: {error}",
     "cf.tkShort":"Başlatılmadı · hedefte {funds} TK var, kalanı için en fazla {need} TK gerekiyor (~{covers} oyuncuya yeter)",
     "cf.targetOutOfTk":"Kart Fabrikası durdu · hedefte {funds} TK kaldı, sıradaki oyuncuya yetmiyor",
@@ -906,6 +911,7 @@ const MSG = {
     "tl.resumeFailed":"Auto Play yeniden başlatılamadı: {error}",
     "sh.started":"Scout Avcısı başladı · listede {players} oyuncu",
     "sh.stopped":"Scout Avcısı durdu",
+    "sh.endReached":"Bitiş saati geldi, durduruldu ({time})",
     "sh.drainStarted":"Scout Avcısı taramayı durdurdu · bekleyen {n} oyuncu zamanı gelince alınacak",
     "sh.bought":"{player}, {owner} Scout'undan {buyer} ile alındı · {price} TK",
     "sh.listed":"{player} pazara kondu · {price} {currency}",
@@ -1271,6 +1277,7 @@ const MSG = {
     "at2.paused":"Auto Trade paused",
     "at2.resumed":"Auto Trade resumed",
     "at2.stopped":"Auto Trade stopped",
+    "at2.endReached":"End time reached, stopped ({time})",
     "at2.reset":"Auto Trade progress was reset",
     "at2.done":"Auto Trade finished · {bought} bought · {converted} converted · {trades} traded",
     "at2.failed":"Auto Trade stopped: {error}",
@@ -1452,6 +1459,9 @@ const MSG = {
     "of.tacticDefNext":"Defense tactic {from} is at max → {to}",
     "of.tacticOffCoach":"Offense tactic {from} is at max → {to} (all maxed: the coach's own tactic)",
     "of.tacticDefCoach":"Defense tactic {from} is at max → {to} (all maxed: the coach's own tactic)",
+    "of.tacticOffFirst":"Offense tactic was not set → {to}",
+    "of.tacticDefFirst":"Defense tactic was not set → {to}",
+    "of.tacticsFirst":"Tactic check: first tactic set on {first} sides ({fallback} used the first learned tactic: default not found)",
     "of.tacticsDone":"Tactic check: {checked} checked · {changed} swapped",
     "of.tacticsDoneAuto":"Tactic check (automatic): {checked} checked · {changed} swapped",
     "of.tacticsFailed":"Tactic check: {checked} checked · {changed} swapped · {failed} failed · {errors}",
@@ -1651,6 +1661,7 @@ const MSG = {
     "cf.start":"Kart Fabrikası started · {made}/{goal} · {sides} side(s), {parallel} at once · max {price} TK",
     "cf.done":"Kart Fabrikası finished · {made}/{goal} cards",
     "cf.stopped":"Kart Fabrikası stopped · {made} cards made",
+    "cf.endReached":"End time reached, stopped ({time})",
     "cf.failed":"Kart Fabrikası stopped: {error}",
     "cf.tkShort":"Not started · the target has {funds} TK, the rest needs up to {need} TK (enough for ~{covers} players)",
     "cf.targetOutOfTk":"Kart Fabrikası stopped · the target has {funds} TK left, not enough for the next player",
@@ -1780,6 +1791,7 @@ const MSG = {
     "tl.resumeFailed":"Auto Play could not start again: {error}",
     "sh.started":"Scout Hunter started · {players} player(s) on the list",
     "sh.stopped":"Scout Hunter stopped",
+    "sh.endReached":"End time reached, stopped ({time})",
     "sh.drainStarted":"Scout Hunter stopped scanning · {n} waiting player(s) are still signed when their window opens",
     "sh.bought":"{player} signed from {owner}'s Scout by {buyer} · {price} TK",
     "sh.listed":"{player} listed · {price} {currency}",
@@ -2256,7 +2268,7 @@ function AutoPlay({ state, t, refresh, toast, go }) {
   const toggleSelected=id=>setSelectedIds(ids=>ids.includes(id)?ids.filter(x=>x!==id):[...ids,id]);
   const allSelected=state.accounts.length>0&&selectedIds.length===state.accounts.length;
   const toggleAll=()=>setSelectedIds(allSelected?[]:state.accounts.map(a=>a.id));
-  const daily=state.dailyRoutine||{};
+  const daily=useMemo(()=>({...(state.dailyRoutine||{}),tasks:state.dailyTasks||state.dailyRoutine?.tasks||{}}),[state.dailyRoutine,state.dailyTasks]);
   const dailyIds=daily.selected||[];
   const allDaily=state.accounts.length>0&&state.accounts.every(a=>dailyIds.includes(a.id));
   const saveDaily=async ids=>{try{await api.settings.update({dailyRoutineAccountIds:ids});await refresh()}catch(e){toast(e.message,'error')}};
@@ -2911,8 +2923,8 @@ export default function App(){
       requestAnimationFrame(()=>requestAnimationFrame(()=>{if(m.scrollTop===before)m.scrollTop=before+dy}))};
     document.addEventListener('wheel',onWheel,{passive:true});return()=>document.removeEventListener('wheel',onWheel)},[]);
   const hotkeyStatus=useRef(null); const hotkeyText=useRef(TEXT.en);
-  const refresh=async()=>setState(await api.bootstrap()); const toast=(message,type='info')=>{setToast({message,type});setTimeout(()=>setToast(null),3500)};
-  useEffect(()=>{let received=false;let active=true;/* Scrolling first (user 2026-11-18: the wheel was sometimes not taken): state comes up to 4 times a second and re-renders the page; while the wheel / a scrollbar moves, updates are merged and applied ~350 ms after the scroll stops, and every update renders as a transition React can interrupt for input. */let scrollAt=0;let held=null;let heldTimer=null;const mark=()=>{scrollAt=Date.now()};const merge=(a,b)=>a?{...a,...b,cards:b.cards??a.cards,trading:{...a.trading,...b.trading}}:b;const apply=next=>startTransition(()=>setState(prev=>({...prev,...next,cards:next.cards??prev.cards,trading:{...prev.trading,...next.trading}})));const flush=()=>{heldTimer=null;const wait=350-(Date.now()-scrollAt);if(wait>0){heldTimer=setTimeout(flush,wait);return}const n=held;held=null;if(n)apply(n)};document.addEventListener('wheel',mark,{passive:true,capture:true});document.addEventListener('scroll',mark,{passive:true,capture:true});const off=api.onState(next=>{received=true;hotkeyStatus.current=next.autoTrade?.runtime?.status;if(Date.now()-scrollAt<350||held){held=merge(held,next);if(!heldTimer)heldTimer=setTimeout(flush,350);return}apply(next)});api.bootstrap().then(next=>{if(active&&!received)setState(next)}).catch(e=>toast(e.message,'error'));const offHotkey=api.onAutoTradeHotkey?.(action=>{if(action==='pause'){if(window.confirm(hotkeyText.current.confirmHotkeyPause)){api.autoTrade[hotkeyStatus.current==='paused'?'resume':'pause']().catch(e=>toast(e.message,'error'))}}else if(action==='stop'&&window.confirm(hotkeyText.current.confirmHotkeyStop)){api.autoTrade.stop().catch(e=>toast(e.message,'error'))}});return()=>{active=false;off?.();offHotkey?.();clearTimeout(heldTimer);document.removeEventListener('wheel',mark,{capture:true});document.removeEventListener('scroll',mark,{capture:true})}},[]);
+  /* only the changed parts, merged like a pushed state (was a full ~25 MB bootstrap per click) */ const refresh=async()=>{const raw=await (api.refresh?api.refresh():api.bootstrap());const next=typeof raw==='string'?JSON.parse(raw):raw;setState(prev=>prev?({...prev,...next,cards:next.cards??prev.cards,trading:{...prev.trading,...next.trading}}):next)}; const toast=(message,type='info')=>{setToast({message,type});setTimeout(()=>setToast(null),3500)};
+  useEffect(()=>{let received=false;let active=true;/* Scrolling first (user 2026-11-18: the wheel was sometimes not taken): state comes up to 4 times a second and re-renders the page; while the wheel / a scrollbar moves, updates are merged and applied ~350 ms after the scroll stops, and every update renders as a transition React can interrupt for input. */let scrollAt=0;let held=null;let heldTimer=null;const mark=()=>{scrollAt=Date.now()};const merge=(a,b)=>a?{...a,...b,cards:b.cards??a.cards,trading:{...a.trading,...b.trading}}:b;const apply=next=>startTransition(()=>setState(prev=>({...prev,...next,cards:next.cards??prev.cards,trading:{...prev.trading,...next.trading}})));/* at most one render a second (2026-12-03: each state render of a 1146-row page blocked the mouse); updates in between are merged */let appliedAt=0;const flush=()=>{heldTimer=null;const wait=Math.max(350-(Date.now()-scrollAt),1000-(Date.now()-appliedAt));if(wait>0){heldTimer=setTimeout(flush,wait);return}const n=held;held=null;if(n){appliedAt=Date.now();apply(n)}};document.addEventListener('wheel',mark,{passive:true,capture:true});document.addEventListener('scroll',mark,{passive:true,capture:true});const off=api.onState(raw=>{const next=typeof raw==='string'?JSON.parse(raw):raw;received=true;hotkeyStatus.current=next.autoTrade?.runtime?.status;if(Date.now()-scrollAt<350||held||Date.now()-appliedAt<1000){held=merge(held,next);if(!heldTimer)heldTimer=setTimeout(flush,Math.max(50,1000-(Date.now()-appliedAt)));return}appliedAt=Date.now();apply(next)});api.bootstrap().then(raw=>{const next=typeof raw==='string'?JSON.parse(raw):raw;if(active&&!received)setState(next)}).catch(e=>toast(e.message,'error'));const offHotkey=api.onAutoTradeHotkey?.(action=>{if(action==='pause'){if(window.confirm(hotkeyText.current.confirmHotkeyPause)){api.autoTrade[hotkeyStatus.current==='paused'?'resume':'pause']().catch(e=>toast(e.message,'error'))}}else if(action==='stop'&&window.confirm(hotkeyText.current.confirmHotkeyStop)){api.autoTrade.stop().catch(e=>toast(e.message,'error'))}});return()=>{active=false;off?.();offHotkey?.();clearTimeout(heldTimer);document.removeEventListener('wheel',mark,{capture:true});document.removeEventListener('scroll',mark,{capture:true})}},[]);
   useEffect(()=>{
     const closeOutside=e=>{for(const menu of document.querySelectorAll('details[open]'))if(!menu.contains(e.target))menu.open=false};
     const closeEscape=e=>{if(e.key==='Escape')for(const menu of document.querySelectorAll('details[open]'))menu.open=false};
@@ -2989,7 +3001,7 @@ export default function App(){
     hunter:{n:(state.buy?.bought||[]).filter(e=>e.source==='scout').length,tone:'good',title:t.navBought}, // @strip(basic)
     activity:{n:(state.activity||[]).filter(e=>!e.alertOnly&&e.level==='error'&&Date.parse(e.at)>activitySeen).length,tone:'',title:t.navErrors}
   };
-  return <div className="shell"><aside className="sidebar"><div className="brand"><div>DT</div><b>DreamTeam<span>Manager</span></b></div><nav>{nav.map(([head,items],gi)=><React.Fragment key={gi}>{head&&<small className="nav-group">{head}</small>}{items.map(([id,icon,label])=>{const so=id==='social'?state.social?.totals:null;const alert=so?(so.requests||0)+(so.unread||0):0;const b=navBadges[id];return <button key={id} className={page===id?'active':''} onClick={()=>setPage(id)} title={so?String(t.socialBadge||'').replace('{r}',so.requests||0).replace('{u}',so.unread||0):b?.title}><Icon name={icon}/><span className="nav-label">{label}{navRun[id]&&<i className="nav-run" aria-label={t.running}/>}</span>{alert>0?<i className="nav-badge">{alert>999?'999+':alert}</i>:so?.mail>0?<i className="nav-badge soft">!</i>:b?.n>0?<i className={`nav-badge ${b.tone}`}>{b.n>999?'999+':b.n}</i>:null}</button>})}</React.Fragment>)}</nav><StopAllButton state={state} t={t} toast={toast}/></aside><main>{state.globalPause?.active&&<div className="global-paused">⏸ {t.gpBanner} · {new Date(state.globalPause.at).toLocaleTimeString()}<button className="btn success small" onClick={()=>api.app.resumeAll().catch(e=>toast(e.message,'error'))}>▶ {t.gpResume}</button></div>}{state.gameHealth?.down&&<div className="game-down">⚠ {t.gameDown}{state.gameHealth.nextProbeAt?` · ${t.gameDownNext} ${new Date(state.gameHealth.nextProbeAt).toLocaleTimeString()}`:''} <button type="button" className="link-btn game-down-retry" onClick={()=>api.game?.probeNow?.().then(r=>{if(r?.down)toast(t.gameStillDown,'error')}).catch(e=>toast(e.message,'error'))}>{t.gameRetry}</button><small>{state.gameHealth.lastError}</small></div>}<PageBoundary key={page} lang={t.lang}>{page==='home'&&<HomePage state={state} t={t} go={setPage} msgText={msgText} toast={toast}/>} {page==='accounts'&&<Accounts state={state} t={t} refresh={refresh} toast={toast}/>}
+  return <div className="shell"><aside className="sidebar"><div className="brand"><div>DT</div><b>DreamTeam<span>Manager</span></b></div><nav>{nav.map(([head,items],gi)=><React.Fragment key={gi}>{head&&<small className="nav-group">{head}</small>}{items.map(([id,icon,label])=>{const so=id==='social'?state.social?.totals:null;const alert=so?(so.requests||0)+(so.unread||0):0;const b=navBadges[id];return <button key={id} className={page===id?'active':''} onClick={()=>startTransition(()=>setPage(id))} title={so?String(t.socialBadge||'').replace('{r}',so.requests||0).replace('{u}',so.unread||0):b?.title}><Icon name={icon}/><span className="nav-label">{label}{navRun[id]&&<i className="nav-run" aria-label={t.running}/>}</span>{alert>0?<i className="nav-badge">{alert>999?'999+':alert}</i>:so?.mail>0?<i className="nav-badge soft">!</i>:b?.n>0?<i className={`nav-badge ${b.tone}`}>{b.n>999?'999+':b.n}</i>:null}</button>})}</React.Fragment>)}</nav><StopAllButton state={state} t={t} toast={toast}/></aside><main>{state.globalPause?.active&&<div className="global-paused">⏸ {t.gpBanner} · {new Date(state.globalPause.at).toLocaleTimeString()}<button className="btn success small" onClick={()=>api.app.resumeAll().catch(e=>toast(e.message,'error'))}>▶ {t.gpResume}</button></div>}{state.gameHealth?.down&&<div className="game-down">⚠ {t.gameDown}{state.gameHealth.nextProbeAt?` · ${t.gameDownNext} ${new Date(state.gameHealth.nextProbeAt).toLocaleTimeString()}`:''} <button type="button" className="link-btn game-down-retry" onClick={()=>api.game?.probeNow?.().then(r=>{if(r?.down)toast(t.gameStillDown,'error')}).catch(e=>toast(e.message,'error'))}>{t.gameRetry}</button><small>{state.gameHealth.lastError}</small></div>}<PageBoundary key={page} lang={t.lang}>{page==='home'&&<HomePage state={state} t={t} go={setPage} msgText={msgText} toast={toast}/>} {page==='accounts'&&<Accounts state={state} t={t} refresh={refresh} toast={toast}/>}
   {page==='players'&&<PlayersPage key={'players:'+(subTab||'')} tab={subTab} state={state} t={t} toast={toast}/>} {page==='draft'&&<DraftPage state={state} t={t} toast={toast}/>}
   {page==='autoplay'&&<AutoPlay state={state} t={t} refresh={refresh} toast={toast} go={setPage}/>} {page==='autotrade'&&<AutoTradePage state={state} t={t} refresh={refresh} toast={toast} msgText={msgText} Modal={Modal}/>} {page==='cardfactory'&&<CardFactoryPage state={state} t={t} toast={toast} msgText={msgText}/>}  {page==='market'&&<Market state={state} t={t} refresh={refresh} toast={toast}/>} {page==='tournament'&&<Tournament state={state} t={t} refresh={refresh} toast={toast}/>} {page==='trade'&&<TradingHall state={state} t={t} refresh={refresh} toast={toast}/>} {page==='cards'&&<Cards state={state} t={t} refresh={refresh} toast={toast}/>} {page==='equipment'&&<EquipmentPage state={state} t={t} toast={toast} msgText={msgText}/>} {page==='bag'&&<BagPage key={'bag:'+(subTab||'')} tab={subTab} state={state} t={t} toast={toast}/>} 
 {page==='hunter'&&<HunterPage key={'hunter:'+(subTab||'')} tab={subTab} state={state} t={t} toast={toast} scout={<Scout state={state} t={t} refresh={refresh} toast={toast}/>}/>}{/* @strip(basic) */}

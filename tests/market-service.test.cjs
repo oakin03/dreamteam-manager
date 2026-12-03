@@ -235,7 +235,8 @@ test('market writes register the socket first, and register again when the game 
   const snap = await s.relistPlayers([{ ticketId: 'e1', price: 30, currency: 'APK' }]);
   assert.equal(snap.relist.lastRun.e1.state, 'listed');
   const events = game.calls.map(c => c.event).filter(e => e === 'register' || e.startsWith('market:sell') || e.startsWith('market:cancel'));
-  assert.deepEqual(events, ['register', 'register', 'market:cancelPlayerListing', 'market:sellPlayer', 'register', 'market:sellPlayer']);
+  // loading the relist list reads anonymously (no register); only the write job registers
+  assert.deepEqual(events, ['register', 'market:cancelPlayerListing', 'market:sellPlayer', 'register', 'market:sellPlayer']);
 });
 
 test('listing kind: on sale, was on sale yesterday, or stock', () => {
@@ -319,4 +320,90 @@ test('scan: an account that never answers is given up after the time limit (with
   assert.equal(done.params.done, 1);
   assert.equal(done.params.failed, 1);
   assert.equal(s.snapshot().busy, false, 'the next scan can start');
+});
+
+// 2026-12-03 (user: "Pazar tarama yaparken yavaş"): reads need no sign-in, so a scan of many accounts
+// shares a few anonymous sockets (one request in flight each) instead of one signed-in, registered
+// socket per account; a claim signs in only the accounts that have something sold.
+function multiGame(byUser) {
+  const calls = []; let sockets = 0; let maxInFlight = 0;
+  const createSocket = (url, options) => {
+    sockets++;
+    const s = new EventEmitter();
+    s.cookie = options?.extraHeaders?.Cookie || null;
+    s.close = () => { s.closed = true; };
+    s.off = s.removeListener;
+    s.connected = true;
+    let inFlight = 0;
+    const emit = EventEmitter.prototype.emit.bind(s);
+    s.timeout = () => ({ emit: (event, p, cb) => setTimeout(() => cb(null, { success: true }), 1) });
+    s.emit = (event, payload) => {
+      calls.push({ event, payload, cookie: s.cookie });
+      if (event === 'register') { s.user = payload.userId; setTimeout(() => emit('registrationSuccess'), 1); return true; }
+      if (event === 'market:getMyPlayerListings') {
+        inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
+        const all = byUser[payload.userId] || []; const start = (payload.page - 1) * 8;
+        setTimeout(() => { inFlight--; if (!s.closed) emit('market:myPlayerListingsData', { tickets: all.slice(start, start + 8), total: all.length }); }, 2);
+        return true;
+      }
+      if (event === 'market:settleTicket') {
+        if (!s.user) { setTimeout(() => emit('market:settleResult', { success: false, message: 'Authentication required' }), 1); return true; }
+        const list = byUser[s.user]; const t = list.find(x => x.id === payload.ticketId); list.splice(list.indexOf(t), 1);
+        setTimeout(() => emit('market:settleResult', { success: true, paymentMode: t.paymentMode, payout: 10, fee: 1 }), 1);
+        return true;
+      }
+      if (event === 'getUserBasicInfo') { setTimeout(() => emit('userBasicInfo', { success: true, autoPKTickets: 5, ticket: 1, funds: 9, level: 30 }), 1); return true; }
+      return true;
+    };
+    setTimeout(() => emit('connect'), 1);
+    return s;
+  };
+  return { createSocket, calls, sockets: () => sockets, maxInFlight: () => maxInFlight };
+}
+
+test('scan of many accounts: anonymous reads on a few sockets, no sign-in, no register, results per account', async () => {
+  const byUser = {};
+  const accs = Array.from({ length: 60 }, (_, i) => ({ id: `a${i}`, name: `Acc${i}` }));
+  accs.forEach((a, i) => { byUser[`u${i}`] = Array.from({ length: i % 20 }, (_, k) => ticket(`${a.id}-t${k}`, k % 5 === 0 ? 'SOLD' : (k % 3 ? 'LISTED' : 'EXPIRED'))); });
+  const game = multiGame(byUser);
+  let signIns = 0;
+  const profile = { accounts: Object.fromEntries(accs.map((a, i) => [a.id, { userId: `u${i}` }])) };
+  const s = new MarketService({
+    store: { getAccounts: () => accs, getAccountProfile: () => profile }, activity: { add: () => {} }, onChanged: () => {},
+    sessions: { get: async () => { signIns++; return { userId: 'x', cookieHeader: 'c' }; } },
+    createSocket: game.createSocket, checkCooldown: false, readSockets: 4
+  });
+  const snap = await s.scan(accs.map(a => a.id));
+  assert.equal(signIns, 0, 'no sign-in for a read');
+  assert.equal(game.sockets(), 4, 'only the read sockets were opened');
+  assert.ok(game.calls.every(c => c.event !== 'register' && !c.cookie), 'anonymous, never registered');
+  assert.ok(game.maxInFlight() <= 4, 'one request in flight per socket');
+  accs.forEach((a, i) => {
+    const total = i % 20;
+    assert.equal(snap.accounts[a.id].counts.total, total, a.name);
+    assert.equal(snap.accounts[a.id].sold.every(r => r.ticketId.startsWith(`${a.id}-`)), true, 'rows belong to their own account');
+  });
+  const relistRows = Object.values(snap.relist.rows);
+  assert.equal(relistRows.length, Object.values(byUser).flat().filter(t => t.status !== 'SOLD').length);
+  assert.ok(relistRows.every(r => r.ticketId.startsWith(`${r.accountId}-`)));
+});
+
+test('claim signs in and registers only the accounts that have a sold listing', async () => {
+  const byUser = { u0: [ticket('s1', 'SOLD'), ticket('l1', 'LISTED')], u1: [ticket('l2', 'LISTED')], u2: [] };
+  const accs = [0, 1, 2].map(i => ({ id: `a${i}`, name: `Acc${i}` }));
+  const game = multiGame(byUser);
+  const signedIn = [];
+  const profile = { accounts: { a0: { userId: 'u0' }, a1: { userId: 'u1' }, a2: { userId: 'u2' } } };
+  const s = new MarketService({
+    store: { getAccounts: () => accs, getAccountProfile: () => profile }, activity: { add: () => {} }, onChanged: () => {},
+    sessions: { get: async a => { signedIn.push(a.id); return { userId: profile.accounts[a.id].userId, cookieHeader: `c-${a.id}` }; } },
+    createSocket: game.createSocket, checkCooldown: false, writeTimeoutMs: 200
+  });
+  const snap = await s.claim(accs.map(a => a.id));
+  assert.deepEqual(signedIn, ['a0']);
+  assert.deepEqual(game.calls.filter(c => c.event === 'register').map(c => c.payload.userId), ['u0']);
+  assert.equal(snap.accounts.a0.lastClaim.claimed, 1);
+  assert.equal(snap.accounts.a0.counts.sold, 0);
+  assert.equal(snap.accounts.a1.lastClaim.claimed, 0);
+  assert.equal(snap.accounts.a1.lastClaim.balance.apk, 5, 'balance still read for an account with nothing sold');
 });

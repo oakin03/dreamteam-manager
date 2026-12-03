@@ -26,6 +26,13 @@ const SUMMARY_MAP = {
 const { pageCount } = require('./market-pages.cjs');
 const ACCOUNT_CONCURRENCY = WIDE; // every account at once (user 2026-11-11)
 const ACCOUNT_TIMEOUT_MS = 2 * 60 * 1000; // a scan / claim of one account is given up after this
+// Reading listings (scan, claim's first look, relist load) needs no sign-in: market:getMyPlayerListings
+// answers an anonymous socket for any userId (checked live 2026-12-03). Its replies carry neither the
+// user nor the page and come back out of order when several are in flight (56-76 of 80 mismatched
+// live), so each socket has ONE request in flight; READ_SOCKETS sockets share all accounts.
+// Live 2026-12-03, 300 accounts / 342 pages: 24 sockets 5.0 s, 40 sockets 4.0 s (incl. ~1 s connect).
+const READ_SOCKETS = 40;
+const READ_ATTEMPTS = 3;
 const MAX_ATTEMPTS = 5;
 const CURRENCY = { APK_TICKET: 'APK', TICKET: 'TIX' };
 const PAYMENT_MODE = { APK: 'APK_TICKET', TIX: 'TICKET' };
@@ -46,6 +53,39 @@ function sleep(ms, signal) {
     const onAbort = () => { clearTimeout(timer); reject(abortError()); };
     signal?.addEventListener('abort', onAbort, { once: true });
   });
+}
+
+// A few anonymous /socket/ connections; each read goes to the least busy one (GameSocket.call keeps
+// one request in flight per socket). A socket that failed or timed out is dropped: its late reply
+// must not answer the next request queued on it.
+class ReadPool {
+  constructor(open, size) {
+    this.open = open;
+    this.lanes = Array.from({ length: Math.max(1, size) }, () => ({ gs: null, opening: null, load: 0 }));
+    this.closed = false;
+  }
+  async call(event, payload, replyEvent, options = {}) {
+    let lastError = null;
+    for (let attempt = 1; attempt <= READ_ATTEMPTS; attempt++) {
+      if (this.closed || options.signal?.aborted) throw abortError();
+      let lane = this.lanes[0];
+      for (const l of this.lanes) if (l.load < lane.load) lane = l;
+      lane.load++;
+      try {
+        const gs = lane.gs || await (lane.opening ||= this.open().then(x => { if (this.closed) { try { x.close(); } catch {} throw abortError(); } return (lane.gs = x); }, e => { lane.opening = null; throw e; }));
+        return await gs.call(event, payload, replyEvent, options);
+      } catch (error) {
+        if (error?.name === 'AbortError') throw error;
+        lastError = error;
+        if (lane.gs) { try { lane.gs.close(); } catch {} lane.gs = null; lane.opening = null; }
+      } finally { lane.load--; }
+    }
+    throw lastError;
+  }
+  close() {
+    this.closed = true;
+    for (const lane of this.lanes) { try { lane.gs?.close(); } catch {} lane.gs = null; }
+  }
 }
 
 function listingRow(ticket, accountId) {
@@ -95,7 +135,8 @@ function lastExpiryCutoff(now = Date.now()) {
 }
 
 class MarketService {
-  constructor({ store, activity, accountProfile = null, sessions, onChanged, createSocket, concurrency = ACCOUNT_CONCURRENCY, minRetryMs = 0, writeTimeoutMs = 15000, checkCooldown = true, accountTimeoutMs = ACCOUNT_TIMEOUT_MS }) {
+  constructor({ store, activity, accountProfile = null, sessions, onChanged, createSocket, concurrency = ACCOUNT_CONCURRENCY, minRetryMs = 0, writeTimeoutMs = 15000, checkCooldown = true, accountTimeoutMs = ACCOUNT_TIMEOUT_MS, readSockets = READ_SOCKETS }) {
+    this.readSockets = readSockets;
     this.checkCooldown = checkCooldown;
     this.store = store;
     this.activity = activity;
@@ -171,9 +212,16 @@ class MarketService {
     const jobStart = Date.now();
     if (kind === 'scan' || kind === 'claim') this.log(null, 'info', `Market ${kind} started · ${accounts.length} account(s)`, 'mk.jobStart', { kind, count: accounts.length });
     const results = new Map();
+    // read jobs: listings come over a few shared anonymous sockets, and the relist table is
+    // rebuilt once at the end (per account it walked every row of every account: 1146 x all rows)
+    const reads = kind === 'scan' || kind === 'claim' || kind === 'relist-load';
+    this._readPool = reads ? new ReadPool(() => GameSocket.open({ createSocket: this.createSocket }), Math.min(this.readSockets, accounts.length)) : null;
+    this._pendingSync = reads ? new Map() : null;
     try {
       let next = 0;
-      const limit = Math.max(1, Math.floor(Number(concurrency)) || this.concurrency);
+      let limit = Math.max(1, Math.floor(Number(concurrency)) || this.concurrency);
+      // a pure read signs nothing in: "accounts at once" below the socket count would only idle sockets
+      if (kind === 'scan' || kind === 'relist-load') limit = Math.max(limit, this.readSockets);
       await Promise.all(Array.from({ length: Math.min(limit, accounts.length) }, async () => {
         while (next < accounts.length) {
           const account = accounts[next++];
@@ -200,6 +248,7 @@ class MarketService {
           }
         }
       }));
+      this._flushRelistSync();
       await onDone?.(results, controller.signal);
       if (kind === 'scan' || kind === 'claim') {
         const failed = [...results.values()].filter(r => r?.error && !r.stopped).length;
@@ -208,10 +257,26 @@ class MarketService {
       }
       return results;
     } finally {
+      this._flushRelistSync();
+      this._readPool?.close();
+      this._readPool = null;
       this._summary().flush();
       this.job = null;
       this.onChanged?.();
     }
+  }
+
+  // Read-only access to one account's listings: its userId (account profile, else the cached
+  // session, else a sign-in without a socket) and the job's shared anonymous sockets.
+  async _reader(account, signal) {
+    let userId = this.store.getAccountProfile?.()?.accounts?.[account.id]?.userId || this.sessions?.peek?.(account.id)?.userId || null;
+    if (!userId) {
+      this.set(account.id, { status: 'working', step: 'login', stepParams: {}, error: null });
+      userId = (await this.sessions.get(account, { owner: 'market', log: (level, message) => this.log(account, level, message) }))?.userId;
+      if (signal.aborted) throw abortError();
+      if (!userId) throw new Error('No game user id for this account.');
+    }
+    return { userId, socket: this._readPool };
   }
 
   async _connect(account, signal, holder) {
@@ -278,12 +343,15 @@ class MarketService {
     const rows = [];
     const add = data => { for (const ticket of data?.tickets || []) if (!seen.has(ticket.id)) { seen.add(ticket.id); rows.push(listingRow(ticket, account.id)); } };
     add(first);
-    for (let page = 2; page <= pages; page++) {
-      this.set(account.id, { stepParams: { page, pages } });
-      add(await fetchPage(page));
-    }
+    if (pages > 1) this.set(account.id, { stepParams: { page: 2, pages } });
+    // on the shared pool the pages go out together (one socket queues them anyway)
+    const rest = socket instanceof ReadPool
+      ? await Promise.all(Array.from({ length: pages - 1 }, (_, i) => fetchPage(i + 2)))
+      : null;
+    if (rest) rest.forEach(add);
+    else for (let page = 2; page <= pages; page++) { this.set(account.id, { stepParams: { page, pages } }); add(await fetchPage(page)); }
     const counts = { listed: countBy(rows, 'LISTED'), sold: countBy(rows, 'SOLD'), expired: countBy(rows, 'EXPIRED'), total: rows.length };
-    this._syncRelistRows(account.id, rows);
+    if (this._pendingSync) this._pendingSync.set(account.id, rows); else this._syncRelistRows(account.id, rows);
     this.set(account.id, { rows, counts, scannedAt: new Date().toISOString() });
     return rows;
   }
@@ -301,9 +369,9 @@ class MarketService {
   // ---------- Sales: scan + claim ----------
   // `concurrency`: accounts scanned / claimed at the same time (the Sales tab setting).
   async scan(accountIds, { concurrency = null } = {}) {
-    return this._runJob('scan', accountIds, async (account, signal, holder) => {
-      const conn = await this._connect(account, signal, holder);
-      const rows = await this._scanListings(account, conn, signal);
+    return this._runJob('scan', accountIds, async (account, signal) => {
+      this.set(account.id, { status: 'working', step: 'scanning', stepParams: { page: 1, pages: 1 }, error: null });
+      const rows = await this._scanListings(account, await this._reader(account, signal), signal);
       const counts = this.state(account.id).counts;
       this.set(account.id, { status: 'done', step: 'scanned', stepParams: counts });
       this.log(account, 'success', `Market scanned · ${counts.listed} listed · ${counts.sold} sold · ${counts.expired} expired.`, 'mk.scanned', counts);
@@ -313,6 +381,17 @@ class MarketService {
 
   async claim(accountIds, { concurrency = null } = {}) {
     return this._runJob('claim', accountIds, async (account, signal, holder) => {
+      // look anonymously first: only an account with something sold signs in and registers
+      // (register takes over the account's other /socket/ sessions)
+      this.set(account.id, { status: 'working', step: 'scanning', stepParams: { page: 1, pages: 1 }, error: null });
+      const reader = await this._reader(account, signal);
+      const seen = await this._scanListings(account, reader, signal);
+      if (!seen.some(row => row.status === 'SOLD')) {
+        const balance = await this._refreshBalance(account, reader, signal); // anonymous read too
+        this.set(account.id, { status: 'done', step: 'claimed', stepParams: { claimed: 0, apk: 0, tix: 0 }, lastClaim: { at: new Date().toISOString(), claimed: 0, payout: { APK: 0, TIX: 0 }, failures: [], balance } });
+        this.log(account, 'info', 'No sold listings to claim.', 'mk.nothingToClaim');
+        return { claimed: 0, payout: { APK: 0, TIX: 0 }, failures: [] };
+      }
       const conn = await this._connect(account, signal, holder);
       const rows = await this._scanListings(account, conn, signal);
       const sold = rows.filter(row => row.status === 'SOLD');
@@ -349,6 +428,29 @@ class MarketService {
   // ---------- Relist: remove + list again (LISTED or EXPIRED) ----------
   // A removed-but-not-listed player stays visible even though its ticket is
   // gone, so it is never missed; other results reset on the next scan.
+  // One rebuild of the relist table for every account a read job scanned.
+  _flushRelistSync() {
+    const pending = this._pendingSync;
+    if (!pending?.size) return;
+    this._pendingSync = new Map();
+    const next = {};
+    for (const [id, row] of Object.entries(this.relist.rows)) {
+      if (!pending.has(row.accountId) || row.state === 'removedNotListed') next[id] = row;
+    }
+    for (const rows of pending.values()) this._addRelistRows(next, rows);
+    this.relist.rows = next;
+    this.onChanged?.();
+  }
+
+  _addRelistRows(next, rows) {
+    for (const row of rows) {
+      if (row.status !== 'LISTED' && row.status !== 'EXPIRED') continue;
+      const prev = this.relist.rows[row.ticketId];
+      const keep = prev && ['owned', 'failed'].includes(prev.state);
+      next[row.ticketId] = { ...row, kind: listingKind(row), state: keep ? prev.state : 'ready', message: keep ? prev.message : null };
+    }
+  }
+
   _syncRelistRows(accountId, rows) {
     const next = {};
     for (const [id, row] of Object.entries(this.relist.rows)) {
@@ -367,9 +469,9 @@ class MarketService {
     this.relist.status = 'loading';
     this.relist.startedAt = new Date().toISOString();
     this.onChanged?.();
-    await this._runJob('relist-load', accountIds, async (account, signal, holder) => {
-      const conn = await this._connect(account, signal, holder);
-      const rows = await this._scanListings(account, conn, signal);
+    await this._runJob('relist-load', accountIds, async (account, signal) => {
+      this.set(account.id, { status: 'working', step: 'scanning', stepParams: { page: 1, pages: 1 }, error: null });
+      const rows = await this._scanListings(account, await this._reader(account, signal), signal);
       const expired = rows.filter(row => row.status === 'EXPIRED');
       this.set(account.id, { status: 'done', step: 'expiredFound', stepParams: { count: expired.length } });
       this.log(account, 'info', `${expired.length} expired player(s) ready to relist.`, 'mk.expiredFound', { count: expired.length });

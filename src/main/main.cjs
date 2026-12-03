@@ -258,7 +258,8 @@ function snapshot({ incremental = false } = {}) {
     rotation: matchControl?.snapshot() || null, // @strip(basic)
     tournamentLive: tournamentLive?.snapshot() || null, // @strip(basic)
     apBatch: startBatches.size ? [...startBatches].reduce((o, r) => ({ running: true, done: o.done + r.done, total: o.total + r.total, started: o.started + r.started }), { running: true, done: 0, total: 0, started: 0 }) : null,
-    dailyRoutine: dailyRoutine?.snapshot() || { selected: [], accounts: {} },
+    dailyRoutine: dailyRoutine?.snapshot({ withTasks: false }) || { selected: [], accounts: {} },
+    dailyTasks: dailyRoutine?.tasksSnapshot?.() || {},
     pvp: pvp?.snapshot() || { running: false, run: null, lastReport: null },
     dailyBoss: dailyBoss?.snapshot() || { running: false, run: null, info: {}, bosses: [] },
     eliteAscent: eliteAscent?.snapshot() || { running: false, run: null, info: {} },
@@ -329,8 +330,22 @@ function sendState() {
   // e.g. while reloading, gets one again after STATE_ACK_WAIT_MS)
   if (stateInFlightAt && Date.now() - stateInFlightAt < STATE_ACK_WAIT_MS) return;
   stateDirty = false;
-  stateInFlightAt = lastStateSentAt = Date.now();
-  mainWindow.webContents.send('app:state', onlyChanged(snapshot({ incremental: true })));
+  lastStateSentAt = Date.now();
+  const force = Date.now() - stateForceAt < STATE_FORCE_MS;
+  sentJsonParts.length = 0;
+  const state = onlyChanged(snapshot({ incremental: true }), { force });
+  // a big part held back: look at it again when its turn comes, even if nothing else changes
+  if (stateHeld.size && !stateRecheck) { stateRecheck = setTimeout(() => { stateRecheck = null; emitState(); }, BIG_STATE_GAP_MS); stateRecheck.unref?.(); }
+  if (!Object.keys(state).length) return; // nothing changed: no IPC, no page render
+  stateInFlightAt = Date.now();
+  // Sent as ONE JSON string built from the parts' JSON made for the comparison anyway (2026-12-03
+  // renderer profile: ~60% of the page's time went into copying the state object — the IPC clone and
+  // then the contextBridge copy into the page; a string crosses both almost for free and the page
+  // parses it natively).
+  const parts = [];
+  for (let i = 0; i < sentJsonParts.length; i += 2) parts.push(`${JSON.stringify(sentJsonParts[i])}:${sentJsonParts[i + 1]}`);
+  sentJsonParts.length = 0;
+  mainWindow.webContents.send('app:state', `{${parts.join(',')}}`);
 }
 
 // Only the parts of the state that changed since the last send (user 2026-11-24: the mouse wheel
@@ -339,15 +354,55 @@ function sendState() {
 // second, and the page spent ~100 ms on each, so wheel turns were lost. The page merges a state
 // into the one it has (a part that is not sent stays as it was). A bootstrap (full state, page
 // (re)load) starts the comparison again.
+//
+// 2026-12-03 (same complaint again, 1146 accounts): the comparison itself had become the problem.
+// Every state stringified ~25 MB (Office 10.8 MB, Quiz 2.5 MB, settings 2.1 MB, daily routine
+// 2 MB, Market / Injury guard 1.2 MB each…) and Office deep-copied its 10.8 MB on each snapshot:
+// ~57% of the main thread, which also passes the mouse wheel to the page. Now:
+// - parts with a cheap version (settings, accounts, schedules, Office) are compared by version;
+// - a part over BIG_STATE_BYTES is compared (and sent) at most every BIG_STATE_GAP_MS; the latest
+//   value is held meanwhile, and a user action (any IPC call) lets the next state send it at once.
 const lastSentJson = new Map();
-function onlyChanged(state) {
-  for (const key of Object.keys(state)) {
-    const json = JSON.stringify(state[key] ?? null);
-    if (lastSentJson.get(key) === json) delete state[key];
-    else lastSentJson.set(key, json);
+const lastSentVersion = new Map();
+const lastCheckedAt = new Map();
+const stateHeld = new Map();
+const BIG_STATE_BYTES = 100_000;
+const BIG_STATE_GAP_MS = 1000;
+const STATE_FORCE_MS = 1500;
+let stateForceAt = 0;
+let stateRecheck = null;
+const STATE_VERSIONS = {
+  settings: () => store.revision('settings'),
+  schedules: () => store.revision('schedules'),
+  accounts: () => store.revision('accounts'),
+  office: () => office?.version?.(),
+  // the task lists change only with the saved routine data, not with each step of a run
+  dailyTasks: () => `${store.revision('dailyRoutine')}:${dailyRoutine?.cycle?.() || ''}`
+};
+function resetStateDiff() { lastSentJson.clear(); lastSentVersion.clear(); lastCheckedAt.clear(); stateHeld.clear(); }
+function onlyChanged(state, { force = false } = {}) {
+  const now = Date.now();
+  for (const key of new Set([...Object.keys(state), ...stateHeld.keys()])) {
+    let value = key in state ? state[key] : stateHeld.get(key);
+    // trading carries its rows only when they changed: keep held rows under a newer runtime
+    if (key === 'trading' && stateHeld.has(key) && key in state) value = { ...stateHeld.get(key), ...state[key] };
+    delete state[key];
+    const version = STATE_VERSIONS[key]?.();
+    if (version !== undefined && lastSentJson.has(key) && lastSentVersion.get(key) === version) { stateHeld.delete(key); continue; }
+    if (!force && (lastSentJson.get(key)?.length || 0) > BIG_STATE_BYTES && now - (lastCheckedAt.get(key) || 0) < BIG_STATE_GAP_MS) { stateHeld.set(key, value); continue; }
+    stateHeld.delete(key);
+    lastCheckedAt.set(key, now);
+    if (version !== undefined) lastSentVersion.set(key, version);
+    const json = JSON.stringify(value ?? null);
+    if (lastSentJson.get(key) === json) continue;
+    lastSentJson.set(key, json);
+    state[key] = value;
+    sentJsonParts.push(key, json);
   }
   return state;
 }
+// The JSON of the parts onlyChanged() picked, so the send reuses it (see sendState).
+const sentJsonParts = [];
 
 function onStateAck() {
   stateInFlightAt = 0;
@@ -480,7 +535,7 @@ async function pauseServicesFor(accountIds, taskName, { prefix = 'sc', logTask =
   const cf = cardFactory?.snapshot();
   if (!skipFactory && cf?.running && overlap([cf.run?.config?.targetId, ...(cf.run?.config?.sideIds || [])])) {
     const cfg = cf.run.config;
-    cardFactory.stop();
+    cardFactory.stop({ keepEnd: true });
     await cardFactory.done?.catch(() => {});
     resume.push(['Kart Fabrikası', () => cardFactory.start(cfg)]);
   }
@@ -1107,7 +1162,7 @@ function initServices() {
   gameSessions = new GameSessions({ browserService, credentials, accountProfile, activity });
   cards = new CardsService({ store, activity, accountProfile, sessions: gameSessions, onChanged: emitState });
   if (cards.clearedCustomTeams) activity.add({ level: 'info', accountId: null, accountName: '', taskName: 'Cards', code: 'cd.customCleared', params: { count: cards.clearedCustomTeams }, message: `User-given teams were removed · ${cards.clearedCustomTeams} player(s) back on the game's own team · roles kept` });
-  dailyRoutine = new DailyRoutineService({ store, activity, sessions: gameSessions, onChanged: emitState });
+  dailyRoutine = new DailyRoutineService({ store, activity, sessions: gameSessions, gameHealth, onChanged: emitState });
   engine = new TaskEngine({
     gameHealth,
     // Quick Play search queue: the other accounts one at a time (never paired with each other);
@@ -1133,6 +1188,7 @@ function initServices() {
   market = new MarketService({ store, activity, accountProfile, sessions: gameSessions, onChanged: emitState });
   // its own accounts never in Auto Trade at the same time (and the other way round)
   cardFactory = new CardFactoryMulti({ store, activity, sessions: gameSessions, createSocket: undefined, friendNet, gameHealth, onChanged: emitState,
+    roomDetails: () => autoTrade?.roomDetails?.() || null,
     usedElsewhere: id => Boolean(autoTrade?.usesAccount?.(id) || autoTrade?.worksWith?.(id) && autoTrade?.isRunning?.()),
     pauseAccount: async (id, task) => { const r1 = await pauseServicesFor([id], task, { prefix: 'cfp', logTask: task, skipFactory: true }); const r2 = await pauseTasksFor([id], task, 'cfp'); return async () => { await r2(); await r1(); }; } });
   const alertedDays = new Map(); // playerId -> day already reported // @strip(basic)
@@ -1356,7 +1412,27 @@ function addAccountRecord(payload) {
 }
 
 function registerIpc() {
-  ipcMain.handle('app:bootstrap', async () => { lastSentJson.clear(); return snapshot(); });
+  // A user action shows its result at once: the states around any page call compare every part,
+  // big ones too (see onlyChanged).
+  if (!ipcMain.__stateForce) {
+    const rawHandle = ipcMain.handle.bind(ipcMain);
+    ipcMain.handle = (channel, fn) => rawHandle(channel, (...args) => {
+      stateForceAt = Date.now();
+      return Promise.resolve().then(() => fn(...args)).finally(() => { stateForceAt = Date.now(); if (stateHeld.size) emitState(); });
+    });
+    ipcMain.__stateForce = true;
+  }
+  ipcMain.handle('app:bootstrap', async () => { resetStateDiff(); return JSON.stringify(snapshot()); });
+  // A page action's refresh (2026-12-03): only what changed since the last send, at once — it used
+  // to be a full bootstrap (~25 MB with 1146 accounts) on almost every button click.
+  ipcMain.handle('app:refresh', async () => {
+    sentJsonParts.length = 0;
+    onlyChanged(snapshot({ incremental: true }), { force: true });
+    const parts = [];
+    for (let i = 0; i < sentJsonParts.length; i += 2) parts.push(`${JSON.stringify(sentJsonParts[i])}:${sentJsonParts[i + 1]}`);
+    sentJsonParts.length = 0;
+    return `{${parts.join(',')}}`;
+  });
   ipcMain.on('app:state-ack', onStateAck);
 
   ipcMain.handle('accounts:add', async (_event, payload) => addAccountRecord(payload));
@@ -1595,12 +1671,14 @@ function registerIpc() {
     return cardFactory.start(cfg, { fresh: Boolean(fresh) });
   });
   ipcMain.handle('card-factory:stop', async () => cardFactory.stop());
+  ipcMain.handle('card-factory:set-end', async (_event, time) => cardFactory.setEndTime(time));
   ipcMain.handle('card-factory:reset-count', async () => cardFactory.resetCount());
   ipcMain.handle('auto-trade:clear-prepare', async () => autoTrade.clearPrepare());
   ipcMain.handle('auto-trade:pause', async () => { for (const e of autoTradeExtra.values()) { try { await e.pause(); } catch {} } return autoTrade.pause(); });
   ipcMain.handle('auto-trade:resume', async () => { for (const e of autoTradeExtra.values()) { try { await e.resume(); } catch {} } return autoTrade.resume(); });
   ipcMain.handle('auto-trade:stop', async () => { for (const e of autoTradeExtra.values()) { try { await e.stop(); } catch {} } return autoTrade.stop(); });
   ipcMain.handle('auto-trade:continue', async () => { for (const e of autoTradeExtra.values()) { try { await e.continue(); } catch {} } return autoTrade.continue(); });
+  ipcMain.handle('auto-trade:set-end', async (_event, time) => { for (const e of autoTradeExtra.values()) { try { e.setEndTime(time); } catch {} } return autoTrade.setEndTime(time); });
   ipcMain.handle('auto-trade:reset', async () => autoTrade.reset());
   ipcMain.handle('auto-trade:reset-cards', async () => autoTrade.resetCardCounts());
   ipcMain.handle('auto-trade:respond-listing', async (_event, items) => autoTrade.respondListing(items));
@@ -1746,6 +1824,7 @@ function registerIpc() {
   ipcMain.handle('hunter:stop', async (_event, opts) => hunter.stop({ keepWaiting: Boolean(opts?.keepWaiting) })); // @strip(basic)
   ipcMain.handle('hunter:clear-warnings', async () => hunter.clearWarnings()); // @strip(basic)
   ipcMain.handle('hunter:clear-waiting', async () => hunter.clearWaiting()); // @strip(basic)
+  ipcMain.handle('hunter:set-end', async (_event, time) => hunter.setEndTime(time)); // @strip(basic)
   ipcMain.handle('hunter:set-option', async (_event, patch) => hunter.setOption(patch || {})); // @strip(basic)
   ipcMain.handle('hunter:set-accounts', async (_event, opts) => hunter.setAccounts(opts || {})); // @strip(basic)
   ipcMain.handle('hunter:set-refresh', async (_event, patch) => hunter.setRefresh(patch || {})); // @strip(basic)

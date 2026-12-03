@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('dreamteam', {
   bootstrap: () => ipcRenderer.invoke('app:bootstrap'),
+  refresh: () => ipcRenderer.invoke('app:refresh'),
   onState: (callback) => {
     // the ack comes after the page has handled it (React draws in the task before), so
     // the next state is sent only when the page is ready for it
@@ -239,6 +240,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     clearWaiting: () => ipcRenderer.invoke('hunter:clear-waiting'),
     setAccounts: (opts) => ipcRenderer.invoke('hunter:set-accounts', opts),
     setRefresh: (patch) => ipcRenderer.invoke('hunter:set-refresh', patch),
+    setEndTime: (time) => ipcRenderer.invoke('hunter:set-end', time),
     setOption: (patch) => ipcRenderer.invoke('hunter:set-option', patch)
   },
   // @strip-end
@@ -305,6 +307,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     tkCheck: (patch) => ipcRenderer.invoke('card-factory:tk-check', patch),
     start: (config, fresh) => ipcRenderer.invoke('card-factory:start', { config, fresh }),
     stop: () => ipcRenderer.invoke('card-factory:stop'),
+    setEndTime: (time) => ipcRenderer.invoke('card-factory:set-end', time),
     resetCount: () => ipcRenderer.invoke('card-factory:reset-count')
   },
   autoTrade: {
@@ -317,6 +320,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     resume: () => ipcRenderer.invoke('auto-trade:resume'),
     stop: () => ipcRenderer.invoke('auto-trade:stop'),
     continue: () => ipcRenderer.invoke('auto-trade:continue'),
+    setEndTime: (time) => ipcRenderer.invoke('auto-trade:set-end', time),
     reset: () => ipcRenderer.invoke('auto-trade:reset'),
     resetCards: () => ipcRenderer.invoke('auto-trade:reset-cards'),
     respondListing: (items) => ipcRenderer.invoke('auto-trade:respond-listing', items),

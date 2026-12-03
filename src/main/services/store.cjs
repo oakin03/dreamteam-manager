@@ -25,6 +25,10 @@ const DEFAULT_PRESETS = [
 ];
 
 const SAVE_BATCH_MS = 2000;
+// Big files that change all the time wait longer (2026-12-03, 1146 accounts: daily-routine.json,
+// 2 MB, was still rewritten every 2 s while the routine ran). At most this much is lost on a crash;
+// a normal quit writes everything (flush()).
+const SAVE_BATCH_SLOW_MS = { dailyRoutine: 15000, accountProfile: 5000, rostersData: 15000, tradingRows: 10000, dailyRewards: 10000 };
 
 class AppStore {
   constructor(baseDir) {
@@ -115,7 +119,7 @@ class AppStore {
       this.dirty.delete(key);
       return;
     }
-    this._saveDeferred(key, value, SAVE_BATCH_MS);
+    this._saveDeferred(key, value, SAVE_BATCH_SLOW_MS[key] || SAVE_BATCH_MS);
   }
   revision(key) { return this.revisions.get(key) || 0; }
 
@@ -126,21 +130,45 @@ class AppStore {
     this.cache.set(key, value);
     this.revisions.set(key, (this.revisions.get(key) || 0) + 1);
     this.dirty.add(key);
-    // the earliest deadline wins (a 2 s batch must not hold back a 400 ms one)
-    const at = Date.now() + delayMs;
+    // each key is written at most `delayMs` after its first unsaved change (later saves do not push
+    // it back); one timer for the earliest key, which writes only the keys that are due
+    this.dueAt ||= new Map();
+    if (!this.dueAt.has(key)) this.dueAt.set(key, Date.now() + delayMs);
+    this._armFlush();
+  }
+
+  _armFlush() {
+    if (!this.dueAt?.size) return;
+    const at = Math.min(...this.dueAt.values());
     if (this.flushTimer && this.flushAt <= at) return;
     if (this.flushTimer) clearTimeout(this.flushTimer);
     this.flushAt = at;
-    this.flushTimer = setTimeout(() => this.flush(), delayMs);
+    this.flushTimer = setTimeout(() => this._flushDue(), Math.max(0, at - Date.now()));
     this.flushTimer.unref?.();
   }
 
+  _flushDue() {
+    if (this.frozen) return;
+    this.flushTimer = null;
+    const now = Date.now() + 5;
+    for (const [key, at] of [...(this.dueAt || [])]) {
+      if (at > now) continue;
+      this.dueAt.delete(key);
+      if (!this.dirty.has(key)) continue;
+      this.dirty.delete(key);
+      writeJsonAtomic(this.files[key], this.cache.get(key));
+    }
+    this._armFlush();
+  }
+
+  // everything pending, now (quit, factory reset, tests)
   flush() {
     if (this.frozen) return;
     if (this.flushTimer) clearTimeout(this.flushTimer);
     this.flushTimer = null;
     for (const key of this.dirty) writeJsonAtomic(this.files[key], this.cache.get(key));
     this.dirty.clear();
+    this.dueAt?.clear();
   }
 
   getAccounts() { return this._get('accounts', []); }

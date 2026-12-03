@@ -266,3 +266,18 @@ test('An account in an Auto Play match is not claimed on its own connection', as
   assert.equal(game.claims, 0);
   assert.equal(r.delayMs, 60000);
 });
+
+test('Another service signing the account in during the claim: its connection is used, no own register (no kick)', async t => {
+  const { GameSocket } = require('../src/main/services/game-socket.cjs');
+  const game = fakeGame({ tier: 2, ready: true, waitMs: 600000 });
+  const { service, account } = fixture(t, game);
+  const lateCalls = [];
+  const original = GameSocket.borrow;
+  let n = 0;
+  // nobody holds the account at first; Market registers while the unregistered claim is answered
+  GameSocket.borrow = () => (++n <= 2 ? null : { call: async event => { lateCalls.push(event); game.tier++; game.ready = false; return { success: true, data: { currentTier: 2, rewards: [] } }; } });
+  t.after(() => { GameSocket.borrow = original; });
+  await service().checkOrClaim(account, new AbortController().signal);
+  assert.deepEqual(lateCalls, ['dailyRewards:claim']);
+  assert.equal(game.emits.filter(e => e.event === 'register').length, 0, 'no own register');
+});

@@ -37,7 +37,7 @@ const TALLY_ONLY = new Set([
   'sh.queued', 'sh.waitDropped', 'inj.friendWindow',
   'sc.stopped', 'sc.restarted', 'ml.claimed', 'bp.claimed', 'b3.started', 'b3.bonus', 'eq.crafted', 'eq.eventReward',
   'tl.autoResumed', 'tn.waitLookOn', 'tn.waitBlank', 'tn.accountDone',
-  'of.tacticOffNext', 'of.tacticDefNext', 'of.tacticOffCoach', 'of.tacticDefCoach'   // per-account tactic swaps (of.tacticsDone stays)
+  'of.tacticOffNext', 'of.tacticDefNext', 'of.tacticOffCoach', 'of.tacticDefCoach', 'of.tacticOffFirst', 'of.tacticDefFirst'   // per-account tactic swaps (of.tacticsDone stays)
 ]);
 // an Auto Play pause / restart around another service, on every account (…pausedTask, …resumedTask,
 // …servicePaused, …serviceResumed): counted only
@@ -55,8 +55,11 @@ const FAIL_BATCH = {
 };
 const { batchFor, normalizeReason } = require('./batch-summary.cjs');
 const TALLY_FLUSH_MS = 10000;
+let summaryFns = null; // daily-summary.cjs requires this file: loaded on first use
 const BATCH_EVERY_MS = 30 * 60 * 1000;
-const trDay = (ms = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date(ms));
+// one formatter (a new Intl.DateTimeFormat per call showed up in the main-thread profile, 2026-12-03)
+const TR_DAY_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' });
+const trDay = (ms = Date.now()) => TR_DAY_FMT.format(new Date(ms));
 
 class ActivityService {
   constructor(store, onChanged, { logDir = null } = {}) {
@@ -135,7 +138,7 @@ class ActivityService {
   // Counts one routine entry of the day (no line in the list or the archive).
   tally(code, accountName = '', params = null) {
     if (!this.logDir || this.store.frozen) return;
-    const { amountOf, sumsOf } = require('./daily-summary.cjs');
+    const { amountOf, sumsOf } = (summaryFns ||= require('./daily-summary.cjs')); // loaded once
     const n = amountOf(code, params || {});
     const sums = sumsOf(code, params || {});
     const day = trDay();
@@ -174,13 +177,19 @@ class ActivityService {
     if (!this.logDir || this.store.frozen) return;
     this.buffer.push(entry);
     if (!this.flushTimer) {
-      this.flushTimer = setTimeout(() => this.flushArchive(), 1000);
+      // the 1-second archive append no longer rewrites the day's tally file (it read, parsed and
+      // rewrote ~500 KB every second, 2026-12-03); tallies keep their own 10-second timer
+      this.flushTimer = setTimeout(() => this._appendArchive(), 1000);
       this.flushTimer.unref?.();
     }
   }
 
   flushArchive() {
     this.flushTallies();
+    this._appendArchive();
+  }
+
+  _appendArchive() {
     clearTimeout(this.flushTimer);
     this.flushTimer = null;
     if (!this.logDir || !this.buffer.length || this.store.frozen) { this.buffer = []; return; }

@@ -19,7 +19,7 @@ function setup(users, opts = {}) {
   const sessions = { get: async a => ({ userId: a.id, cookieHeader: 'c' }) };
   const friendNet = opts.friends ? new FriendNetwork({ store, sessions, createSocket, activity: { add: e => logs.push(e) }, onChanged() {} }) : null;
   const paused = [];
-  const svc = new CardFactoryService({ store, activity: { add: e => logs.push(e) }, sessions, createSocket, friendNet, pauseAccount: async id => { paused.push(id); return async () => paused.push('resume:' + id); }, usedElsewhere: opts.usedElsewhere || (() => false), timing: { stepMs: 0, idleMs: 50 } });
+  const svc = new CardFactoryService({ store, activity: { add: e => logs.push(e) }, sessions, createSocket, friendNet, pauseAccount: async id => { paused.push(id); return async () => paused.push('resume:' + id); }, usedElsewhere: opts.usedElsewhere || (() => false), roomDetails: opts.roomDetails, timing: { stepMs: 0, idleMs: 50 } });
   return { world, svc, logs, saved: () => saved, paused };
 }
 const cheap = (id, price = 40) => player(id, price);
@@ -45,6 +45,27 @@ test('Kart Fabrikası: sides sign the cheap players, trade them to the target, t
   assert.equal(saved().made, 5, 'the count is saved');
   assert.ok(paused.includes('A') && paused.includes('resume:A'), 'other services step aside and come back');
 });
+
+for (const [label, details, expectName, expectPw] of [
+  ['uses the room details entered in Auto Trade', () => ({ description: 'AT room', password: 'atpass1' }), 'AT room', 'atpass1'],
+  ['falls back to its own room details when Auto Trade has none', () => null, 'Kart', null]
+]) {
+  test(`Kart Fabrikası: ${label}`, async () => {
+    const { world, svc } = setup({
+      T: { funds: 100000, lists: [[]] },
+      A: { funds: 5000, lists: [[cheap('a1'), cheap('a2')]] }
+    }, { roomDetails: details });
+    await svc.start({ targetId: 'T', sideIds: ['A'], maxPrice: 70, goal: 2, parallel: 1 });
+    await svc.done;
+    const created = world.calls.filter(c => c.event === 'createTradeRoom' || /createTradeRoom|createRoom/i.test(c.event));
+    assert.ok(created.length >= 1, 'a room was created: ' + [...new Set(world.calls.map(c => c.event))].join(','));
+    for (const c of created) {
+      assert.equal(c.payload.description, expectName);
+      if (expectPw) assert.equal(c.payload.password, expectPw);
+      else assert.ok(c.payload.password && c.payload.password !== 'atpass1');
+    }
+  });
+}
 
 test('Kart Fabrikası: does not start when the target TK does not cover the rest at the max price', async () => {
   const { svc, logs } = setup({ T: { funds: 300, lists: [[]] }, A: { funds: 5000, lists: [[cheap('a1')]] } });

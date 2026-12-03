@@ -1,4 +1,4 @@
-const { io } = require('socket.io-client');
+const { io } = require('./sio.cjs');
 
 function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 function abortError() { const e = new Error('Aborted'); e.name = 'AbortError'; return e; }

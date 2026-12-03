@@ -1,4 +1,4 @@
-const { io } = require('socket.io-client');
+const { io } = require('./sio.cjs');
 const { autoRegister } = require('./game-socket.cjs');
 const { isFull } = require('../edition.cjs');
 

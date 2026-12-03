@@ -1,4 +1,4 @@
-const { io } = require('socket.io-client');
+const { io } = require('./sio.cjs');
 const { httpLogin } = require('./http-login.cjs');
 const { handleInjury, waitInjuryClear, injuryBlocked } = require('./injury-guard.cjs');
 const { batchFor, normalizeReason } = require('./batch-summary.cjs');
@@ -212,7 +212,7 @@ class TaskEngine {
         blocked: () => injuryBlocked(account.id),
         waitClear: () => waitInjuryClear(account.id, signal)
       },
-      ownUserIds: () => new Set(Object.values(this.store.getAccountProfile?.()?.accounts || {}).map(a => a?.userId).filter(Boolean)),
+      ownUserIds: () => this._ownUserIds(),
       // Plugins wait here while the game is unreachable instead of retrying on their own.
       gameHealth: this.gameHealth ? {
         isDown: () => this.gameHealth.isDown(),
@@ -220,6 +220,16 @@ class TaskEngine {
         waitUp: () => this.gameHealth.waitUp(signal)
       } : null
     };
+  }
+
+  // our accounts' user ids, rebuilt only when the profile object changes (1146 accounts: it was
+  // rebuilt for every match update of every account, 2026-12-03 profile)
+  _ownUserIds() {
+    const prof = this.store.getAccountProfile?.();
+    if (this._ownIdsMemo?.prof === prof) return this._ownIdsMemo.ids;
+    const ids = new Set(Object.values(prof?.accounts || {}).map(a => a?.userId).filter(Boolean));
+    this._ownIdsMemo = { prof, ids };
+    return ids;
   }
 
   async prepareAccount(accountId, taskId, { visibleBrowser, forceFresh = false, activateAt = null, config = null } = {}) {

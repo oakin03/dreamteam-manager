@@ -41,8 +41,8 @@ class Lock {
 const sameIds = (a, b) => (a || []).map(p => p.id).sort().join(',') === (b || []).map(p => p.id).sort().join(',');
 
 class CardFactoryService {
-  constructor({ store, activity, sessions, createSocket, friendNet = null, pauseAccount = null, usedElsewhere = () => false, gameHealth = null, onChanged, now = () => Date.now(), timing = {} }) {
-    Object.assign(this, { store, activity, sessions, createSocket, friendNet, pauseAccount, usedElsewhere, gameHealth, now });
+  constructor({ store, activity, sessions, createSocket, friendNet = null, pauseAccount = null, usedElsewhere = () => false, gameHealth = null, roomDetails = null, onChanged, now = () => Date.now(), timing = {} }) {
+    Object.assign(this, { store, activity, sessions, createSocket, friendNet, pauseAccount, usedElsewhere, gameHealth, roomDetails, now });
     this.timing = { stepMs: 250, idleMs: 30000, ...timing };
     this.revision = 0;
     this.onChanged = () => { this.revision++; onChanged?.(); };
@@ -542,10 +542,14 @@ class CardFactoryService {
     const cfg = this.data.run.config;
     const target = this.conns.get(cfg.targetId);
     const side = this.conns.get(sideId);
-    const password = this.data.run.password;
+    // the room details entered on the Auto Trade page, read now; own details only when none were entered
+    let at = null;
+    try { at = this.roomDetails?.() || null; } catch {}
+    const password = at?.password || this.data.run.password;
+    const roomName = at?.description || 'Kart';
     let roomId = null;
     try {
-      roomId = await side.createRoom('Kart', password);
+      roomId = await side.createRoom(roomName, password);
       const sideJoined = side.expect('joinedRoomData', d => d?.roomId === roomId);
       const room = await target.joinRoom(roomId, password);
       await sideJoined.catch(() => null);
@@ -591,11 +595,14 @@ module.exports = { CardFactoryService, PARALLEL_MAX, PARALLEL_DEFAULT };
 // targets. Saved as cardFactory = { multi: true, config, byTarget: { targetId: data } } (an older
 // single-target save becomes the data of its target).
 const { splitByRole } = require('./split-roles.cjs');
+const { EndTimer, normalizeTime, nextEndAt } = require('./end-time.cjs');
 class CardFactoryMulti {
   constructor(deps) {
     this.deps = deps;
     this.store = deps.store;
     this._rev = 0;
+    this.now = deps.now || (() => Date.now());
+    this._end = new EndTimer({ now: () => this.now(), onFire: () => this._endReached() }); // Bitiş saati: not kept over an app restart (a run never resumes by itself)
     this.children = new Map();
     const saved = this.store.getCardFactory?.() || {};
     if (saved.multi) this.all = { multi: true, config: saved.config || null, byTarget: saved.byTarget || {} };
@@ -624,7 +631,7 @@ class CardFactoryMulti {
     const targetIds = [...new Set((Array.isArray(raw.targetIds) && raw.targetIds.length ? raw.targetIds : [raw.targetId]).filter(id => id && has(id)))];
     const one = this._child(targetIds[0] || '_')._normalize({ ...raw, targetId: targetIds[0] || null });
     if (!targetIds[0]) this.children.delete('_');
-    return { ...one, targetId: targetIds[0] || null, targetIds, sideIds: (raw.sideIds || []).filter(id => has(id) && !targetIds.includes(id)) };
+    return { ...one, targetId: targetIds[0] || null, targetIds, sideIds: (raw.sideIds || []).filter(id => has(id) && !targetIds.includes(id)), endTime: normalizeTime(raw.endTime) };
   }
   isRunning() { return [...this.children.values()].some(c => c.isRunning()); }
   usesAccount(id) { return [...this.children.values()].some(c => c.usesAccount(id)); }
@@ -633,7 +640,7 @@ class CardFactoryMulti {
     const ids = cfg?.targetIds?.length ? cfg.targetIds : [...this.children.keys()];
     const targets = ids.filter(t => this.children.has(t)).map(t => ({ targetId: t, ...this.children.get(t).snapshot() }));
     const first = targets[0] || { made: 0, onTarget: 0, onSides: 0, run: null, history: [] };
-    return { ...first, running: this.isRunning(), config: cfg, targets };
+    return { ...first, running: this.isRunning(), config: cfg, targets, endAt: this.isRunning() ? this._end.endAt : null };
   }
   saveConfig(patch = {}) {
     this.all.config = this._normalize({ ...(this.all.config || {}), ...patch });
@@ -655,7 +662,14 @@ class CardFactoryMulti {
     if (!cfg.targetIds.length) throw new Error('Choose the target account.');
     if (!cfg.sideIds.length) throw new Error('Choose at least one side account.');
     this.all.config = cfg; this._saveAll();
-    if (cfg.targetIds.length === 1) return this._child(cfg.targetId).start({ ...cfg }, { fresh }).then(() => this.snapshot());
+    const armEnd = () => {
+      // a pause and restart by another task keeps the moment already set; a fresh Start reads the clock again
+      const keep = this._end.endAt > this.now() && this._end.endTime === cfg.endTime ? this._end.endAt : null;
+      if (!this.isRunning() || !cfg.endTime) { this._end.clear(); return; }
+      this._end.endTime = cfg.endTime;
+      this._end.set(keep || nextEndAt(cfg.endTime, this.now()));
+    };
+    if (cfg.targetIds.length === 1) return this._child(cfg.targetId).start({ ...cfg }, { fresh }).then(() => { armEnd(); return this.snapshot(); });
     const roleOf = id => this._accounts().find(a => a.id === id)?.role || 'side';
     const share = splitByRole(cfg.sideIds, cfg.targetIds, roleOf);
     let short = null;
@@ -668,9 +682,26 @@ class CardFactoryMulti {
         this._child(tid)._log('error', 'failed', { error: error.message }, `Kart Fabrikası not started: ${error.message}`, tid);
       }
     }
+    armEnd();
     return { ...this.snapshot(), ...(short && !this.isRunning() ? { tkShort: short } : {}) };
   }
-  stop() { for (const c of this.children.values()) c.stop(); return this.snapshot(); }
+  // keepEnd: another task steps the run aside and starts it again; the end moment stays
+  stop({ keepEnd = false } = {}) { if (!keepEnd) this._end.clear(); for (const c of this.children.values()) c.stop(); return this.snapshot(); }
+  // Bitiş saati (user 2026-12-03): changed while running it re-arms the timer, empty cancels it
+  setEndTime(value) {
+    const t = normalizeTime(value);
+    this.all.config = { ...(this.all.config || {}), endTime: t };
+    this._saveAll(); this._rev++;
+    if (this.isRunning()) { this._end.endTime = t; this._end.set(t ? nextEndAt(t, this.now()) : null); } else this._end.clear();
+    this.deps.onChanged?.();
+    return this.snapshot();
+  }
+  _endReached() {
+    if (!this.isRunning()) return;
+    const hhmm = this.all.config?.endTime || '';
+    this.deps.activity.add({ level: 'info', taskName: 'Kart Fabrikası', code: 'cf.endReached', params: { time: hhmm }, message: `End time reached, stopped (${hhmm})` });
+    this.stop();
+  }
   async shutdown() { await Promise.all([...this.children.values()].map(c => c.shutdown())); }
   resetCount() {
     if (this.isRunning()) throw new Error('Stop it first.');

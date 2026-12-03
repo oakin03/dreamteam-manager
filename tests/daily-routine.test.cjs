@@ -617,3 +617,39 @@ test('Quick Play search queues: the main lane one at a time, Dummy accounts (no 
   const ctl = new AbortController(); ctl.abort();
   await assert.rejects(engine._matchTurn(() => 1, ctl.signal, null), /Aborted/);
 });
+
+test('reward check: nothing ready is read over ONE shared anonymous socket (no sign-in); a ready reward signs in; the game down knocks nowhere', async () => {
+  const game = fakeGame({ signInClaimed: true, signed600: true, tasksStarted: true });
+  const opened = [];
+  const create = game.createSocket;
+  game.createSocket = (url, options) => { opened.push(options.extraHeaders?.Cookie ? 'cookie' : 'anon'); return create(url, options); };
+  const { s } = routine(game);
+  let signIns = 0;
+  s.sessions = { get: async () => { signIns++; return { userId: USER, cookieHeader: 'session=x' }; }, invalidate() {} };
+  for (let i = 0; i < 5; i++) assert.deepEqual(await s._claimSafely(account, null), { count: 0 });
+  assert.deepEqual(opened, ['anon'], 'one shared reading socket');
+  assert.equal(signIns, 0);
+  game.state.fmDone = true;
+  assert.equal((await s._claimSafely(account, null)).count, 1);
+  assert.equal(signIns, 1);
+  assert.deepEqual(opened, ['anon', 'cookie']);
+  s.gameHealth = { isDown: () => true };
+  game.state.claimed.clear();
+  assert.equal((await s._claimSafely(account, null)).skipped, 'down');
+  assert.equal(opened.length, 2, 'no socket while the game is down');
+  s.peek?.gs.then(g => g.close());
+});
+
+test('reward check: at most 20 signed-in claims at once', async () => {
+  const { s } = routine(fakeGame({ tasksStarted: true }));
+  const rel = [];
+  for (let i = 0; i < 20; i++) rel.push(await s._claimSlot(null));
+  let got = false;
+  const waiting = s._claimSlot(null).then(r => { got = true; return r; });
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(got, false, 'the 21st waits');
+  rel[0]();
+  rel[0](); // a second release does nothing
+  (await waiting)();
+  assert.equal(s.claimSlots.used, 19);
+});

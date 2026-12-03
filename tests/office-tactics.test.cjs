@@ -155,3 +155,41 @@ test('readTactics: fills the table without touching anything', async () => {
   assert.equal(snap.info.a1.coach.offense.id, 'o3');
   assert.ok(!game.calls.some(c => c.event === 'setActiveStrategy'));
 });
+
+test('plan: no active tactic -> Outside Shoot / Combination Defense (spelling tolerant); active side untouched', () => {
+  const both = planTacticSwap({
+    offense: [S('o1', 'Pick and Roll', 10), S('o2', 'Outside Shoot', 0)],
+    defense: [S('d1', 'Zone', 0), S('d2', 'Combination Defence', 0)]
+  }, null);
+  assert.deepEqual([both.offense.to.id, both.offense.why, both.defense.to.id, both.defense.why], ['o2', 'first', 'd2', 'first']);
+  const one = planTacticSwap({
+    offense: [S('o1', 'Pick and Roll', 10, { isActive: true }), S('o2', 'Outside Shoot', 0)],
+    defense: [S('d1', 'Zone', 0), S('d2', 'Combination Defense', 0)]
+  }, null);
+  assert.equal(one.offense, null);
+  assert.equal(one.defense.to.id, 'd2');
+});
+
+test('plan: default tactic missing or not learned -> first learned tactic of the side (fallback)', () => {
+  const p = planTacticSwap({
+    offense: [S('o1', 'Outside Shoot', 0, { learned: false }), S('o2', 'Run and Gun', 0)],
+    defense: [S('d1', 'Zone', 0)]
+  }, null);
+  assert.deepEqual([p.offense.to.id, p.offense.why, p.defense.to.id, p.defense.why], ['o2', 'firstFallback', 'd1', 'firstFallback']);
+});
+
+test('tacticSwapMany: new account gets both defaults, a warning counts the fallback, second run changes nothing', async () => {
+  const { svc, game, logs, state } = world({
+    offense: [S('o1', 'Pick and Roll', 0), S('o2', 'Outside Shoot', 0)],
+    defense: [S('d1', 'Zone', 0), S('d2', 'Press', 0)]
+  });
+  const r = await svc.tacticSwapMany(['a1']);
+  assert.equal(r.changed, 1);
+  assert.equal(activeOf(state.offense), 'o2');
+  assert.equal(activeOf(state.defense), 'd1');   // no Combination Defense -> first learned
+  assert.ok(logs.some(l => l.code === 'of.tacticOffFirst'));
+  assert.ok(logs.some(l => l.code === 'of.tacticsFirst' && l.level === 'warning'));
+  const sets = game.calls.filter(c => c.event === 'setActiveStrategy').length;
+  await svc.tacticSwapMany(['a1']);
+  assert.equal(game.calls.filter(c => c.event === 'setActiveStrategy').length, sets);
+});

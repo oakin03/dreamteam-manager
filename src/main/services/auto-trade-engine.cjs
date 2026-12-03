@@ -6,6 +6,7 @@ const { OwnedSwap } = require('./owned-swap.cjs');
 const R = require('./trade-rules.cjs');
 const { windowRefusal } = require('./friend-network.cjs');
 const { AsyncLocalStorage } = require('node:async_hooks');
+const { EndTimer, normalizeTime, nextEndAt } = require('./end-time.cjs');
 
 const TRADE_MIN_LEVEL = 10; // the game opens trading at level 10
 
@@ -101,6 +102,7 @@ class AutoTradeEngine {
     this.timing = { stepMs: 350, ...timing };
     this.conns = new Map();
     this.controller = null;
+    this._end = new EndTimer({ now: () => this.now(), onFire: () => this._endReached() }); // Bitiş saati
     this.pauseGate = null;
     this.listingWaiter = null;
     this.roleWaiter = null;
@@ -357,6 +359,7 @@ class AutoTradeEngine {
     if (raw.synthAfter != null) last.synthAfter = raw.synthAfter !== false;
     if (raw.useCallbackItems != null) last.useCallbackItems = Boolean(raw.useCallbackItems);
     if (raw.keepAutoPlay != null) last.keepAutoPlay = Boolean(raw.keepAutoPlay);
+    if ('endTime' in raw) last.endTime = normalizeTime(raw.endTime);
     for (const k of ['spenderSellPrice', 'spenderStockPrice']) if (Number(raw[k]) >= 1) last[k] = Math.floor(Number(raw[k]));
     for (const k of ['spenderSellCurrency', 'spenderStockCurrency']) if (['TIX', 'APK'].includes(raw[k])) last[k] = raw[k];
     if (Number(raw.spendersPerSide) >= 1) last.spendersPerSide = Math.min(20, Math.floor(Number(raw.spendersPerSide)));
@@ -364,6 +367,15 @@ class AutoTradeEngine {
     this.lastConfig = last;
     this._save();
     return true;
+  }
+
+  // The room details entered on the Auto Trade page (Kart Fabrikası uses them too); null when none were entered
+  roomDetails() {
+    const l = this.lastConfig;
+    if (!l || (!l.roomDescription && !l.roomPasswordEncrypted)) return null;
+    let password = null;
+    try { password = l.roomPasswordEncrypted ? this.credentials.decryptSecret(l.roomPasswordEncrypted) : null; } catch {}
+    return { description: String(l.roomDescription || DEFAULTS.roomDescription).slice(0, 50), password: password || DEFAULTS.roomPassword };
   }
 
   async start(options = {}) {
@@ -395,6 +407,8 @@ class AutoTradeEngine {
       baseAsSellable: Boolean(cfg.baseAsSellable),
       sideOnly: Boolean(cfg.sideOnly),
       keepAutoPlay: Boolean(cfg.keepAutoPlay),
+      endTime: options.prepOnly ? null : normalizeTime(cfg.endTime), // Bitiş saati (system clock)
+      endAt: options.prepOnly || !normalizeTime(cfg.endTime) ? null : nextEndAt(cfg.endTime, this.now()),
       synthAfter: cfg.synthAfter !== false,
       useCallbackItems: Boolean(cfg.useCallbackItems),
       baseProjected: cfg.baseProjected !== false,
@@ -413,7 +427,7 @@ class AutoTradeEngine {
     // The form remembers these for next time (not the account selection's one-off main).
     // Hazırlık works only on main + the accounts with a decision, but the form keeps the user's own
     // selection (user 2026-11-28: the table's selection changed after Hazırlık)
-    this.lastConfig = { ...config, ...(config.prepOnly ? { accountIds: config.prepAll || accountIds } : {}), benchDecisions: undefined, actingMainId: undefined, prepOnly: undefined, prepAll: undefined };
+    this.lastConfig = { ...config, ...(config.prepOnly ? { accountIds: config.prepAll || accountIds } : {}), benchDecisions: undefined, actingMainId: undefined, prepOnly: undefined, prepAll: undefined, endAt: undefined };
     const accounts = {};
     for (const id of accountIds) {
       accounts[id] = { id, name: this._name(id), role: id === mainId ? 'main' : 'side', status: 'waiting', players: {}, bought: 0, spent: 0, converted: 0, tradesIn: 0, tradesOut: 0, tkPaid: 0, tkReceived: 0, listed: 0, openMs: 0, openedAt: null, visits: 0, funds: null, fundsStart: null, scout: null, benchApplied: false };
@@ -442,6 +456,9 @@ class AutoTradeEngine {
     this.state.stoppedBy = null;
     this.state.error = null;
     this.state.message = null;
+    // a continue after the end moment was cleared (user's Stop…) reads the clock again; one still saved (an app
+    // restart, a task that stepped it aside) keeps its moment, and a passed one stops it right away
+    { const c = this.state.config; if (c && c.endTime && !c.endAt && !c.prepOnly) c.endAt = nextEndAt(c.endTime, this.now()); }
     this._log('info', 'at2.continued', {}, 'Auto Trade continues from where it stopped');
     if (paused) {
       // the gate is shut before the run starts, so nothing moves until Resume
@@ -545,7 +562,7 @@ class AutoTradeEngine {
   // Answer to "this player has roles both ways": 'main' (to cards), 'side' (Satılabilir) or null (leave it).
   respondRole(dir) { const w = this.roleWaiter; this.roleWaiter = null; w?.(['main', 'side'].includes(dir) ? dir : null); return true; }
 
-  async shutdown() { if (this.controller) { this.controller.abort(); await this.done?.catch(() => {}); } this._closeAll(); }
+  async shutdown() { this._shuttingDown = true; if (this.controller) { this.controller.abort(); await this.done?.catch(() => {}); } this._closeAll(); }
 
   _clockOn() { if (this.state && !this.state.runningSince) this.state.runningSince = new Date(this.now()).toISOString(); }
   _clockOff() {
@@ -554,8 +571,30 @@ class AutoTradeEngine {
     this.state.runningSince = null;
   }
 
+  // Bitiş saati (user 2026-12-03): at the moment it stops like the Stop button
+  _endReached() {
+    if (!this.controller) return;
+    this._log('info', 'at2.endReached', { time: this.state?.config?.endTime || '' }, `End time reached, stopped (${this.state?.config?.endTime || ''})`);
+    this.stop().catch(() => {});
+  }
+  // the moment is dropped when the run ends for good; a task that stepped it aside or a game outage keeps it
+  _endOff() {
+    this._end.clear();
+    const c = this.state?.config;
+    if (c && !this._shuttingDown && this.state.stoppedBy !== 'task' && this.state.status !== 'waitingGame') c.endAt = null;
+  }
+  // changed while running it re-arms the timer, empty cancels it; remembered for the next Start
+  setEndTime(value) {
+    const t = normalizeTime(value);
+    this.lastConfig = { ...(this.lastConfig || {}), endTime: t };
+    const c = this.state?.config;
+    if (this.controller && c && !c.prepOnly) { c.endTime = t; c.endAt = t ? nextEndAt(t, this.now()) : null; this._end.set(c.endAt); }
+    this._save();
+    return this.snapshot();
+  }
   _launch() {
     this._clockOn();
+    this._end.set(this.state.config?.prepOnly ? null : (this.state.config?.endAt ?? null));
     this.controller = new AbortController();
     const signal = this.controller.signal;
     // a run cut loose by a forced stop (see stop) can no longer change anything when it ends
@@ -597,6 +636,7 @@ class AutoTradeEngine {
       }
     }).finally(() => {
       if (!mine()) return;
+      this._endOff();
       this._clockOff();
       this._closeAll();
       this.controller = null;
@@ -622,6 +662,7 @@ class AutoTradeEngine {
       this.state.status = 'stopped';
       this.state.step = 'stopped';
       this._log('warning', 'at2.stopped', {}, 'Auto Trade stopped');
+      this._endOff();
       this._clockOff();
       this._closeAll();
       this._save();

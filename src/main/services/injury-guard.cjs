@@ -101,7 +101,9 @@ class InjuryGuard {
   _saveSwaps(all) { const s = this.store.getSettings?.() || {}; this.store.saveSettings?.({ ...s, injurySwaps: all }); }
 
   snapshot() {
-    return { blocked: JSON.parse(JSON.stringify(this.blocked)), teams: JSON.parse(JSON.stringify(this.teams)), reading: this.reading, busy: [...this.busy], settings: this.settings(), swaps: this._swapsSaved(), parked: this.parked() };
+    // shallow copies: the state send clones / compares it anyway (a deep copy of every account's
+    // team on each send showed in the main-thread profile, 2026-12-03)
+    return { blocked: { ...this.blocked }, teams: { ...this.teams }, reading: this.reading, busy: [...this.busy], settings: this.settings(), swaps: this._swapsSaved(), parked: this.parked() };
   }
   isBlocked(id) { return Boolean(this.blocked[id]); }
 

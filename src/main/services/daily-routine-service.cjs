@@ -48,6 +48,12 @@ const RECHECK_MS = 60 * 60 * 1000;    // and the schedule is looked at again at 
 // finished between two checks sat unclaimed for up to half an hour, user 2026-11-23)
 const REWARD_CHECK_MS = 10 * 60 * 1000;
 const DONATION_TK = 100;                // daily alliance donation (the game's minimum)
+// The 10-minute reward check of ~1000 Auto Play accounts (2026-12-03 06:48-07:00: after the game's
+// outage every account checked in the same minute, 1270 "connection timed out" / "No reply to
+// getDailyTasks"): the task list is read over ONE shared anonymous socket (needs only the user id);
+// a signed-in connection is opened only when a reward is ready, at most CLAIM_PARALLEL at once.
+const CLAIM_PARALLEL = 20;
+const PEEK_IDLE_MS = 60 * 1000;          // the shared reading socket closes after this long unused
 
 function abortError() { const e = new Error('Aborted'); e.name = 'AbortError'; return e; }
 
@@ -102,8 +108,11 @@ const CAP_RE = /salary cap/i;
 const MATCH_WAIT_MS = 15 * 60 * 1000; // a running Quick Play match is waited for this long before a party
 
 class DailyRoutineService {
-  constructor({ store, activity, sessions, onChanged, createSocket, fetchImpl = (...a) => fetch(...a), now = () => Date.now(), timing = {} }) {
+  constructor({ store, activity, sessions, onChanged, createSocket, fetchImpl = (...a) => fetch(...a), now = () => Date.now(), timing = {}, gameHealth = null }) {
     this.store = store;
+    this.gameHealth = gameHealth;
+    this.claimSlots = { used: 0, queue: [] };
+    this.peek = null; // { gs: Promise<GameSocket>, timer }
     this.activity = activity;
     this.batch = batchFor(activity, 'Daily routine', { idleMs: 90000, failOnly: true });
     this.sessions = sessions;
@@ -158,7 +167,9 @@ class DailyRoutineService {
 
   doneThisCycle(accountId) { return this._saved(accountId)?.cycle === this.cycle(); }
 
-  snapshot() {
+  // withTasks:false — the page state sends the task lists (~2 MB with 1146 accounts) as a part of its
+  // own (tasksSnapshot), versioned by the saved data, so the step updates of a run do not resend them
+  snapshot({ withTasks = true } = {}) {
     const cycle = this.cycle();
     const accounts = {};
     for (const id of new Set([...this.selectedIds(), ...this.live.keys()])) {
@@ -170,12 +181,19 @@ class DailyRoutineService {
         : { status: saved?.failedCycle === cycle ? 'error' : 'pending', error: saved?.failedCycle === cycle ? saved.error : null });
       if (saved?.rewards?.cycle === cycle) accounts[id] = { ...accounts[id], rewards: { count: saved.rewards.count, xp: saved.rewards.xp, at: saved.rewards.at } };
     }
-    // Task lists for every account (not only the ticked ones), from today's game day.
+    const out = { cycle, selected: this.selectedIds(), accounts };
+    if (withTasks) out.tasks = this.tasksSnapshot();
+    return out;
+  }
+
+  // Task lists for every account (not only the ticked ones), from today's game day.
+  tasksSnapshot() {
+    const cycle = this.cycle();
     const tasks = {};
     for (const [id, saved] of Object.entries(this.store.getDailyRoutine().accounts || {})) {
       if (saved?.tasks?.cycle === cycle) tasks[id] = saved.tasks;
     }
-    return { cycle, selected: this.selectedIds(), accounts, tasks };
+    return tasks;
   }
 
   _step(account, step, stepParams = {}) {
@@ -298,6 +316,18 @@ class DailyRoutineService {
   }
 
   async _claimSafely(account, signal) {
+    // the game is down: no knocking (the shared check watches it); the next check tries again
+    if (this.gameHealth?.isDown?.()) { this.lastClaimCheck.set(account.id, this.now()); return { count: 0, skipped: 'down' }; }
+    // nothing ready → no sign-in and no connection of its own
+    const knownId = this.store.getAccountProfile?.()?.accounts?.[account.id]?.userId;
+    if (knownId) {
+      const current = await this._peekTasks(knownId, signal);
+      if (Array.isArray(current?.tasks)) {
+        this._saveTasks(account.id, current);
+        if (!current.tasks.some(t => t.completed && !t.isClaimed)) { this.lastClaimCheck.set(account.id, this.now()); return { count: 0 }; }
+      }
+    }
+    const release = await this._claimSlot(signal);
     let main = null;
     try {
       const { userId, cookieHeader: cookie } = await this.sessions.get(account, { owner: 'daily-routine' });
@@ -309,8 +339,51 @@ class DailyRoutineService {
       this._log(account, 'error', 'dr.rewardsFailed', { error: error.message }, `Task rewards could not be claimed: ${error.message}`);
       return { error: error.message };
     } finally {
+      release();
       try { main?.close(); } catch {}
       if (this.live.get(account.id)?.step === 'rewards') { this.live.delete(account.id); this.onChanged?.(); }
+    }
+  }
+
+  // at most CLAIM_PARALLEL signed-in reward claims at once; resolves with release()
+  async _claimSlot(signal) {
+    const slots = this.claimSlots;
+    if (slots.used >= CLAIM_PARALLEL) {
+      await new Promise((resolve, reject) => {
+        const entry = () => { signal?.removeEventListener('abort', onAbort); resolve(); };
+        const onAbort = () => { const i = slots.queue.indexOf(entry); if (i >= 0) slots.queue.splice(i, 1); reject(abortError()); };
+        slots.queue.push(entry);
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    } else slots.used++;
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      const next = slots.queue.shift();
+      if (next) next(); else slots.used--;
+    };
+  }
+
+  // The task list over the shared anonymous socket; null when it cannot be read (the signed path tries).
+  async _peekTasks(userId, signal) {
+    try {
+      if (!this.peek) {
+        const opening = GameSocket.open({ createSocket: this.createSocket, retries: 0 });
+        this.peek = { gs: opening, timer: null };
+        opening.catch(() => { if (this.peek?.gs === opening) this.peek = null; });
+      }
+      const peek = this.peek;
+      clearTimeout(peek.timer);
+      peek.timer = setTimeout(() => { if (this.peek === peek) this.peek = null; peek.gs.then(g => g.close(), () => {}); }, PEEK_IDLE_MS);
+      peek.timer.unref?.();
+      const gs = await peek.gs;
+      return await gs.ack('getDailyTasks', { userId }, { signal, timeoutMs: 10000 });
+    } catch (error) {
+      if (error?.name === 'AbortError') throw error;
+      const peek = this.peek;
+      if (peek) { this.peek = null; clearTimeout(peek.timer); peek.gs.then(g => g.close(), () => {}); }
+      return null;
     }
   }
 
@@ -444,7 +517,8 @@ class DailyRoutineService {
       reg = await GameSocket.open({ createSocket: this.createSocket, cookie, signal });
     }
     try {
-      if (!borrowed) await reg.register(userId, { signal, owner: 'Daily routine' });
+      // brief: other services wait for it instead of signing it out; never takes the account back
+      if (!borrowed) { reg.noReclaim = true; await reg.register(userId, { signal, owner: 'Daily routine', brief: true }); }
       // no answer in time (2026-11-24: 72 new accounts while 1000 were being created): asked once more
       const info = await reg.ack('alliance:getInfo', {}, { signal, timeoutMs: 20000 }).catch(async error => {
         if (error?.name === 'AbortError' || !/no reply|timed out|timeout/i.test(error?.message || '')) throw error;

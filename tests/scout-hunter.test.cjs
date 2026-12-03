@@ -190,10 +190,7 @@ test('scout hunter: a friend Scout outside its 10-minute window → waits (no re
   assert.deepEqual(h.signed, [['B', 'uA', 'p1']]);
   assert.equal(h.svc.snapshot().waiting.length, 0);
   assert.equal(h.listed.length, 1);
-  const opened = h.svc.snapshot().opened;
-  assert.equal(opened.length, 1, 'stays 10 minutes in the table with its result');
-  assert.equal(opened[0].result, 'signed');
-  assert.ok(opened[0].until > Date.now() + 9 * 60e3);
+  assert.equal(h.svc.snapshot().opened.length, 0, 'a signed player leaves the table at once');
 });
 
 test('scout hunter: when the window opens and the player is gone, it leaves the waiting table (nothing signed)', async () => {
@@ -280,8 +277,32 @@ test('scout hunter: Stop with "sign the waiting ones" — no scanning, the waiti
   await h.svc._runWaiting();
   clearTimeout(h.svc.waitTimer);
   assert.deepEqual(h.signed, [['B', 'uA', 'p1']]);
+  assert.equal(h.listed.length, 1, 'listed in drain too');
   assert.equal(h.svc.snapshot().draining, false, 'stops by itself when the list is empty');
   assert.equal(h.data().draining, false);
+});
+
+test('scout hunter: drain does not end (connections closed) while a round is still signing and listing', async () => {
+  const h = setup({ accounts: [{ id: 'A', level: 15 }, { id: 'B', level: 35 }, { id: 'M', level: 40 }], boards: { uA: [P('p1')] }, friends: { uB: ['uA'] }, funds: { A: 10, B: 1000 }, watch: [W('p1', true)], cooldownMs: 30 * 60e3 });
+  await h.svc.tick();
+  h.svc.stop({ keepWaiting: true });
+  let closed = 0; h.svc.friendNet.closeAll = () => { closed++; };
+  const orig = h.svc.friendNet.signFrom;
+  h.svc.friendNet.signFrom = async (...a) => { await new Promise(r => setTimeout(r, 80)); return orig.apply(h.svc.friendNet, a); };
+  const d = h.data(); d.waiting[0].opensAt = Date.now() - 1; h.svc._save(d);
+  const round = h.svc._runWaiting();
+  await new Promise(r => setTimeout(r, 20));
+  h.svc._armWait(); // something re-arms in the middle (waiting list is empty now)
+  assert.equal(h.svc.snapshot().draining, true, 'still draining while it signs');
+  assert.equal(closed, 0);
+  h.svc.stop({ keepWaiting: true }); // stop pressed again mid-round: not a full stop
+  assert.equal(closed, 0);
+  await round;
+  clearTimeout(h.svc.waitTimer);
+  assert.deepEqual(h.signed, [['B', 'uA', 'p1']]);
+  assert.equal(h.listed.length, 1, 'listed before the drain ended');
+  assert.equal(h.svc.snapshot().draining, false);
+  assert.equal(closed, 1);
 });
 
 test('scout hunter: Stop without keeping → the waiting list stays and the next Start looks at it first', async () => {
@@ -295,4 +316,35 @@ test('scout hunter: Stop without keeping → the waiting list stays and the next
   h.svc.stop();
   clearTimeout(h.svc.waitTimer);
   assert.deepEqual(h.signed, [['B', 'uA', 'p1']]);
+});
+
+test('scout hunter: per-item entries are only counted; one summary line per window (+ one on stop) with grouped reasons', async () => {
+  const h = setup({ accounts: [{ id: 'A', level: 15 }, { id: 'M', level: 40 }], boards: { uA: [P('p1'), P('p2')] }, friends: {}, funds: { A: 1000 }, watch: [W('p1'), W('p2')] });
+  const tallied = [];
+  h.svc.activity.tally = (code) => tallied.push(code);
+  h.svc.sum = null;
+  // one window = one summary: drive the log hook directly
+  h.svc._log('success', 'bought', { player: 'P1' }, 'bought', 'A');
+  h.svc._log('success', 'bought', { player: 'P2' }, 'bought', 'A');
+  h.svc._log('success', 'listed', { player: 'P1' }, 'listed', 'A');
+  h.svc._log('warning', 'notBought', { player: 'P3', reason: 'no TK' }, 'x');
+  h.svc._log('warning', 'notBought', { player: 'P4', reason: 'no TK' }, 'x');
+  h.svc._log('warning', 'notBought', { player: 'P5', reason: 'roster full' }, 'x');
+  h.svc._log('error', 'ownedRestoreFailed', { player: 'P6', error: 'gone' }, 'x');
+  h.svc._log('info', 'queued', { player: 'P7' }, 'x');
+  h.svc._log('info', 'waitDropped', { player: 'P8' }, 'x');
+  assert.equal(h.logs.length, 0, 'no per-item line is written');
+  assert.ok(tallied.includes('sh.bought') && tallied.includes('sh.notBought'));
+  h.svc._log('info', 'stopped', {}, 'Scout Avcısı stopped');
+  const lines = h.logs.filter(l => l.code === 'run.summary');
+  assert.equal(lines.length, 1);
+  assert.equal(h.logs.length, 2, 'summary + stopped');
+  const p = lines[0].params;
+  assert.deepEqual(p.items.map(i => [i.k, i.n]).sort(), [['bought', 2], ['listed', 1], ['waiting', 1]]);
+  assert.equal(p.failN, 4);
+  assert.deepEqual(p.reasons.map(r => [r.r, r.n]).sort(), [['gone', 1], ['no TK', 2], ['roster full', 1]]);
+  assert.equal(p.names.length, 4);
+  h.svc._log('info', 'stopped', {}, 'again');
+  assert.equal(h.logs.filter(l => l.code === 'run.summary').length, 1, 'nothing new → no second summary');
+  h.svc.stop(); clearInterval(h.svc.timer);
 });

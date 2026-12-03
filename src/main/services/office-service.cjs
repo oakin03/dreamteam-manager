@@ -49,13 +49,22 @@ const tacticMaxed = s => Boolean(s) && (Number(s.xp ?? s.experience) >= TACTIC_M
 
 // What to activate per side. Active tactic maxed -> the learned, not maxed tactic of the same side with the
 // MOST XP (it maxes soonest). Every learned tactic of the side maxed -> the tactic of the chosen coach itself
-// (and it stays there). A side with no active tactic, or an active one still gaining XP, is left alone.
+// (and it stays there). An active one still gaining XP is left alone. A side with NO active tactic (new
+// accounts) gets its first tactic: Outside Shoot (offense) / Combination Defense (defense); not in the list
+// -> the first learned tactic of the side (why: 'firstFallback').
+const DEFAULT_TACTIC = { offense: 'outsideshoot', defense: 'combinationdefense' };
+const tacticKey = n => String(n || '').toLowerCase().replace(/defence/g, 'defense').replace(/[^a-z]/g, '');
 function planTacticSwap(strategies, coach) {
   const plan = {};
   for (const side of ['offense', 'defense']) {
     const list = (strategies?.[side] || []).filter(s => s.learned !== false);
     const active = list.find(s => s.active ?? s.isActive);
     const xp = s => Number(s.xp ?? s.experience) || 0;
+    if (!active && list.length && !(strategies?.[side] || []).some(s => s.active ?? s.isActive)) {
+      const def = list.find(s => tacticKey(s.name) === DEFAULT_TACTIC[side]);
+      plan[side] = def ? { from: null, to: def, why: 'first' } : { from: null, to: list[0], why: 'firstFallback' };
+      continue;
+    }
     if (!active || !tacticMaxed(active)) { plan[side] = null; continue; }
     const open = list.filter(s => !tacticMaxed(s)).sort((a, b) => xp(b) - xp(a));
     if (open.length) { plan[side] = { from: active, to: open[0], why: 'next' }; continue; }
@@ -69,7 +78,16 @@ class OfficeService {
   constructor({ store, activity, sessions, onChanged, createSocket, gameHealth = null, now = () => Date.now(), autoMs = AUTO_MS }) {
     Object.assign(this, { store, activity, sessions, createSocket, gameHealth, now, autoMs });
     this.onChanged = onChanged || (() => {});
-    this.info = {};       // accountId -> { coach, big3, readAt, error }
+    // accountId -> { coach, big3, readAt, error }. Entries are only ever replaced, never changed in
+    // place, so a counter bumped on every write tells the snapshot when its copy is stale
+    // (2026-12-03: the copy was ~10 MB and was rebuilt 4 times a second for the page).
+    this.infoRevision = 0;
+    const bump = () => { this.infoRevision++; this._infoCopy = null; };
+    this.info = new Proxy({}, {
+      set: (target, key, value) => { target[key] = value; bump(); return true; },
+      deleteProperty: (target, key) => { delete target[key]; bump(); return true; }
+    });
+    this._infoCopy = null;
     this.busy = new Set();
     this.lastTacticRun = 0;
     this.timer = null;
@@ -83,7 +101,12 @@ class OfficeService {
   }
   _auto() { const s = this.store.getSettings?.() || {}; return { tactic: Array.isArray(s.officeTacticAuto) ? s.officeTacticAuto : [], coach: Array.isArray(s.officeCoachAuto) ? s.officeCoachAuto : [], big3: s.officeBig3Auto && typeof s.officeBig3Auto === 'object' ? s.officeBig3Auto : {}, superBig3: Array.isArray(s.officeSuperAuto) ? s.officeSuperAuto : [] }; }
 
-  snapshot() { return { info: JSON.parse(JSON.stringify(this.info)), busy: [...this.busy], auto: this._auto() }; }
+  snapshot() {
+    if (!this._infoCopy) this._infoCopy = JSON.parse(JSON.stringify(this.info));
+    return { info: this._infoCopy, busy: [...this.busy], auto: this._auto() };
+  }
+  // changes whenever snapshot() would: lets the page state skip comparing the big copy
+  version() { return `${this.infoRevision}:${[...this.busy].join(',')}:${this.store.revision?.('settings') ?? ''}`; }
 
   // A connection for this account: another service's registered one if live, else the cookie;
   // `register` only when the game asks for it.
@@ -270,6 +293,11 @@ class OfficeService {
         const p = plan[side];
         if (!p) continue;
         await this._activate(c, p.to.id, signal);
+        if (!p.from) {
+          changes.push({ side, from: null, to: p.to.name, why: p.why });
+          this._log(id, p.why === 'first' ? 'success' : 'warning', side === 'offense' ? 'tacticOffFirst' : 'tacticDefFirst', { to: p.to.name, fallback: p.why !== 'first' }, `${side === 'offense' ? 'Offense' : 'Defense'} tactic was not set → ${p.to.name}${p.why === 'first' ? '' : ' (default tactic not found: first learned one)'}`);
+          continue;
+        }
         changes.push({ side, from: p.from.name, to: p.to.name, why: p.why });
         const code = (side === 'offense' ? 'tacticOff' : 'tacticDef') + (p.why === 'coach' ? 'Coach' : 'Next');
         this._log(id, 'success', code, { from: p.from.name, to: p.to.name }, `${side === 'offense' ? 'Offense' : 'Defense'} tactic ${p.from.name} is at max → ${p.to.name}${p.why === 'coach' ? ' (all maxed: the coach\'s own tactic)' : ''}`);
@@ -284,14 +312,19 @@ class OfficeService {
     const ids = (accountIds || []).filter(id => this._account(id));
     if (!ids.length) return { checked: 0, changed: 0, failed: 0 };
     const sum = { checked: 0, changed: 0, failed: 0 };
+    let first = 0, fallback = 0;
     const errors = [];
     await eachAtOnce(ids, async id => {
-      try { const r = await this.tacticSwap(id); sum.checked++; if (r.changes.length) sum.changed++; }
+      try {
+        const r = await this.tacticSwap(id); sum.checked++; if (r.changes.length) sum.changed++;
+        for (const ch of r.changes) { if (ch.why === 'first') first++; else if (ch.why === 'firstFallback') { first++; fallback++; } }
+      }
       catch (e) { sum.failed++; if (errors.length < 3) errors.push(`${this._name(id)}: ${e.message}`); this.info[id] = { ...(this.info[id] || {}), error: e.message }; }
     });
     const kind = auto ? 'Tactic check (automatic)' : 'Tactic check';
     if (sum.failed) this._log(null, 'warning', auto ? 'tacticsFailedAuto' : 'tacticsFailed', { ...sum, errors: errors.join('; ') }, `${kind}: ${sum.checked} checked · ${sum.changed} swapped · ${sum.failed} failed · ${errors.join('; ')}`);
     else this._log(null, 'success', auto ? 'tacticsDoneAuto' : 'tacticsDone', sum, `${kind}: ${sum.checked} checked · ${sum.changed} swapped`);
+    if (first) this._log(null, fallback ? 'warning' : 'success', 'tacticsFirst', { first, fallback }, `${kind}: first tactic set on ${first} sides (${fallback} used the first learned tactic: default not found)`);
     this.onChanged();
     return sum;
   }

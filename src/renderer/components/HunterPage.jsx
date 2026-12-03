@@ -6,6 +6,7 @@ import InjuryMark from './InjuryMark';
 import RatingBadge from './RatingBadge';
 import { BoughtList } from './BuyParts';
 import { roleDefs, roleOf } from './AccountRoles';
+import EndTime from './EndTime';
 
 // Scout Avcısı (user 2026-11-13): watches every Scout board (our accounts and their friends), signs
 // the players of this list and lists them on the market at Auto Trade's prices.
@@ -27,7 +28,7 @@ const TEXT = {
     accountsN: '{n} hesap', edit: 'Hesapları seç', pickTitle: 'Hangi hesaplarda kullanılsın?', selectAllAcc: 'Tümünü seç', selectNone: 'Hiçbiri', saveAcc: 'Kaydet', accSearch: 'Hesap ara…',
     editPrice: 'Fiyatı düzenle', priceTitle: '{name} · fiyat', priceNote: 'Auto Trade fiyatlandırmasına kaydedilir; Auto Trade de bu fiyatı kullanır.', fireOpt: 'İndirimsizse kov (yalnızca %5 indirimli fiyat kullanılır)',
     reasons: { noLv30: 'Bu Scout\'un sahibinin TK\'sı yeten Lv30+ arkadaşı yok', noBuyer: 'Alabilecek hesap yok', noFriend: 'Bu Scout\'un sahibi bizden değil ve hiçbir hesabımız onun arkadaşı değil', error: 'Hata' }, why: { TK: 'hesabın TK\'sı yetmiyor', busy: 'hesap başka işte', full: 'hesabın kadrosu dolu', owned: 'hesapta oyuncu zaten var', unread: 'hesap okunamadı' },
-    waitTitle: 'Bekleyenler', waitResult: { signed: 'Alındı', notSigned: 'Alınamadı', gone: 'Scout\'tan gitmiş', failed: 'Hata' }, waitClear: 'Tabloyu sıfırla', waitClearAsk: 'Bekleyenler tablosundaki bütün oyuncular silinsin mi? Bu oyuncular alınmaz.', waitHint: 'Arkadaş Scout\'undaki oyuncular yalnızca Scout yenilenmeden önceki son 10 dakikada alınabilir. Listendeki oyuncu bu aralık dışında görülünce burada bekler; süre dolunca Scout bir kez okunur: oyuncu hâlâ oradaysa alınır, yoksa listeden çıkar. Penceresi açılan oyuncu sonucuyla (alındı / gitmiş…) 10 dakika daha tabloda kalır.', waitEmpty: 'Bekleyen oyuncu yok.', waitOwner: 'Scout sahibi', waitBuyer: 'Alacak hesap', waitLeft: 'Pencereye kalan', waitNow: 'açılıyor…',
+    waitTitle: 'Bekleyenler', waitResult: { signed: 'Alındı', notSigned: 'Alınamadı', gone: 'Scout\'tan gitmiş', failed: 'Hata' }, waitClear: 'Tabloyu sıfırla', waitClearAsk: 'Bekleyenler tablosundaki bütün oyuncular silinsin mi? Bu oyuncular alınmaz.', waitHint: 'Arkadaş Scout\'undaki oyuncular yalnızca Scout yenilenmeden önceki son 10 dakikada alınabilir. Listendeki oyuncu bu aralık dışında görülünce burada bekler; süre dolunca Scout bir kez okunur: oyuncu hâlâ oradaysa alınır, yoksa listeden çıkar. Penceresi açılan oyuncu imzalandıysa tablodan hemen çıkar; imzalanamayan (gitmiş / hata…) sonucuyla 10 dakika daha tabloda kalır.', waitEmpty: 'Bekleyen oyuncu yok.', waitOwner: 'Scout sahibi', waitBuyer: 'Alacak hesap', waitLeft: 'Pencereye kalan', waitNow: 'açılıyor…',
     startNone: 'Her iki listede de en az bir rol seç.', startText: 'Seçim hemen kaydedilir ve hatırlanır (çalışırken de geçerli olur); roller Hesaplar sayfasındaki gibidir, role yeni eklenen hesap da katılır. Çalışılacak roller: Scout\'ları izlenen ve oyuncuyu alacak hesaplar. Listeleyecek roller: aldığı oyuncuyu pazara koyabilen hesaplar; listeleyemeyen bir hesap oyuncuyu takasla listeleyebilen ve TK\'sı en yüksek hesaba verir.', startWork: 'Çalışılacak roller', startList: 'Pazara listeleyebilecek roller',
     stopAskTitle: 'Bekleyen oyuncular', stopAskText: 'Bekleyenler tablosunda {n} oyuncu var. Zamanı gelince bu oyuncular alınsın mı? Evet dersen tarama durur, yalnızca bu oyuncular penceresi açılınca alınır, sonra kendiliğinden durur. Hayır dersen liste saklanır ve bir sonraki Başlat\'ta ilk onlara bakılır.', stopYes: 'Evet, yalnızca bunları al', stopNo: 'Hayır, durdur', draining: 'Yalnızca bekleyenler alınıyor ({n})',
     from: '{owner} Scout\'u', listed: 'Pazara konanlar', listedHint: 'Scout Avcısı\'nın aldığı ve pazara koyduğu oyuncular; fiyatı buradan değiştirebilirsin.',
@@ -43,7 +44,8 @@ const TEXT = {
       'Fiyatların yanındaki ✎ ile fiyat buradan değiştirilir; değişiklik Auto Trade fiyatlandırmasına yazılır, Auto Trade de aynı fiyatı kullanır.',
       'Arkadaş Scout\'u (2026-12 güncellemesi): bir arkadaşın Scout\'undan yalnızca yenilenmesine son 10 dakika kala oyuncu alınabilir (Scout 30 dakikada bir yenilenir). Listedeki oyuncu bu aralığın dışında görülünce "Bekleyenler" tablosuna girer (oyuncu, Scout sahibi, alacak hesap, pencereye kalan süre). Yenilenme zamanı oyundan bir kez okunur, sonra uygulama kendisi sayar (sürekli sorgu yok, tek zamanlayıcı). Pencere açılınca Scout bir kez okunur: oyuncu hâlâ varsa alınır ve her zamanki gibi listelenir, yoksa ya da Scout yenilendiyse tablodan çıkar. Kendi hesabının Scout\'u bu kuraldan etkilenmez.',
       'Start\'a basınca iki seçim sorulur ve hatırlanır: hangi rollerle çalışılacağı (Scout\'ları izlenir, oyuncuyu onlar alır) ve hangi rollerin pazara listeleyebileceği. Listeleyemeyen bir hesap aldığı oyuncuyu takasla listeleyebilen bir hesaba verir, o koyar. Oyuncu TK\'sı en yüksek listeleyiciye gider; takas onun TK\'sını düşürdüğü için sıradaki oyuncu bir sonraki en zengin hesaba gider, hep aynı hesap listelemez.',
-      'Durdur\'a basınca Bekleyenler\'de oyuncu varsa sorulur: Evet → tarama durur, yalnızca bekleyen oyuncular zamanı gelince alınır, bitince kendiliğinden durur. Hayır → durur, liste saklanır; sonraki Başlat\'ta önce bekleyenlere bakılır.'
+      'Durdur\'a basınca Bekleyenler\'de oyuncu varsa sorulur: Evet → tarama durur, yalnızca bekleyen oyuncular zamanı gelince alınır, bitince kendiliğinden durur. Hayır → durur, liste saklanır; sonraki Başlat\'ta önce bekleyenlere bakılır.',
+      'Bitiş saati (isteğe bağlı): Başlat\'ın yanındaki saati girersen sistem saati o saate gelince Scout Avcısı Durdur\'a basılmış gibi durur (Bekleyenler listesi kalır, bir şey sorulmaz); saat şimdiden önceyse ertesi gün o saat sayılır. Boş = bitiş saati yok. Çalışırken değiştirebilir ya da silebilirsin; uygulama kapanıp açılsa da geçerlidir.'
     ]
   },
   en: {
@@ -59,7 +61,7 @@ const TEXT = {
     accountsN: '{n} account(s)', edit: 'Choose accounts', pickTitle: 'On which accounts?', selectAllAcc: 'Select all', selectNone: 'None', saveAcc: 'Save', accSearch: 'Search accounts…',
     editPrice: 'Edit price', priceTitle: '{name} · price', priceNote: "Saved to Auto Trade's pricing; Auto Trade uses this price too.", fireOpt: 'Fire if not 5% off (only the 5%-off price is used)',
     reasons: { noLv30: 'The owner of this Scout has no Lv30+ friend with the TK', noBuyer: 'No account could sign it', noFriend: 'The owner of this Scout is not ours and none of our accounts is its friend', error: 'Error' }, why: { TK: 'short of TK', busy: 'busy in another job', full: 'roster full', owned: 'already has the player', unread: 'not read' },
-    waitTitle: 'Waiting', waitResult: { signed: 'Signed', notSigned: 'Not signed', gone: 'Gone from the Scout', failed: 'Error' }, waitClear: 'Clear the table', waitClearAsk: 'Remove every player from the Waiting table? They will not be signed.', waitHint: "Players on a friend's Scout can only be signed in the last 10 minutes before that Scout resets. A wanted player seen outside that window waits here; when it opens the Scout is read once: if the player is still there it is signed, otherwise it is removed. A player whose window opened stays in the table for 10 more minutes with its result (signed / gone…).", waitEmpty: 'No player is waiting.', waitOwner: "Scout's owner", waitBuyer: 'Buyer account', waitLeft: 'Until the window', waitNow: 'opening…',
+    waitTitle: 'Waiting', waitResult: { signed: 'Signed', notSigned: 'Not signed', gone: 'Gone from the Scout', failed: 'Error' }, waitClear: 'Clear the table', waitClearAsk: 'Remove every player from the Waiting table? They will not be signed.', waitHint: "Players on a friend's Scout can only be signed in the last 10 minutes before that Scout resets. A wanted player seen outside that window waits here; when it opens the Scout is read once: if the player is still there it is signed, otherwise it is removed. A player whose window opened leaves the table at once when it is signed; one that could not be signed (gone / error…) stays for 10 more minutes with its result.", waitEmpty: 'No player is waiting.', waitOwner: "Scout's owner", waitBuyer: 'Buyer account', waitLeft: 'Until the window', waitNow: 'opening…',
     startNone: 'Pick at least one role in both lists.', startText: 'The choice is saved at once and remembered (it applies while running too); the roles are those of the Accounts page and an account added to a role later joins too. Roles to work on: their Scouts are watched and they sign the players. Roles that may list: they put signed players on the market; an account that cannot list hands the player by trade to the lister with the most TK.', startWork: 'Roles to work on', startList: 'Roles that may list on the market',
     stopAskTitle: 'Waiting players', stopAskText: '{n} player(s) are in the Waiting table. Sign them when their time comes? Yes: scanning stops, only these players are signed when their window opens, then it stops by itself. No: the list is kept and looked at first on the next Start.', stopYes: 'Yes, sign only these', stopNo: 'No, stop', draining: 'Signing the waiting players only ({n})',
     from: "{owner}'s Scout", listed: 'Listed', listedHint: 'Players Scout Hunter signed and listed; change their price here.',
@@ -75,7 +77,8 @@ const TEXT = {
       'The ✎ next to the prices changes the price here; it is written to Auto Trade\'s pricing and Auto Trade uses the same price.',
       "Friend Scouts (2026-12 update): a player can be signed off a friend's Scout only in the last 10 minutes before it resets (a Scout resets every 30 minutes). A wanted player seen outside that window goes to the \"Waiting\" table (player, Scout's owner, buyer account, time until the window). The reset time is read from the game once, then the app counts by itself (no polling, one timer). When the window opens the Scout is read once: a player still there is signed and listed as usual; a player gone, or a Scout that has reset, leaves the table. An account's own Scout is not affected.",
       'Start asks two choices and remembers them: which roles to work on (their Scouts are watched, they sign) and which roles may list on the market. An account that cannot list hands the signed player by trade to one that can, which lists it. The player goes to the lister with the most TK; the trade lowers its TK, so the next player goes to the next richest one, not always the same account.',
-      'Stop asks when players are in the Waiting table: Yes → scanning stops, only the waiting players are signed when their time comes, then it stops by itself. No → it stops, the list is kept and looked at first on the next Start.'
+      'Stop asks when players are in the Waiting table: Yes → scanning stops, only the waiting players are signed when their time comes, then it stops by itself. No → it stops, the list is kept and looked at first on the next Start.',
+      'End time (optional): enter a time next to Start and Scout Avcısı stops by itself when the system clock reaches it, as if Stop was pressed (the Waiting list is kept, nothing is asked); a time earlier than now means that time tomorrow. Empty = no end time. You can change or clear it while running; it still applies after the app is closed and opened.'
     ]
   },
   get fil() { return filOf(this.en); }
@@ -166,7 +169,7 @@ export default function HunterPage({ state, t, toast, scout = null, tab: openTab
   if (tab === 'scout') return <div className="page hunter-page"><div className="page-title"><div><h1>{x.title}</h1><span className="subtitle">{x.subtitle}</span></div></div>{tabs}<div className="embedded-page">{scout}</div></div>;
   return <div className="page hunter-page">
     <div className="page-title"><div><h1>{x.title}</h1><span className="subtitle">{x.subtitle}</span></div>
-      <div className="toolbar">{h.running || h.draining ? <button className="btn danger-soft" onClick={stopHunter}>{x.stop}</button>
+      <div className="toolbar"><EndTime lang={t.lang} value={h.endTime} endAt={h.endAt} running={h.running || h.draining} onSave={v => run(() => api.hunter.setEndTime(v))} />{h.running || h.draining ? <button className="btn danger-soft" onClick={stopHunter}>{x.stop}</button>
         : <button className="btn primary" disabled={!h.watch.some(w => w.enabled !== false) || !rolesOk} title={rolesOk ? undefined : x.startNone} onClick={start}>{x.start}</button>}</div></div>
 
     {tabs}
@@ -177,13 +180,13 @@ export default function HunterPage({ state, t, toast, scout = null, tab: openTab
     </div>
 
     <div className="panel hunter-roles">
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-        {[['work', x.startWork], ['list', x.startList]].map(([k, label]) => <div key={k}>
-          <div className="toolbar"><b>{label}</b> <span className="muted-text">{fill(x.accountsN, { n: defs.filter(d => sel[k].has(d.id)).reduce((n, d) => n + (roleCount[d.id] || 0), 0) })}</span>
+      <div className="hunter-role-grid">
+        {[['work', x.startWork], ['list', x.startList]].map(([k, label]) => <div key={k} className="hunter-role-card">
+          <div className="hunter-role-head"><b>{label}</b><span className="muted-text">{fill(x.accountsN, { n: defs.filter(d => sel[k].has(d.id)).reduce((n, d) => n + (roleCount[d.id] || 0), 0) })}</span><span className="sp" />
             <button className="btn ghost small" onClick={() => pickRoles(k, all)}>{x.selectAllAcc}</button>
             <button className="btn ghost small" onClick={() => pickRoles(k, [])}>{x.selectNone}</button></div>
-          <div style={{ display: 'grid', gap: 2 }}>
-            {defs.map(d => <label key={d.id} className="check-row"><input type="checkbox" checked={sel[k].has(d.id)} onChange={e => { const ids = new Set(sel[k]); if (e.target.checked) ids.add(d.id); else ids.delete(d.id); pickRoles(k, ids); }} /> <b style={{ color: d.color }}>{d.name}</b> <span className="muted-text">· {fill(x.accountsN, { n: roleCount[d.id] || 0 })}</span></label>)}
+          <div className="hunter-role-chips">
+            {defs.map(d => <button key={d.id} type="button" className={sel[k].has(d.id) ? 'selected' : ''} style={{ '--role': d.color }} onClick={() => { const ids = new Set(sel[k]); if (ids.has(d.id)) ids.delete(d.id); else ids.add(d.id); pickRoles(k, ids); }}><i />{d.name}<em>{roleCount[d.id] || 0}</em></button>)}
           </div>
         </div>)}
       </div>

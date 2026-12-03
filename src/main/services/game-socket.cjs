@@ -1,4 +1,4 @@
-const { io } = require('socket.io-client');
+const { io } = require('./sio.cjs');
 
 // The game's main socket (/socket/) answers most requests with a separate
 // event instead of an ack, so one request is in flight at a time per socket:
@@ -129,11 +129,18 @@ class GameSocket {
   // required". Like the game page, this kicks an older /socket/ session of
   // the same account (it gets "duplicateLogin").
   // `owner` names the service (Market, Auto Buy…) for the kick report.
-  async register(userId, { timeoutMs = 10000, signal = null, owner = null } = {}) {
+  // `brief`: a short job (Daily Reward claim, alliance donation) that closes within seconds. Another
+  // service's register waits for it to close (at most BRIEF_HOLD_MS) instead of signing it out
+  // (2026-12-02/03: Daily Reward and Market signed each other out in the same second, 22 kicks).
+  async register(userId, { timeoutMs = 10000, signal = null, owner = null, brief = false } = {}) {
     this.userId = userId;
     if (owner) this.owner = owner;
+    if (brief) this.brief = true;
     this._watchKicks();
-    registrants.set(String(userId), { owner: this.owner || 'App', gs: this, at: Date.now() });
+    const held = registrants.get(String(userId));
+    const left = held ? BRIEF_HOLD_MS - (Date.now() - held.at) : 0;
+    if (held?.brief && held.gs !== this && !held.gs.closed && left > 0) await held.gs._closed(left, signal);
+    registrants.set(String(userId), { owner: this.owner || 'App', gs: this, at: Date.now(), brief: Boolean(this.brief) });
     const reply = await this._call('register', { userId }, 'registrationSuccess', { timeoutMs, signal });
     this.kicked = null;
     return reply;
@@ -159,6 +166,9 @@ class GameSocket {
 
   // Concurrent requests after a kick share one sign-in.
   _reclaimOnce(signal) {
+    // a short job's connection (noReclaim) does not take the account back: that would sign the
+    // other service out again (Daily Reward <-> Market, 11 kicks a day 12-02..12-03); it tries later
+    if (this.noReclaim) return Promise.reject(Object.assign(new Error('Signed in elsewhere; the game closed this connection.'), { code: 'KICKED' }));
     this._reclaiming ||= this._reclaim(signal).finally(() => { this._reclaiming = null; });
     return this._reclaiming;
   }
@@ -209,7 +219,23 @@ class GameSocket {
     return left > 600 ? left / 1000 : left; // the page counts it down in seconds
   }
 
-  close() { this.closed = true; this.socket.close(); }
+  // resolves when close() is called or after `ms`
+  _closed(ms, signal) {
+    if (this.closed) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); resolve(); };
+      const onAbort = () => { clearTimeout(timer); (this._closeWaiters || []).splice((this._closeWaiters || []).indexOf(done) >>> 0, 1); reject(abortError()); };
+      const timer = setTimeout(done, ms);
+      (this._closeWaiters ||= []).push(done);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  close() {
+    this.closed = true;
+    this.socket.close();
+    for (const fn of this._closeWaiters?.splice(0) || []) fn();
+  }
 }
 
 // Shared by every connection of the app: who signed each account in last.
@@ -220,6 +246,7 @@ const KICK_SLOW_AFTER = 3;     // from the 3rd kick in 10 min, wait before signi
 const KICK_GIVE_UP = 5;        // after the 5th, stop taking the account back
 const KICK_BASE_WAIT_MS = 15000;
 const KICK_MAX_WAIT_MS = 60000;
+const BRIEF_HOLD_MS = 10000;   // a brief registration is waited for at most this long
 let kickListener = null;
 
 function delay(ms, signal) {

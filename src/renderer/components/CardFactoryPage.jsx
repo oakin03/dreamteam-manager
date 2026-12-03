@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import SortTable from './SortTable';
 import { filOf } from '../i18n-fil';
 import { GroupedPicks, useGroupedRows, groupRowOf, sumOf } from './AccountGroups';
+import EndTime from './EndTime';
 
 const api = window.dreamteam;
 
@@ -22,7 +23,8 @@ const TEXT = {
     st: { waiting: 'Sırada', opening: 'Açılıyor', scouting: 'Scout', trading: 'Takas', converting: 'Karta çevriliyor', open: 'Açık', error: 'Hata' },
     note: { full: 'kadrosu dolu', noFunds: 'TK yetmiyor' },
     needTarget: 'Hedef hesabı seç', needSides: 'En az bir yan hesap seç', needNums: 'Fiyat ve oyuncu sayısını gir',
-    resetCount: 'Sayacı sıfırla', hours: 'sa', mins: 'dk'
+    resetCount: 'Sayacı sıfırla', hours: 'sa', mins: 'dk',
+    endHint: 'Bitiş saati (isteğe bağlı): saati girersen sistem saati o saate gelince Kart Fabrikası Durdur\'a basılmış gibi durur (sayaç kalır, sonra Devam edebilirsin); saat şimdiden önceyse ertesi gün o saat sayılır. Boş = bitiş saati yok. Çalışırken değiştirebilir ya da silebilirsin.'
   },
   en: {
     title: 'Card Factory', subtitle: 'Side accounts sign cheap players, give them to the target, the target turns them all into cards',
@@ -38,7 +40,8 @@ const TEXT = {
     st: { waiting: 'Queued', opening: 'Opening', scouting: 'Scout', trading: 'Trading', converting: 'Making cards', open: 'Open', error: 'Error' },
     note: { full: 'roster full', noFunds: 'not enough TK' },
     needTarget: 'Choose the target account', needSides: 'Choose at least one side account', needNums: 'Enter the price and the count',
-    resetCount: 'Reset the count', hours: 'h', mins: 'min'
+    resetCount: 'Reset the count', hours: 'h', mins: 'min',
+    endHint: 'End time (optional): enter a time and Card Factory stops by itself when the system clock reaches it, as if Stop was pressed (the count is kept, you can Continue later); a time earlier than now means that time tomorrow. Empty = no end time. You can change or clear it while running.'
   },
   get fil() { return filOf(this.en); }
 };
@@ -73,6 +76,7 @@ export default function CardFactoryPage({ state, t, toast, msgText }) {
   return <div className="page card-factory">
     <div className="page-title"><div><h1>{x.title}</h1><span className="subtitle">{x.subtitle}</span></div>
       <div className="toolbar">
+        <EndTime lang={t.lang} value={saved.endTime} endAt={cf.endAt} running={running} onSave={v => api.cardFactory.setEndTime(v).catch(e => toast(e.message, 'error'))} />
         {running ? <button className="btn danger-soft" onClick={() => api.cardFactory.stop().catch(e => toast(e.message, 'error'))}>{x.stop}</button> : <>
           <button className="btn primary" disabled={Boolean(problem) || (made > 0 && made >= Number(form.goal))} title={problem || ''} onClick={() => start(false)}>{made > 0 ? fill(x.cont, { made, goal: form.goal }) : x.start}</button>
           {made > 0 && <button className="btn ghost" disabled={Boolean(problem)} onClick={() => setAsk(true)}>{x.fresh}</button>}
@@ -97,6 +101,7 @@ export default function CardFactoryPage({ state, t, toast, msgText }) {
         <label><span>{x.parallel}</span><input type="number" min="1" max="20" value={form.parallel} disabled={running} onChange={e => set({ parallel: e.target.value })} /></label>
       </div>
       <small className="muted-text">{x.hint}</small>
+      <small className="muted-text">{x.endHint}</small>
       <div className="cf-tk"><b>{x.tk}</b> <button className="btn ghost small" disabled={!form.targetIds[0] || running} onClick={check}>{x.tkCheck}</button>
         {tk && (tk.ok ? <span className="good-text">{fill(x.tkOk, tk)}</span> : tk.funds != null ? <span className="bad-text">{fill(x.tkShort, tk)}</span> : null)}</div>
     </div>
