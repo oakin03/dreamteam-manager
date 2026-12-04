@@ -9,7 +9,7 @@ const api = window.dreamteam;
 const TEXT = {
   tr: {
     title: 'Rotasyon', hint: 'Bu modların maçlarında uygulama oyuncuları senin planınla değiştirir, molaları kullanır ve taktiği rakibe göre çevirir. Auto Play\'in PK maçlarına dokunmaz.',
-    modes: { tournament: 'Turnuva', professional: 'Professional', tower: 'Kule', ascent: 'Elite Ascent', goup: 'Go-up', boss: 'Daily Boss', magic: 'Magic Team', pvp: 'PVP Arena', secret: 'Secret Arena', ots: 'OTS (ittifak savaşı)' },
+    modes: { tournament: 'Turnuva', professional: 'Professional', tower: 'Kule', ascent: 'Elite Ascent', goup: 'Go-up', boss: 'Daily Boss', magic: 'Magic Team', pvp: 'PVP Arena', secret: 'Secret Arena', ots: 'OTS (lonca savaşı)' },
     rolesHint: 'Rol düğmeleri: o modda hangi hesap rollerinin rotasyon yapacağı. Dummy rolü varsayılan olarak kapalı.', roleTitle: '{role} · bu modda {n} hesap', live: 'Şu an yönetilen maçlar', none: 'Şu an yönetilen maç yok.', account: 'Hesap', mode: 'Mod', time: 'Periyot', score: 'Skor', subs: 'Değişiklik', timeouts: 'Mola', tactics: 'Taktik', stop: 'Bu maçta durdur', aces: 'As kadro döndü', left: 'kalan'
   },
   en: {

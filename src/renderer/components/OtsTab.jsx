@@ -16,29 +16,29 @@ const STADIUM = { UNITED_CENTER: 'United Center', TOYOTA_CENTER: 'Toyota Center'
 const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const TEXT = {
   tr: {
-    auto: 'OTS otomatik', autoHint: 'Açıkken her Perşembe–Pazar turundan önce ittifakı oturan hesaplarımız kendiliğinden savaşa girer. Kapalıyken hiçbir şey yapılmaz.',
-    next: 'Sıradaki: {round}. tur · {stadium} · {time}', in: '{t} sonra', fromCalendar: 'takvimden', scan: 'İttifakları şimdi oku', scanned: 'Son okuma {time}',
-    phase: { idle: 'Boşta', waiting: 'Sıradaki turu bekliyor', scanning: 'İttifaklar okunuyor', preparing: 'Hazırlanıyor · diğer işler durdu', live: 'Tur sürüyor', finishing: 'Süren düellolar bitiyor' },
+    auto: 'OTS otomatik', autoHint: 'Açıkken her Perşembe–Pazar turundan önce loncası oturan hesaplarımız kendiliğinden savaşa girer. Kapalıyken hiçbir şey yapılmaz.',
+    next: 'Sıradaki: {round}. tur · {stadium} · {time}', in: '{t} sonra', fromCalendar: 'takvimden', scan: 'Loncaları şimdi oku', scanned: 'Son okuma {time}',
+    phase: { idle: 'Boşta', waiting: 'Sıradaki turu bekliyor', scanning: 'Loncalar okunuyor', preparing: 'Hazırlanıyor · diğer işler durdu', live: 'Tur sürüyor', finishing: 'Süren düellolar bitiyor' },
     off: 'Kapalı', counts: '{queued} sırada · {inDuel} düelloda · {cooldown} beklemede',
     last: 'Son tur ({round}. tur, {time}): {accounts} hesap · {duels} düello · {wins} G · {losses} M · {points} puan',
     tabs: { war: 'Savaş', rank: 'Sıralama' },
-    accounts: 'Katılan hesaplar', noAccounts: 'Bu turda ittifakı oturan hesabımız yok (ya da ittifaklar henüz okunmadı · tur başlamadan ~15 dk önce okunur).',
-    account: 'Hesap', alliance: 'İttifak', matches: 'Maçlar', status: 'Durum', wl: '{n} · {w} G · {l} M',
+    accounts: 'Katılan hesaplar', noAccounts: 'Bu turda loncası oturan hesabımız yok (ya da loncalar henüz okunmadı · tur başlamadan ~15 dk önce okunur).',
+    account: 'Hesap', alliance: 'Lonca', matches: 'Maçlar', status: 'Durum', wl: '{n} · {w} G · {l} M',
     st: { waiting: 'Bekliyor', connecting: 'Bağlanıyor', queued: 'Sırada', inDuel: 'Düelloda', cooldown: 'Bekleme {t}', retry: 'Tekrar denenecek', ended: 'Düello bitti', left: 'Sıradan çıktı', done: 'Bitti', error: 'Hata', stopped: 'Durduruldu' },
-    war: '{round}. tur ittifak savaşı · {stadium}', noWar: 'Henüz eşleşme yok.', points: 'Puan', won: 'Kazandı', lost: 'Kaybetti', ourHint: 'Altı çizili ittifaklar bizim: tıklayınca içindeki hesaplarımız görünür.', ourList: '{n} hesabımız', close: 'Kapat',
-    rankTitle: 'İttifak sıralaması (koltuk sınırı)', refresh: 'Yenile', reading: 'Okunuyor…', noLeader: 'Hesaplarımızdan hiçbiri bir ittifakın lideri değil; bu yüzden gösterilecek ittifak yok.',
-    ours: 'Liderliğini yaptığımız ittifak', rank: 'Sıra', power: 'Güç', leader: 'Lider', needLast: 'Son koltuğa ({n}.) gereken güç', need30: '30. sıraya gereken güç', seated: 'Koltukta', cutoff: 'Sınırdaki ittifaklar ({from}–{to}. sıra)', name: 'İttifak', readAt: 'Okuma {time}',
+    war: '{round}. tur lonca savaşı · {stadium}', noWar: 'Henüz eşleşme yok.', points: 'Puan', won: 'Kazandı', lost: 'Kaybetti', ourHint: 'Altı çizili loncalar bizim: tıklayınca içindeki hesaplarımız görünür.', ourList: '{n} hesabımız', close: 'Kapat',
+    rankTitle: 'Lonca sıralaması (koltuk sınırı)', refresh: 'Yenile', reading: 'Okunuyor…', noLeader: 'Hesaplarımızdan hiçbiri bir loncanın lideri değil; bu yüzden gösterilecek lonca yok.',
+    ours: 'Liderliğini yaptığımız lonca', rank: 'Sıra', power: 'Güç', leader: 'Lider', needLast: 'Son koltuğa ({n}.) gereken güç', need30: '30. sıraya gereken güç', seated: 'Koltukta', cutoff: 'Sınırdaki loncalar ({from}–{to}. sıra)', name: 'Lonca', readAt: 'Okuma {time}',
     howTitle: 'Nasıl çalışır?',
     how: [
-      'OTS (Occupy The Stadium) ittifaklar arası savaştır: her hafta Perşembe, Cuma, Cumartesi ve Pazar birer tur, her tur 30 dakika (Türkiye 16:00–16:30, Manila 21:00–21:30). Saatler bilgisayarın kendi saat diliminde gösterilir.',
-      'Oturma otomatiktir: 1. tura sıralamanın ilk 32 ittifakı girer, sonraki turlara kazananlar. Kayıt ya da liderin bir şey yapması gerekmez.',
-      'Sürekli tarama yapılmaz: her turdan ~15 ve ~10 dakika önce ittifak listesi ve üyeleri anonim olarak bir kez okunur. Sadece ittifakı o turda oturan hesaplarımız katılır.',
+      'OTS (Occupy The Stadium) loncalar arası savaştır: her hafta Perşembe, Cuma, Cumartesi ve Pazar birer tur, her tur 30 dakika (Türkiye 16:00–16:30, Manila 21:00–21:30). Saatler bilgisayarın kendi saat diliminde gösterilir.',
+      'Oturma otomatiktir: 1. tura sıralamanın ilk 32 loncası girer, sonraki turlara kazananlar. Kayıt ya da liderin bir şey yapması gerekmez.',
+      'Sürekli tarama yapılmaz: her turdan ~15 ve ~10 dakika önce lonca listesi ve üyeleri anonim olarak bir kez okunur. Sadece loncası o turda oturan hesaplarımız katılır.',
       'Turdan ~6 dakika önce SADECE katılacak hesapların diğer işleri durur (Auto Play, Daily Boss, Elite Ascent, Professional, Magic Team, Secret Arena, Kule satırları). Turnuva maçlarına ve turnuva rotasyonuna asla dokunulmaz. Katılmayan hesaplar çalışmaya devam eder. PVP / Go-up / Quiz bütün olarak çalıştığı için durdurulmaz; o sırada maçta olan hesap sıraya kabul edilmez ve tekrar denenir.',
       'Tur başlayınca bütün hesaplar aynı anda sıraya girer. Her hesap kendi düellosu ve bekleme süresi bitince hemen yeniden sıraya girer, son saniyeye kadar. Puanın çoğu sırada geçen süreden gelir; rakipsiz düello da puan verir.',
       'Tur bitince sıradakiler çıkar, süren düellolar biter; bitişten 5 dakika sonra durdurulan her hesapta önceden ne çalışıyorsa (ör. Auto Play) yeniden başlar.',
       'Aynı anda en çok 200 hesap katılır (fazlası Hesaplar sayfasındaki sıraya göre dışarıda kalır ve uyarı yazılır). Aktiviteye tur başına bir başlangıç ve bir bitiş özeti, uyarılar ve bütün hatalar yazılır; düello adımları sadece sayılır.',
       'Rotasyon: Günlük İşler → Rotasyon\'da “OTS” modu var, varsayılan kapalı; açarsan OTS düellolarında da oyuncu değişikliği ve mola kullanılır.',
-      'Sıralama sekmesi yalnızca açtığında ya da Yenile\'ye bastığında okur: liderliğini hesaplarımızdan birinin yaptığı ittifakın gücü, sırası, 28–32. sıradakilerin gücü ve son koltuğa (ve 30. sıraya) kaç güç kaldığı.'
+      'Sıralama sekmesi yalnızca açtığında ya da Yenile\'ye bastığında okur: liderliğini hesaplarımızdan birinin yaptığı loncanın gücü, sırası, 28–32. sıradakilerin gücü ve son koltuğa (ve 30. sıraya) kaç güç kaldığı.'
     ]
   },
   en: {

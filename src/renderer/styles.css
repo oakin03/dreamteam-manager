@@ -409,7 +409,7 @@ html,body,#root{height:100%}body{overflow:hidden}
 .sidebar{height:100vh;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--fg-2c3a52) transparent}
 .sidebar::-webkit-scrollbar{width:6px}.sidebar::-webkit-scrollbar-thumb{background:var(--bg-2c3a52);border-radius:6px}
 .shell>main{height:100vh;overflow:auto;overscroll-behavior:contain}
-.page{min-width:1080px}
+.page{min-width:1060px}
 @media(max-width:900px){.page{min-width:760px}}
 /* Wide tables widen the page, so the horizontal scrollbar is the page's (always at the
    bottom of the window) instead of one hidden under a long table. Tables with their own
@@ -476,7 +476,7 @@ tr.ab-near-row td{background:var(--bg-fffaf0)}tr.ab-near-row td:first-child{box-
 .dp-tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}.dp-tabs button{height:34px;border:1px solid var(--bd-d9dee7);border-radius:9px;background:var(--bg-ffffff);color:var(--fg-40506a);font-weight:800;font-size:12px;padding:0 14px;cursor:pointer;display:inline-flex;align-items:center;gap:7px}.dp-tabs button.active{background:var(--bg-273f82);border-color:var(--bd-273f82);color:var(--fg-ffffff)}
 .dp-dot{width:7px;height:7px;border-radius:50%;background:var(--bg-2fbf71);box-shadow:0 0 0 3px rgba(47,191,113,.2)}.dp-dot.ask{background:var(--bg-f59e0b);box-shadow:0 0 0 3px rgba(245,158,11,.3);animation:dpPulse 1s infinite}@keyframes dpPulse{50%{opacity:.35}}
 .dp-toolbar{display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:12px;margin-bottom:12px}.dp-controls{padding:12px 14px;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-bottom:12px}.dp-toolbar .dp-controls{margin-bottom:0}
-.dp-controls label{display:grid;gap:5px}.dp-controls label span{font-size:11px;color:var(--fg-657187);font-weight:800}.dp-controls select,.dp-controls input[type=number]{height:36px;border:1px solid var(--bd-d7dde6);border-radius:8px;background:var(--bg-ffffff);color:var(--fg-253248);padding:0 10px;font-size:12px;min-width:120px}
+.dp-controls label{display:grid;gap:5px}.dp-controls label.switchline{display:inline-flex}.dp-controls label span{font-size:11px;color:var(--fg-657187);font-weight:800}.dp-controls select,.dp-controls input[type=number]{height:36px;border:1px solid var(--bd-d7dde6);border-radius:8px;background:var(--bg-ffffff);color:var(--fg-253248);padding:0 10px;font-size:12px;min-width:120px}
 .dp-controls input.invalid{border-color:var(--bd-d74b3f);box-shadow:0 0 0 3px var(--bd-fdecea)}.dp-actions{margin-left:auto;display:flex;gap:8px}.dp-row{align-items:center}.dp-note{font-size:12px;font-weight:800;color:var(--fg-40506a)}.dp-hint{flex-basis:100%;font-size:11px}
 .dp-check{display:flex!important;align-items:center;gap:7px!important;grid-auto-flow:column}.dp-check input[type=number]{min-width:80px;width:90px}
 .dp-section{padding:12px 14px;margin-bottom:12px}.dp-picks-wrap{display:grid;gap:8px}.dp-picks-wrap .chip{justify-self:start}.dp-label{display:block;font-size:11px;color:var(--fg-40506a);margin-bottom:8px}
@@ -745,7 +745,7 @@ input,select,textarea{color:var(--d-ink)}
 .ap-switch{width:32px;height:18px;border-radius:9px;border:0;background:var(--d-line);position:relative;cursor:pointer;margin-top:1px;flex:none}.ap-switch i{position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s}.ap-plan-col.on .ap-switch{background:var(--d-accent)}.ap-plan-col.on .ap-switch i{left:16px}
 .ap-plan-resume{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--d-ink-2);margin-top:3px}.ap-plan-resume input[type=time]{height:26px;font-size:12px}
 .ap-bulk,.ap-hint{display:flex;align-items:center;gap:8px;border-radius:10px;padding:7px 8px 7px 14px;margin-bottom:10px}.ap-bulk .sp,.ap-hint .sp{flex:1}
-.ap-bulk{background:var(--d-ink);color:var(--d-bg)}.ap-bulk .btn{background:transparent;color:var(--d-bg);border:1px solid color-mix(in srgb,var(--d-bg) 30%,transparent)}.ap-bulk .btn:hover:not(:disabled){background:color-mix(in srgb,var(--d-bg) 12%,transparent)}
+.ap-bulk{background:var(--bg-f8fafc);color:var(--fg-253248);border:1px solid var(--bd-dfe4eb)}.ap-bulk .btn{background:var(--bg-ffffff);color:var(--fg-40506a);border:1px solid var(--bd-d9dee7)}.ap-bulk .btn:hover:not(:disabled){border-color:var(--bd-aeb9ca)}
 .ap-hint{background:transparent;border:1px dashed var(--d-line);color:var(--d-muted);font-size:12px;justify-content:space-between}
 .ap-acc{display:flex;align-items:center;gap:8px}.ap-av{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;color:#fff;font:700 12px/1 var(--f-display);flex:none}
 .ap-status{display:flex;align-items:center;gap:8px;min-width:0}.ap-live{font-size:11.5px;color:var(--d-muted);max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1108,7 +1108,7 @@ td.good-text b,td.bad-text b{font-weight:800}
 .apk-eligible{margin:10px 0 4px;font-size:12px}
 .apk-stats>div{display:flex;flex-direction:column;gap:2px}
 .apk-stats small{font-size:11px;color:var(--fg-667085)}
-.apk-mode{width:max-content;align-self:start;justify-self:start;height:auto}
+.apk-mode{width:max-content;align-self:start;justify-self:start;height:auto}.tk-fields:has(.apk-mode){grid-template-columns:max-content repeat(3,minmax(160px,1fr))}
 
 /* Günlük İşler · Daily Slot */
 .dp-grow{flex:1;min-width:260px}

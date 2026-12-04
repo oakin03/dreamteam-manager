@@ -182,13 +182,13 @@ function AllianceView({ al, snap, setSnap, x, lang, toast }) {
     <div className="panel dp-section">
       <div className="pg-bar" style={{ padding: 0 }}>
         <b>{x.buildings}</b>
-        {info && <><span className="pill muted">{x.funds}: {num(info.funds, lang)}</span><span className="pill muted">{x.contribution}: {num(info.contribution, lang)}</span></>}
+        {info?.buildings && <><span className="pill muted">{x.funds}: {num(info.funds, lang)}</span><span className="pill muted">{x.contribution}: {num(info.contribution, lang)}</span></>}
         <span className="sp" />
         {info?.at && <small className="muted-text">{fill(x.readAt, { time: new Date(info.at).toLocaleTimeString(LOCALE[lang]) })}</small>}
         <button className="btn ghost small" disabled={infoBusy} onClick={readInfo}>{infoBusy ? x.reading : x.refresh}</button>
       </div>
       <p className="muted-text">{leader ? fill(x.via, { name: leader }) : x.readOnly}</p>
-      {info && <SortTable><thead><tr><th>{x.buildings}</th><th>{x.level}</th><th>{x.effect}</th><th>{x.nextCost}</th><th data-nosort /></tr></thead>
+      {info?.buildings && <SortTable><thead><tr><th>{x.buildings}</th><th>{x.level}</th><th>{x.effect}</th><th>{x.nextCost}</th><th data-nosort /></tr></thead>
         <tbody>{info.buildings.map(b => <tr key={b.type}>
           <td><b>{x.bNames[b.type] || b.name}</b></td>
           <td className="num">{b.level} / 5</td>
