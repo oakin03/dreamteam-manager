@@ -52,3 +52,33 @@ test('Toplu Başlat: a stop ends every account after its current system', async 
   assert.ok(!events.some(e => e.startsWith('boss+')), 'nobody went on to the next system');
   assert.equal(b.state.rows[1].status, 'skipped');
 });
+
+test('Toplu Başlat: a system whose run ends without reporting some accounts (errors) is not left "running"; they go on', async () => {
+  const events = [];
+  const b = runBatch({
+    steps: ['goup', 'boss'],
+    sets: { goup: new Set(['a', 'b']), boss: new Set(['a', 'b']) },
+    makeRunner: step => {
+      if (step !== 'goup') return fakeRunner(step, () => 5, events);
+      // Go-up's run ends (an error) but never tells that 'b' is over
+      const feed = new Feed();
+      return {
+        start(ids, onDone) { feed.push(ids); this.promise = eachStaggered(feed, async id => { await sleep(5); if (id === 'a') onDone(id); else throw new Error('No reply'); }, 10); },
+        add(ids) { return feed.push(ids); }, close() { feed.close(); }, feed
+      };
+    }
+  });
+  await Promise.race([b.start(), sleep(2000).then(() => { throw new Error('the batch hung'); })]);
+  assert.deepEqual(b.state.rows.map(r => [r.id, r.status, r.done]), [['goup', 'done', 2], ['boss', 'done', 2]]);
+  assert.ok(events.includes('boss+b'), 'b went on to its next system');
+});
+
+test('Toplu Başlat: a system that cannot start at all (already running) passes its accounts on', async () => {
+  const b = runBatch({
+    steps: ['goup'],
+    sets: { goup: new Set(['a', 'b']) },
+    makeRunner: () => ({ start() { this.promise = Promise.reject(new Error('Go-up is already running.')).catch(() => {}); }, add() { return true; }, close() {} })
+  });
+  await Promise.race([b.start(), sleep(2000).then(() => { throw new Error('the batch hung'); })]);
+  assert.deepEqual(b.state.rows.map(r => [r.status, r.done]), [['done', 2]]);
+});

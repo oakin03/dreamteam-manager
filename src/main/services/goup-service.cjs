@@ -1,6 +1,6 @@
 const { GameSocket } = require('./game-socket.cjs');
 const { handleInjury, InjuredError } = require('./injury-guard.cjs');
-const { WIDE, eachAtOnce, eachWithSocket, eachStaggered } = require('./wide.cjs');
+const { WIDE, eachAtOnce, eachStaggered, AckPool } = require('./wide.cjs');
 const { isNetError } = require('./game-health.cjs');
 
 // Go-up over the game's sockets (read from the game client 2026-10-23):
@@ -17,19 +17,31 @@ const { isNetError } = require('./game-health.cjs');
 // reset. No shop purchases.
 const SIM_PATH = '/simulation-socket/';
 const POLL_MS = 3000;
+const PLAY_POLL_MS = 10000;               // a started match (~5 min) is looked at less often
 const APPEAR_GRACE_MS = 30000;
-const QUEUE_HOLD_MS = 15 * 60 * 1000;   // a stopped account keeps its queue place this long at most            // a found match shows up in getGoUpMatches within this
+const QUEUE_HOLD_MS = 15 * 60 * 1000;   // a stopped account keeps its queue place this long at most
 const MATCH_MAX_MS = 20 * 60 * 1000;      // once started, a match never takes longer
+// in the queue without an opponent this long: the search is cancelled and the account ends with an
+// error (it used to wait forever, and Toplu Başlat showed Go-up "running" long after the others ended)
+const QUEUE_MAX_MS = 30 * 60 * 1000;
 const MAX_FIND_FAILURES = 3;
-// A read the game does not answer (2026-11-21 17:16: all 141 accounts stopped mid-match with
-// "No reply to getGoUpMatches" — every account polled ONE shared socket). Now each account polls on
-// its own socket, an unanswered read is asked again on a fresh shared one (READ_TRIES), and if the
-// game still says nothing the account waits RESTART_MS and goes on where it was (MAX_RESTARTS).
+// Reads the game does not answer (2026-12-04 17:08–17:19, Toplu Başlat on 1145 accounts: 2509
+// "no reply" restarts, 244 accounts ended their Go-up for good with attempts left). The reads
+// before the queue (points, "already in a match") go over a few shared sockets with a bounded
+// number in flight (AckPool), the queue / match reads over the account's own socket first.
+//   - In the queue or in a match an unanswered read only means "not known yet": the account keeps
+//     its socket (closing it drops the queue place and the attempt is lost) and asks again.
+//   - Before the queue an unanswered read restarts the account after a growing pause
+//     (RESTART_MS doubling up to MAX_RESTART_MS), MAX_RESTARTS times. Past that the account waits
+//     for the end of the run and is tried once more then; only that last try writes gu.failed.
 const READ_TIMEOUT_MS = 10000;
 const READ_TRIES = 3;
 const READ_RETRY_MS = 1000;
 const RESTART_MS = 15000;
-const MAX_RESTARTS = 3;
+const MAX_RESTART_MS = 2 * 60 * 1000;
+const MAX_RESTARTS = 6;
+const POOL_SOCKETS = 8;
+const POOL_PER_SOCKET = 10;
 const isNoReply = error => /no reply/i.test(String(error?.message || ''));
 
 function abortError() { const e = new Error('Aborted'); e.name = 'AbortError'; return e; }
@@ -63,11 +75,16 @@ class GoUpService {
   constructor({ store, activity, sessions, onChanged, createSocket, gameHealth = null, now = () => Date.now(), timing = {} }) {
     Object.assign(this, { store, activity, sessions, createSocket, gameHealth, now });
     this.onChanged = onChanged || (() => {});
-    this.timing = { pollMs: POLL_MS, appearGraceMs: APPEAR_GRACE_MS, matchMaxMs: MATCH_MAX_MS, readTimeoutMs: READ_TIMEOUT_MS, readRetryMs: READ_RETRY_MS, restartMs: RESTART_MS, ...timing };
+    this.timing = {
+      pollMs: POLL_MS, playPollMs: timing.pollMs ?? PLAY_POLL_MS, appearGraceMs: APPEAR_GRACE_MS, matchMaxMs: MATCH_MAX_MS,
+      queueMaxMs: QUEUE_MAX_MS, readTimeoutMs: READ_TIMEOUT_MS, readRetryMs: READ_RETRY_MS, restartMs: RESTART_MS, maxRestartMs: MAX_RESTART_MS, maxRestarts: MAX_RESTARTS,
+      ...timing
+    };
     this.run = null;
     this.controller = null;
     this.points = {};         // accountId -> pointsOf(...) + readAt
     this.event = null;        // { active, info, range, checkedAt }
+    this.pools = null;        // { main, sim } shared anonymous read sockets
   }
 
   snapshot() {
@@ -89,52 +106,39 @@ class GoUpService {
 
   stop() { this.controller?.abort(); }
 
-  // one shared reading socket; 141 accounts asking at once open it once (not 141 times)
-  async _anon(signal) {
-    if (this.anon?.socket?.connected) return this.anon;
-    if (!this.anonOpening) this.anonOpening = GameSocket.open({ createSocket: this.createSocket, signal }).then(gs => { this.anon = gs; return gs; }).finally(() => { this.anonOpening = null; });
-    return this.anonOpening;
+  // A few shared anonymous sockets per path (not one for every account, not one for all of them)
+  _pool(kind) {
+    this.pools ||= {};
+    return (this.pools[kind] ||= new AckPool(
+      () => GameSocket.open({ createSocket: this.createSocket, ...(kind === 'sim' ? { path: SIM_PATH } : {}) }),
+      { sockets: POOL_SOCKETS, perSocket: POOL_PER_SOCKET }
+    ));
   }
-  // opened once even when every account needs it at the same moment (it used to open one per caller)
-  async _anonSim(signal) {
-    if (this.anonSim?.socket?.connected) return this.anonSim;
-    if (!this.anonSimOpening) this.anonSimOpening = GameSocket.open({ createSocket: this.createSocket, path: SIM_PATH, signal }).then(gs => { this.anonSim = gs; return gs; }).finally(() => { this.anonSimOpening = null; });
-    return this.anonSimOpening;
+  _closeAnon() {
+    for (const p of Object.values(this.pools || {})) { try { p.close(); } catch {} }
+    this.pools = null;
   }
-  _dropAnonSim(gs) {
-    if (gs && this.anonSim === gs) { try { gs.close(); } catch {} this.anonSim = null; }
-  }
-  // A simulation-socket read: first on the account's own socket (when it has one), then on a fresh
-  // shared socket; an unanswered read throws only after READ_TRIES.
-  async _simRead(event, payload, signal, own = null) {
+
+  // A read: first on the account's own socket (when it has one), then on the shared pool; an
+  // unanswered read throws only after READ_TRIES. Only the socket that did not answer is replaced.
+  async _readAck(kind, event, payload, signal, own = null) {
     let last = null;
     for (let i = 0; i < READ_TRIES; i++) {
-      const gs = i === 0 && own?.socket?.connected ? own : await this._anonSim(signal);
+      const useOwn = i === 0 && own?.socket?.connected;
       try {
-        return await gs.ack(event, payload, { signal, timeoutMs: this.timing.readTimeoutMs });
+        const opts = { signal, timeoutMs: this.timing.readTimeoutMs };
+        return useOwn ? await own.ack(event, payload, opts) : await this._pool(kind).ack(event, payload, opts);
       } catch (error) {
         if (error?.name === 'AbortError') throw error;
         last = error;
-        if (gs !== own) this._dropAnonSim(gs); // a shared socket that stopped answering: open a new one
         if (i < READ_TRIES - 1) await sleep(this.timing.readRetryMs * (i + 1), signal);
       }
     }
     throw last;
   }
-  _closeAnon() {
-    try { this.anon?.close(); } catch {}
-    try { this.anonSim?.close(); } catch {}
-    this.anon = null; this.anonSim = null;
-  }
 
   async _read(id, userId, signal) {
-    // the shared socket drops some answers when every account asks at once (2026-11-20: 141 accounts
-    // stopped with 'No reply to getGoUpData'): no answer → asked once more on a socket of its own
-    let r = await (await this._anon(signal)).ack('getGoUpData', { userId }, { signal, timeoutMs: 10000 }).catch(error => { if (error?.name === 'AbortError') throw error; return null; });
-    if (!r) {
-      const own = await GameSocket.open({ createSocket: this.createSocket, signal });
-      try { r = await own.ack('getGoUpData', { userId }, { signal, timeoutMs: 15000 }); } finally { try { own.close(); } catch {} }
-    }
+    const r = await this._readAck('main', 'getGoUpData', { userId }, signal);
     const p = r?.success ? pointsOf(r.data) : null;
     if (p) {
       this.points[id] = { ...p, readAt: new Date(this.now()).toISOString() };
@@ -157,17 +161,23 @@ class GoUpService {
   }
 
   async _userMatch(userId, signal, own = null) {
-    return (await this._simRead('getGoUpMatches', { userId }, signal, own))?.userMatch || null;
+    return (await this._readAck('sim', 'getGoUpMatches', { userId }, signal, own))?.userMatch || null;
+  }
+  // the match, null when none, undefined when the game did not answer (not known yet)
+  async _userMatchMaybe(userId, signal, own) {
+    try { return await this._userMatch(userId, signal, own); } catch (error) {
+      if (error?.name === 'AbortError' || !(isNoReply(error) || isNetError(error))) throw error;
+      return undefined;
+    }
   }
   async _activeMatch(userId, signal, own = null) {
-    return (await this._simRead('getUserActiveMatch', { userId }, signal, own))?.match || null;
+    return (await this._readAck('sim', 'getUserActiveMatch', { userId }, signal, own))?.match || null;
   }
 
   // Points, league and attempts of every account (no login). Used by the page.
   async status(accountIds) {
     const ids = accountIds || this.store.getAccounts().map(a => a.id);
     try {
-      await this._anon();
       await eachAtOnce(ids, async id => { const userId = this._userId(id); if (userId) await this._read(id, userId).catch(() => null); });
     } finally {
       if (!this.controller) this._closeAnon();
@@ -196,13 +206,24 @@ class GoUpService {
     this._feed = feed;
     this._log(null, 'info', 'gu.start', { count: ids.length, mode: this.run.mode, gap }, `Go-up started · ${ids.length} account(s)${gap ? ` · ${gap} s apart` : ''}`);
     this.onChanged();
+    // an account the game kept silent on is tried once more at the end of the run; until then
+    // it is not handed on (Toplu Başlat: its next system waits for it, no two modes at once)
+    const later = [];
+    const settle = id => { if (this.run.accounts[id]?.retryLater) later.push(id); else onAccountDone?.(id); };
     try {
       // at most WIDE (200) accounts STARTING at once: the next 200 start as soon as these have
       // their first match, not when their whole run is over (user 2026-11-25 → 11-27)
       // (one after another with a gap keeps its own timing: every account waits i × gap from the start)
       this._started = new Map();
-      if (gap) await Promise.all(ids.map((id, i) => this._account(id, controller.signal, i * gap * 1000)));
-      else await eachStaggered(feed || ids, (id, _i, started) => { this._started.set(id, started); return this._account(id, controller.signal, 0).finally(() => onAccountDone?.(id)); }, WIDE);
+      if (gap) await Promise.all(ids.map((id, i) => this._account(id, controller.signal, i * gap * 1000).finally(() => settle(id))));
+      else await eachStaggered(feed || ids, (id, _i, started) => { this._started.set(id, started); return this._account(id, controller.signal, 0).finally(() => settle(id)); }, WIDE);
+      if (later.length && !controller.signal.aborted) {
+        await eachStaggered(later, (id, _i, started) => {
+          this._started.set(id, started);
+          this._row(id, { retryLater: false, final: true });
+          return this._account(id, controller.signal, 0).finally(() => onAccountDone?.(id));
+        }, WIDE);
+      } else later.forEach(id => onAccountDone?.(id));
     } finally {
       signal?.removeEventListener('abort', onAbort);
       const report = this._report(controller.signal.aborted);
@@ -229,7 +250,7 @@ class GoUpService {
 
   _report(stopped) {
     const final = ['done', 'inactive', 'error', 'noAttempts'];
-    const rows = Object.values(this.run.accounts).map(r => ({ ...r, status: final.includes(r.status) ? r.status : (stopped ? 'stopped' : r.status) }));
+    const rows = Object.values(this.run.accounts).map(({ retryLater, final: _f, ...r }) => ({ ...r, status: final.includes(r.status) ? r.status : (stopped ? 'stopped' : r.status) }));
     const report = { startedAt: this.run.startedAt, finishedAt: new Date(this.now()).toISOString(), source: this.run.source, rows };
     for (const r of rows) {
       const ok = r.status === 'done' || r.status === 'noAttempts';
@@ -253,14 +274,55 @@ class GoUpService {
     });
   }
 
-  async _waitOtherMatch(id, userId, signal) {
+  // `own`: the account's signed-in sim socket when it has one (reads there, not on the pool)
+  async _waitOtherMatch(id, userId, signal, own = null) {
     const until = this.now() + this.timing.matchMaxMs;
     let logged = false;
-    while (await this._activeMatch(userId, signal)) {
+    while (await this._activeMatch(userId, signal, own)) {
       if (!logged) { this._log(id, 'info', 'gu.waitMatch', {}, 'Already in a match · Go-up waits for it to end'); logged = true; }
       if (this.now() > until) throw new Error('The match did not end in time.');
       this._row(id, { status: 'otherMatch' });
-      await sleep(this.timing.pollMs, signal);
+      await sleep(this.timing.playPollMs, signal);
+    }
+  }
+
+  // Queue (waiting) → started → gone. The queue may take long: no time limit there, the Stop
+  // button leaves the queue. A read the game does not answer is "not known yet": asked again on
+  // the same socket (the queue place stays), for at most matchMaxMs without any answer.
+  async _followMatch(id, userId, n, sim, signal) {
+    const appearUntil = this.now() + this.timing.appearGraceMs;
+    const queueUntil = this.now() + this.timing.queueMaxMs;
+    let lastAnswer = this.now();
+    let seen = false;
+    let started = false;
+    let until = Infinity;
+    for (;;) {
+      const m = await this._userMatchMaybe(userId, signal, sim);
+      if (m === undefined) {
+        if (this.now() - lastAnswer > this.timing.matchMaxMs) throw new Error('No reply to getGoUpMatches.');
+        await sleep(started ? this.timing.playPollMs : this.timing.pollMs, signal);
+        continue;
+      }
+      lastAnswer = this.now();
+      if (!m) {
+        if (seen || this.now() >= appearUntil) return started;
+        await sleep(this.timing.pollMs, signal);
+        continue;
+      }
+      seen = true;
+      if (m.status === 'started' && !started) {
+        started = true;
+        until = this.now() + this.timing.matchMaxMs;
+        this._row(id, { status: 'playing', played: n, matchStartedAt: new Date(this.now()).toISOString(), opponent: (m.host === userId ? m.opponentName : m.hostName) || null });
+        this._log(id, 'info', 'gu.matchStarted', { n, opponent: this.run.accounts[id].opponent || '?' }, `Go-up match ${n} started`);
+        this._started?.get(id)?.();
+      }
+      if (this.now() > until) throw new Error('The match did not end in time.');
+      if (!started && this.now() > queueUntil) {
+        await sim.ack('cancelGoUpSearch', { userId }, { signal, timeoutMs: 10000 }).catch(error => { if (error?.name === 'AbortError') throw error; });
+        throw new Error('No opponent was found in time.');
+      }
+      await sleep(started ? this.timing.playPollMs : this.timing.pollMs, signal);
     }
   }
 
@@ -270,6 +332,7 @@ class GoUpService {
     let userId = this._userId(id);
     let retry = false;
     let again = false;
+    let pauseMs = 0;
     try {
       if (delayMs > 0) { this._row(id, { status: 'waitingStart' }); await sleep(delayMs, signal); }
       if (this.gameHealth?.isDown()) { this._row(id, { status: 'waitingGame' }); await this.gameHealth.waitUp(signal); }
@@ -284,7 +347,7 @@ class GoUpService {
           this._row(id, { status: 'login' });
           const session = await this.sessions.get(account, { owner: 'goup' });
           userId = session.userId;
-          sim = await GameSocket.open({ createSocket: this.createSocket, path: SIM_PATH, cookie: session.cookieHeader, signal });
+          sim = await GameSocket.open({ createSocket: this.createSocket, path: SIM_PATH, cookie: session.cookieHeader, userId, signal });
         }
         this._row(id, { status: 'finding', queuedAt: null, matchStartedAt: null });
         const r = await sim.ack('findGoUpMatch', { userId }, { signal, timeoutMs: 20000 });
@@ -298,7 +361,8 @@ class GoUpService {
           failures++;
           this._log(id, 'warning', 'gu.findFailed', { error: msg, n: failures }, `Find Go-up match refused: ${msg}`);
           if (failures >= MAX_FIND_FAILURES) throw new Error(msg);
-          await this._waitOtherMatch(id, userId, signal);
+          // usually "already in a match" (the last one is still being closed): read on its own socket
+          await this._waitOtherMatch(id, userId, signal, sim);
           await sleep(this.timing.pollMs, signal);
           continue;
         }
@@ -306,34 +370,20 @@ class GoUpService {
         const n = this.run.accounts[id].played + 1;
         this._row(id, { status: 'searching', queuedAt: new Date(this.now()).toISOString() });
         this._log(id, 'info', 'gu.queued', { n }, `Go-up match ${n} · in the queue, waiting for an opponent`);
-        // Queue (waiting) → started → gone. The queue may take long: no time limit
-        // there, the Stop button leaves the queue.
-        const appearUntil = this.now() + this.timing.appearGraceMs;
-        let m = await this._userMatch(userId, signal, sim);
-        while (!m && this.now() < appearUntil) { await sleep(this.timing.pollMs, signal); m = await this._userMatch(userId, signal, sim); }
-        let started = false;
-        let until = Infinity;
-        while (m) {
-          if (m.status === 'started' && !started) {
-            started = true;
-            until = this.now() + this.timing.matchMaxMs;
-            this._row(id, { status: 'playing', played: n, matchStartedAt: new Date(this.now()).toISOString(), opponent: (m.host === userId ? m.opponentName : m.hostName) || null });
-            this._log(id, 'info', 'gu.matchStarted', { n, opponent: this.run.accounts[id].opponent || '?' }, `Go-up match ${n} started`);
-            this._started?.get(id)?.();
-          }
-          if (this.now() > until) throw new Error('The match did not end in time.');
-          await sleep(this.timing.pollMs, signal);
-          m = await this._userMatch(userId, signal, sim);
-        }
+        const started = await this._followMatch(id, userId, n, sim, signal);
         if (!started) this._row(id, { played: n });
         const before = this.run.accounts[id].season;
-        p = await this._read(id, userId, signal);
+        // the match is over: the points read may wait for a busy game (no queue place to lose)
+        p = await this._read(id, userId, signal).catch(error => { if (error?.name === 'AbortError' || !isNoReply(error)) throw error; return null; });
         this._applyPoints(id, p);
         const diff = p?.season != null && before != null ? p.season - before : null;
         if (diff != null) this._row(id, { lastDiff: diff });
         this._log(id, 'success', 'gu.matchDone', { n, diff: diff == null ? '?' : (diff >= 0 ? `+${diff}` : String(diff)), season: p?.season ?? '?', total: p?.total ?? '?', left: p?.left ?? '?' },
           `Go-up match ${n} finished · season ${p?.season ?? '?'} · total ${p?.total ?? '?'} · ${p?.left ?? '?'} attempt(s) left`);
         if (p && !p.active) throw new InactiveError();
+        // the points were not read: ask again before the next find (the attempts left decide it)
+        if (!p) p = await this._read(id, userId, signal);
+        this._applyPoints(id, p);
       }
       const played = this.run.accounts[id].played;
       this._row(id, { status: played ? 'done' : 'noAttempts', attemptsLeft: 0, queuedAt: null });
@@ -356,30 +406,36 @@ class GoUpService {
       if (this.gameHealth && isNetError(error)) {
         this.gameHealth.reportDown('Go-up', error);
         this._row(id, { status: 'waitingGame' });
-        this._closeAnon();
         retry = true;
         return;
       }
       // the game did not answer even after the retries: not the end of this account's Go-up — it
-      // goes on after a pause (waits for a running match first, the played count is kept)
-      if (isNoReply(error) && restarts < MAX_RESTARTS) {
+      // goes on after a growing pause (waits for a running match first, the played count is kept);
+      // past the restarts it is tried once more at the end of the run
+      const max = this.timing.maxRestarts;
+      if (isNoReply(error) && restarts < max) {
+        pauseMs = Math.min(this.timing.maxRestartMs, this.timing.restartMs * 2 ** restarts);
         this._row(id, { status: 'waitingGame', reason: null });
-        this._log(id, 'warning', 'gu.noReply', { error: error.message, s: Math.round(this.timing.restartMs / 1000), n: restarts + 1, max: MAX_RESTARTS },
-          `The game did not answer (${error.message}) · Go-up goes on in ${Math.round(this.timing.restartMs / 1000)} s (${restarts + 1}/${MAX_RESTARTS})`);
+        this._log(id, 'warning', 'gu.noReply', { error: error.message, s: Math.round(pauseMs / 1000), n: restarts + 1, max },
+          `The game did not answer (${error.message}) · Go-up goes on in ${Math.round(pauseMs / 1000)} s (${restarts + 1}/${max})`);
         again = true;
         return;
       }
-      if (/auth|session|login/i.test(error.message)) this.sessions.invalidate?.(id);
+      if (isNoReply(error) && !this.run.accounts[id].final) {
+        this._row(id, { status: 'waitingGame', reason: null, retryLater: true });
+        return;
+      }
+      if (/auth|session|login|logged in/i.test(error.message)) this.sessions.invalidate?.(id);
       this._row(id, { status: 'error', reason: error.message });
       this._log(id, 'error', 'gu.failed', { error: error.message }, `Go-up stopped: ${error.message}`);
     } finally {
       try { sim?.close(); } catch {}
       if (retry) {
         try { await this.gameHealth.waitUp(signal); } catch { this._row(id, { status: 'stopped', reason: 'stopped' }); return; }
-        return this._account(id, signal);
+        return this._account(id, signal, 0, restarts);
       }
       if (again) {
-        try { await sleep(this.timing.restartMs, signal); } catch { this._row(id, { status: 'stopped', reason: 'stopped' }); return; }
+        try { await sleep(pauseMs, signal); } catch { this._row(id, { status: 'stopped', reason: 'stopped' }); return; }
         return this._account(id, signal, 0, restarts + 1);
       }
     }

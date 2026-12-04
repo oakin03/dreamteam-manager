@@ -105,3 +105,73 @@ test('Elite Ascent: a getUserActiveMatch the game does not answer is asked again
   assert.equal(game.state.played.length, 2, 'both attempts played');
   assert.ok(!logs.some(l => l.code === 'ea.failed'), JSON.stringify(logs.filter(l => l.code === 'ea.failed')));
 }, { timeout: 30000 });
+
+// 2026-12-04 17:15–17:19: "You are not logged in" on 16 Elite Ascent accounts' first match start
+// (a fresh sim socket's write arrived before the game took its register)
+function notLoggedInGame({ refuseCookie = null } = {}) {
+  const game = fakeGame({ results: [true, false], floor: 2 });
+  const base = game.createSocket;
+  game.createSocket = (u, options) => {
+    const s = base(u, options);
+    if (options.path !== '/simulation-socket/') return s;
+    const cookie = options.extraHeaders?.Cookie || null;
+    let registers = 0;
+    let mark = null;
+    const emit = s.emit;
+    s.emit = (event, p) => { if (event === 'register') registers++; return emit(event, p); };
+    const timeout = s.timeout;
+    s.timeout = ms => ({ emit: (event, p, cb) => {
+      // the register sent before a socket's first write is not taken in time; a dead session never is
+      if (event === 'playBackToPeakMatch' && (mark === null || registers <= mark || cookie === refuseCookie)) { if (mark === null) mark = registers; game.state.refused = (game.state.refused || 0) + 1; return setImmediate(() => cb(null, { success: false, error: 'You are not logged in. Please refresh the page and try again.' })); }
+      return timeout(ms).emit(event, p, cb);
+    } });
+    return s;
+  };
+  return game;
+}
+
+test('Elite Ascent: "You are not logged in" on a fresh sim socket → registers again and plays, no failure line', async () => {
+  const { GameSocket } = require('../src/main/services/game-socket.cjs');
+  const wait = GameSocket.registerWaitMs; GameSocket.registerWaitMs = 2;
+  try {
+    const game = notLoggedInGame();
+    const { d, logs } = deps(game);
+    await new EliteAscentService(d).runAndWait({ a1: true });
+    assert.equal(game.state.played.length, 2, 'both attempts played');
+    assert.ok(game.state.refused >= 1, 'the race happened');
+    assert.ok(!logs.some(l => l.code === 'ea.failed' || l.code === 'ea.startFailed'), JSON.stringify(logs.map(l => l.code)));
+  } finally { GameSocket.registerWaitMs = wait; }
+});
+
+test('Elite Ascent: a session the game no longer knows → signs in again and plays on (bounded)', async () => {
+  const { GameSocket } = require('../src/main/services/game-socket.cjs');
+  const wait = GameSocket.registerWaitMs; GameSocket.registerWaitMs = 2;
+  try {
+    const game = notLoggedInGame({ refuseCookie: 'c=old' });
+    const { d, logs } = deps(game);
+    let cookie = 'c=old';
+    let invalidated = 0;
+    d.sessions = { get: async () => ({ userId: 'u1', cookieHeader: cookie }), invalidate: () => { invalidated++; cookie = 'c=new'; } };
+    d.timing.reloginMs = 1;
+    await new EliteAscentService(d).runAndWait({ a1: true });
+    assert.equal(invalidated, 1, 'signed in again once');
+    assert.equal(game.state.played.length, 2, 'both attempts played after the new sign-in');
+    assert.ok(!logs.some(l => l.code === 'ea.failed'), JSON.stringify(logs.filter(l => l.code === 'ea.failed')));
+  } finally { GameSocket.registerWaitMs = wait; }
+});
+
+test('Elite Ascent: a session that stays refused stops after the bounded sign-ins with one failure', async () => {
+  const { GameSocket } = require('../src/main/services/game-socket.cjs');
+  const wait = GameSocket.registerWaitMs; GameSocket.registerWaitMs = 2;
+  try {
+    const game = notLoggedInGame({ refuseCookie: 'c=1' });
+    const { d, logs } = deps(game);
+    let invalidated = 0;
+    d.sessions = { get: async () => ({ userId: 'u1', cookieHeader: 'c=1' }), invalidate: () => { invalidated++; } };
+    d.timing.reloginMs = 1;
+    await new EliteAscentService(d).runAndWait({ a1: true });
+    assert.equal(game.state.played.length, 0);
+    assert.equal(logs.filter(l => l.code === 'ea.failed').length, 1);
+    assert.equal(invalidated, 3, '2 sign-ins again + the final invalidate');
+  } finally { GameSocket.registerWaitMs = wait; }
+});

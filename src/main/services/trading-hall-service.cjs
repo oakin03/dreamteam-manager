@@ -21,6 +21,22 @@ const CURRENCY_LABELS = { APK_TICKET: 'APK', TICKET: 'TIX' };
 const SCAN_LABELS = { APK_TICKET: 'APK', TICKET: 'TIX', all: 'All' };
 const PROGRESS_LOG_STEPS = [25, 50, 75];
 
+// Auto refresh interval: seconds 1-60, minutes 1-60, hours 1-24 (default: on, every 1 minute).
+const AUTO_UNITS = { sec: { ms: 1000, max: 60 }, min: { ms: 60000, max: 60 }, hour: { ms: 3600000, max: 24 } };
+const AUTO_RETRY_MS = 5000;
+const HOLD_TTL_MS = 25000;
+function clampAutoValue(value, unit) {
+  const max = (AUTO_UNITS[unit] || AUTO_UNITS.min).max;
+  const n = Math.round(Number(value));
+  return Number.isFinite(n) ? Math.min(max, Math.max(1, n)) : 1;
+}
+function normalizeAutoRefresh(cfg = {}) {
+  const unit = AUTO_UNITS[cfg.unit] ? cfg.unit : 'min';
+  const value = clampAutoValue(cfg.value ?? 1, unit);
+  const stop = cfg.stopPrice === '' || cfg.stopPrice == null ? 9999 : Number(cfg.stopPrice);
+  return { enabled: cfg.enabled !== false, value, unit, ms: value * AUTO_UNITS[unit].ms, scan: { stopPrice: Number.isFinite(stop) ? stop : 9999, scanCurrency: cfg.scanCurrency || 'APK_TICKET' } };
+}
+
 const fmt = value => Number(value || 0).toLocaleString('en-US');
 const seconds = ms => `${Math.max(0, Math.round(ms / 1000))}s`;
 
@@ -69,42 +85,79 @@ class TradingHallService {
     this.lastUiEmitAt = 0;
   }
 
-  snapshot() { return { ...this.runtime }; }
-  // Auto Buy reads the cheapest listings of each watched player; those replace the
-  // player's rows (same currency, up to the highest price read) so the hall stays
-  // current between full scans. Ignored while a full scan runs.
-  // `scope.complete`: every listing of these players in this currency was read, so
-  // their old rows are all replaced; otherwise only rows up to `scope.cutoff` are.
-  // `last`: Auto Buy sends a whole scan at once; the page is told only after the last one.
-  mergeTickets(playerIds, currency, tickets, scope = null, { last = true } = {}) {
-    // during a full scan the merge waits and is applied when the scan ends (it was dropped before,
-    // 2026-11-17: the hall did not follow Auto Buy)
-    if (['starting', 'running'].includes(this.runtime.status)) { (this.pendingMerges ||= []).push([playerIds, currency, tickets, scope]); return; }
-    const fresh = (tickets || []).map(t => ticketToRow(t, 1)).filter(r => r && r.currency === currency);
-    for (const r of fresh) r.isBase = r.base != null && r.salary <= r.base;
-    const ids = new Set(playerIds);
-    const cutoff = scope ? (scope.complete ? Infinity : Number(scope.cutoff) || 0) : (fresh.length >= 8 ? Math.max(...fresh.map(r => r.price)) : Infinity);
-    const keep = this.rows.filter(r => !(ids.has(r.playerId) && r.currency === currency && r.price <= cutoff));
-    const seen = new Set(keep.map(r => r.id));
-    this.rows = [...keep, ...fresh.filter(r => !seen.has(r.id))].sort((a, b) => a.price - b.price);
-    // The listing counter at the top follows the rows Auto Buy brought in.
-    this.runtime = { ...this.runtime, count: this.rows.length, mergedAt: new Date().toISOString() };
-    if (last) this.onChanged?.();
-  }
+  snapshot() { return { ...this.runtime, autoNextAt: this.autoNextAt ? new Date(this.autoNextAt).toISOString() : null, autoHeld: Boolean(this.autoHeld) }; }
 
-  // a listing Auto Buy (or a buy from the table) bought leaves the hall at once
+  // A listing bought from the Trading Hall table leaves it at once. Auto Buy no longer
+  // touches the hall at all (2026-12-04: its merges kept the table moving and never removed
+  // sold listings); the hall changes only with its own scans.
   removeTicket(ticketId) {
     const before = this.rows.length;
     this.rows = this.rows.filter(r => r.id !== ticketId);
     if (this.rows.length !== before) { this.runtime = { ...this.runtime, count: this.rows.length }; this.onChanged?.(); }
   }
-  _applyPending() {
-    const list = this.pendingMerges || [];
-    this.pendingMerges = [];
-    list.forEach(([ids, cur, tickets, scope], i) => this.mergeTickets(ids, cur, tickets, scope, { last: i === list.length - 1 }));
+
+  // Auto refresh (user 2026-12-04): the next scan starts N seconds / minutes / hours after the
+  // previous one ENDED (manual or automatic). One unref'd timer in the main process, re-armed
+  // after each scan; a tick while a scan runs is skipped, while the game is down (or every
+  // automation is stopped) it is tried again a few seconds later.
+  startAuto({ getConfig, isPaused = () => false, retryMs = AUTO_RETRY_MS } = {}) {
+    this.stopAuto();
+    this.autoConfig = getConfig;
+    this.autoPaused = isPaused;
+    this.autoRetryMs = retryMs;
+    this.autoOn = true;
+    this.lastEndAt ||= Date.now();
+    this.armAuto();
+  }
+  stopAuto() {
+    this.autoOn = false;
+    clearTimeout(this.autoTimer);
+    this.autoTimer = null;
+    this.autoNextAt = null;
+  }
+  // The page reports "busy" on change and as a heartbeat (≤ every 10 s); a hold lasts HOLD_TTL_MS
+  // after the last report. A manual scan is never held.
+  setHold(busy, ttlMs = HOLD_TTL_MS) {
+    this.holdUntil = busy ? Date.now() + ttlMs : 0;
+    if (!busy && this.autoHeld) { this.autoHeld = false; this.armAuto(); this.onChanged?.(); }
+  }
+  isHeld() { return Boolean(this.holdUntil) && Date.now() < this.holdUntil; }
+  autoSettings() { return normalizeAutoRefresh(this.autoConfig?.() || {}); }
+  armAuto() {
+    clearTimeout(this.autoTimer);
+    this.autoTimer = null;
+    this.autoNextAt = null;
+    if (!this.autoOn || this.controller) return;
+    const cfg = this.autoSettings();
+    if (!cfg.enabled) return;
+    this._autoAt((this.lastEndAt || Date.now()) + cfg.ms);
+  }
+  _autoAt(at) {
+    this.autoNextAt = at;
+    this.autoTimer = setTimeout(() => this.autoTick(), Math.max(0, at - Date.now()));
+    this.autoTimer.unref?.();
+  }
+  autoTick() {
+    this.autoTimer = null;
+    if (!this.autoOn) return false;
+    const cfg = this.autoSettings();
+    if (!cfg.enabled) { this.autoNextAt = null; return false; }
+    if (this.controller) return false; // the running scan re-arms the timer when it ends
+    // the user is working on the Trading Hall page (a listing ticked, a field being edited, browsing
+    // the list): the due scan waits and runs as soon as the page says it is free (user 2026-12-04)
+    if (this.isHeld()) {
+      if (!this.autoHeld) { this.autoHeld = true; this.onChanged?.(); }
+      this._autoAt(this.holdUntil); // a page that stops reporting (closed, crashed) lets it run after the hold expires
+      return false;
+    }
+    if (this.autoHeld) { this.autoHeld = false; this.onChanged?.(); }
+    if (this.autoPaused?.()) { this._autoAt(Date.now() + (this.autoRetryMs || AUTO_RETRY_MS)); return false; }
+    this.start({ ...cfg.scan, auto: true }).catch(() => {});
+    return true;
   }
 
-  rowsSnapshot() { return ['starting', 'running'].includes(this.runtime.status) ? [] : this.rows; }
+  // the last listings stay on the page while a scan runs; the scan replaces them when it ends
+  rowsSnapshot() { return this.rows; }
   clearRows() {
     this.rows = [];
     this.store.saveTradingRows([]);
@@ -119,6 +172,8 @@ class TradingHallService {
   }
 
   log(level, message, code = null, params = null) {
+    // an automatic refresh writes no lines (only errors, see start)
+    if (this.quiet && level !== 'error') return;
     this.activity.add({ level, accountId: 'trading-hall', accountName: '', taskName: 'Trading Hall', message, code, params });
   }
 
@@ -294,15 +349,21 @@ class TradingHallService {
     return { pages, lastPage, totalPages, stoppedAt, elapsedMs: Date.now() - startedAt };
   }
 
-  async start({ stopPrice = 9999, scanCurrency = 'APK_TICKET' } = {}) {
+  async start({ stopPrice = 9999, scanCurrency = 'APK_TICKET', auto = false } = {}) {
     if (this.controller) throw new Error('Trading Hall scan is already running.');
 
     this.controller = new AbortController();
     const signal = this.controller.signal;
-    this.rows = [];
-    this.store.saveTradingRows([]);
+    clearTimeout(this.autoTimer);
+    this.autoTimer = null;
+    this.autoNextAt = null;
+    this.autoHeld = false;
+    this.quiet = Boolean(auto);
+    // The table keeps the last listings during the scan; they are REPLACED at the end, so a
+    // listing that left the market leaves the table too (2026-12-04).
+    let rows = null;
     this.setRuntime({
-      status: 'starting', phase: 'listings', page: 0, totalPages: 0, count: 0, pagesPerSecond: null, etaSeconds: null, baseCount: null, stoppedByPrice: false, durationSeconds: null, error: null,
+      status: 'starting', auto: Boolean(auto), phase: 'listings', page: 0, totalPages: 0, count: 0, pagesPerSecond: null, etaSeconds: null, baseCount: null, stoppedByPrice: false, durationSeconds: null, error: null,
       message: 'Connecting to the game market…', startedAt: new Date().toISOString(), finishedAt: null
     });
 
@@ -327,8 +388,8 @@ class TradingHallService {
       if (listing.stoppedAt != null) {
         this.log('info', `Price limit ${fmt(limit)} reached on page ${fmt(listing.stoppedAt)} · the remaining ${fmt(listing.totalPages - listing.stoppedAt)} pages are not needed.`, 'th.priceStop', { price: limit, page: listing.stoppedAt });
       }
-      this.rows = this._collectRows(listing.pages, listing.lastPage);
-      this.log('info', `Listings read in ${seconds(listing.elapsedMs)} · ${fmt(this.rows.length)} listings.`, 'th.listingsDone', { count: this.rows.length, seconds: Math.round(listing.elapsedMs / 1000) });
+      rows = this._collectRows(listing.pages, listing.lastPage);
+      this.log('info', `Listings read in ${seconds(listing.elapsedMs)} · ${fmt(rows.length)} listings.`, 'th.listingsDone', { count: rows.length, seconds: Math.round(listing.elapsedMs / 1000) });
 
       // Second, short pass: the game's own "Base only" listing marks which
       // tickets get the BASE badge (it also checks ranking/injury we can't see).
@@ -338,15 +399,15 @@ class TradingHallService {
         const base = await this._scanQuery({ ...query, basePlayersOnly: true }, { workers, sockets, signal, limit, phase: 'base', label: 'Base players' });
         const baseIds = new Set();
         for (const rows of base.pages.values()) for (const row of rows) baseIds.add(row.id);
-        for (const row of this.rows) row.isBase = baseIds.has(row.id);
-        this.log('info', `Base players marked in ${seconds(base.elapsedMs)} · ${fmt(this.rows.filter(row => row.isBase).length)} base listings.`, 'th.baseDone', { count: this.rows.filter(row => row.isBase).length });
+        for (const row of rows) row.isBase = baseIds.has(row.id);
+        this.log('info', `Base players marked in ${seconds(base.elapsedMs)} · ${fmt(rows.filter(row => row.isBase).length)} base listings.`, 'th.baseDone', { count: rows.filter(row => row.isBase).length });
       } catch (error) {
         if (error?.name === 'AbortError') throw error;
         this.log('warning', `Base players could not be marked (${error.message}) · the "Base only" filter is unavailable for this scan.`, 'th.baseFailed', { error: error.message });
       }
 
       if (signal.aborted) throw abortError();
-      this.store.saveTradingRows(this.rows);
+      this._replaceRows(rows);
       const baseCount = this.rows.filter(row => row.isBase).length;
       this.setRuntime({
         status: 'done', phase: null, page: listing.lastPage, totalPages: listing.lastPage, count: this.rows.length,
@@ -355,26 +416,45 @@ class TradingHallService {
         message: `${listing.stoppedAt != null ? 'Stopped at price limit' : 'Completed'} · ${fmt(this.rows.length)} listings · ${fmt(baseCount)} base · ${seconds(Date.now() - startedAt)}`,
         finishedAt: new Date().toISOString()
       });
+      if (auto) this.activity.tally?.('th.autoRefreshed', '', { count: this.rows.length });
+      this.lastAutoError = null;
       this.log('success', `Trading Hall scan completed in ${seconds(Date.now() - startedAt)} · ${fmt(this.rows.length)} listings · ${fmt(baseCount)} base.`, 'th.done', { count: this.rows.length, base: baseCount, seconds: Math.round((Date.now() - startedAt) / 1000) });
       return this.rows;
     } catch (error) {
-      // Keep whatever was already scanned.
-      if (!this.rows.length && listing?.pages) this.rows = this._collectRows(listing.pages, Infinity);
-      this.store.saveTradingRows(this.rows);
+      // A stopped / failed scan keeps the last full listing; what it read is shown only when
+      // the table was empty.
+      if (!this.rows.length) {
+        const partial = rows || (listing?.pages ? this._collectRows(listing.pages, Infinity) : []);
+        if (partial.length) this._replaceRows(partial);
+      }
       if (error?.name === 'AbortError') {
         this.setRuntime({ status: 'stopped', phase: null, count: this.rows.length, etaSeconds: null, message: `Stopped · ${fmt(this.rows.length)} listings kept`, finishedAt: new Date().toISOString() });
         this.log('warning', `Trading Hall scan stopped by user · ${fmt(this.rows.length)} listings kept.`, 'th.stopped', { count: this.rows.length });
       } else {
         this.setRuntime({ status: 'error', phase: null, count: this.rows.length, etaSeconds: null, error: error.message, message: error.message, finishedAt: new Date().toISOString() });
-        this.log('error', `Trading Hall scan failed: ${error.message} · ${fmt(this.rows.length)} listings kept.`, 'th.failed', { error: error.message, count: this.rows.length });
+        // an automatic refresh writes the same error once, not after every try
+        if (!auto || this.lastAutoError !== error.message) this.log('error', `Trading Hall scan failed: ${error.message} · ${fmt(this.rows.length)} listings kept.`, 'th.failed', { error: error.message, count: this.rows.length });
+        if (auto) this.lastAutoError = error.message;
       }
       throw error;
     } finally {
       for (const socket of sockets) socket.close();
       this.controller = null;
-      try { this._applyPending(); } catch {}
+      this.quiet = false;
+      this.lastEndAt = Date.now();
+      this.armAuto();
       this.emitProgress(true);
     }
+  }
+
+  // Replaces the table; an unchanged result keeps the same array, so nothing is sent to the page.
+  _replaceRows(rows) {
+    const old = this.rows;
+    const same = rows.length === old.length && rows.every((r, i) => r.id === old[i].id && r.price === old[i].price && r.salary === old[i].salary && r.isBase === old[i].isBase && r.seller === old[i].seller && r.currency === old[i].currency);
+    if (same) return false;
+    this.rows = rows;
+    this.store.saveTradingRows(rows);
+    return true;
   }
 
   // Page order keeps the price order; a listing that moved between two pages
@@ -403,4 +483,4 @@ class TradingHallService {
   }
 }
 
-module.exports = { TradingHallService, ticketToRow };
+module.exports = { TradingHallService, ticketToRow, normalizeAutoRefresh, clampAutoValue, AUTO_UNITS };

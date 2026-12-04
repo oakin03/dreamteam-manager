@@ -71,6 +71,7 @@ test('Scout Avcısı: stops at the end time like a plain Stop, keeps the waiting
   assert.equal(data().running, false);
   assert.equal(data().endAt, null);
   assert.equal(data().waiting.length, 1, 'the waiting list is kept');
+  assert.equal(data().endTime, null, 'a used end time empties the box (user 2026-12-04)');
   const line = logs.filter(l => l.code === 'sh.endReached');
   assert.equal(line.length, 1);
   assert.equal(line[0].taskName, 'Scout Avcısı');
@@ -154,6 +155,7 @@ test('Auto Trade: stops at the end time like the Stop button and logs one line',
   assert.equal(engine.state.status, 'stopped');
   assert.equal(engine.state.stoppedBy, 'user');
   assert.equal(engine.state.config.endAt, null, 'the moment is dropped when the run ends');
+  assert.equal(engine.lastConfig.endTime, null, 'a used end time empties the box (user 2026-12-04)');
   assert.equal(engine._end.handle, null);
   const line = logs.filter(l => l.code === 'at2.endReached');
   assert.equal(line.length, 1);

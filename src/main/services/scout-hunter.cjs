@@ -90,7 +90,56 @@ class ScoutHunter {
   }
 
   // ---------- data ----------
-  _data() { const d = { watch: [], running: false, draining: false, warnings: [], waiting: [], work: null, listers: null, workRoles: null, listerRoles: null, ...(this.store.getScoutHunter?.() || {}) }; d.refresh = { ...REFRESH_DEFAULT, ...(d.refresh || {}) }; d.mainToSide = d.mainToSide !== false; return d; }
+  _data() { const d = { watch: [], running: false, draining: false, warnings: [], waiting: [], work: null, listers: null, workRoles: null, listerRoles: null, ...(this.store.getScoutHunter?.() || {}) }; d.refresh = { ...REFRESH_DEFAULT, ...(d.refresh || {}) }; d.mainToSide = d.mainToSide !== false; this._plansOf(d); return d; }
+  // Plans (user 2026-12-04): the player list is shared; each plan keeps its own ticks, only the active
+  // plan's ticks are hunted. Old data (a tick on each player) becomes "Plan 1".
+  _plansOf(d) {
+    if (!Array.isArray(d.plans) || !d.plans.length) {
+      const enabled = {};
+      for (const w of d.watch || []) if (w.enabled !== false) enabled[w.playerId] = true;
+      d.plans = [{ id: 'p1', name: 'Plan 1', enabled }];
+    }
+    for (const p of d.plans) if (!p.enabled || typeof p.enabled !== 'object') p.enabled = {};
+    if (!d.plans.some(p => p.id === d.activePlan)) d.activePlan = d.plans[0].id;
+  }
+  _plan(d) { return d.plans.find(p => p.id === d.activePlan); }
+  _ticked(d, playerId) { return Boolean(this._plan(d).enabled[playerId]); }
+  _tickedCount(d) { return d.watch.filter(w => this._ticked(d, w.playerId)).length; }
+  // { op: 'select'|'add'|'rename'|'delete'|'tick', id, name, ids, on } — saved at once
+  plan({ op, id, name, ids, on } = {}) {
+    const d = this._data();
+    if (op === 'select') {
+      if (!d.plans.some(p => p.id === id)) throw new Error('Plan not found.');
+      d.activePlan = id;
+    } else if (op === 'add') {
+      const nums = d.plans.map(p => Number(String(p.id).slice(1)) || 0);
+      const names = new Set(d.plans.map(p => p.name));
+      let n = d.plans.length + 1;
+      while (names.has(`Plan ${n}`)) n++;
+      const p = { id: `p${Math.max(0, ...nums) + 1}`, name: `Plan ${n}`, enabled: { ...this._plan(d).enabled } };
+      d.plans.push(p);
+      d.activePlan = p.id;
+    } else if (op === 'rename') {
+      const p = d.plans.find(x => x.id === id);
+      const nm = String(name || '').trim().slice(0, 40);
+      if (!p) throw new Error('Plan not found.');
+      if (nm) p.name = nm;
+    } else if (op === 'delete') {
+      if (d.plans.length <= 1) throw new Error('The last plan cannot be deleted.');
+      if (!d.plans.some(p => p.id === id)) throw new Error('Plan not found.');
+      d.plans = d.plans.filter(p => p.id !== id);
+      if (d.activePlan === id) d.activePlan = d.plans[0].id;
+    } else if (op === 'tick') {
+      const have = new Set(d.watch.map(w => w.playerId));
+      const en = this._plan(d).enabled;
+      for (const pid of (Array.isArray(ids) ? ids : d.watch.map(w => w.playerId))) {
+        if (!have.has(pid)) continue;
+        if (on) en[pid] = true; else delete en[pid];
+      }
+    } else throw new Error('Unknown plan action.');
+    this._save(d);
+    return this.snapshot();
+  }
   setOption(patch = {}) {
     const d = this._data();
     if ('mainToSide' in patch) d.mainToSide = Boolean(patch.mainToSide);
@@ -162,14 +211,15 @@ class ScoutHunter {
 
   snapshot() {
     const d = this._data();
-    return { watch: d.watch, running: Boolean(this.timer), draining: Boolean(this.draining), endTime: d.endTime || null, endAt: this._end.endAt, warnings: d.warnings, waiting: d.waiting || [], opened: (d.opened || []).filter(e => e.until > this.now()), work: d.work, listers: d.listers, workRoles: d.workRoles, listerRoles: d.listerRoles, refresh: d.refresh, mainToSide: d.mainToSide, stats: { ...this.stats, boards: this.boards.size } };
+    return { watch: d.watch.map(w => ({ ...w, enabled: this._ticked(d, w.playerId) })), plans: d.plans.map(p => ({ id: p.id, name: p.name, count: d.watch.filter(w => p.enabled[w.playerId]).length })), activePlan: d.activePlan, running: Boolean(this.timer), draining: Boolean(this.draining), endTime: d.endTime || null, endAt: this._end.endAt, warnings: d.warnings, waiting: d.waiting || [], opened: (d.opened || []).filter(e => e.until > this.now()), work: d.work, listers: d.listers, workRoles: d.workRoles, listerRoles: d.listerRoles, refresh: d.refresh, mainToSide: d.mainToSide, stats: { ...this.stats, boards: this.boards.size } };
   }
 
   // ---------- list ----------
   addWatch(players) {
     const d = this._data();
     const have = new Set(d.watch.map(w => w.playerId));
-    for (const p of players || []) if (p?.id && !have.has(p.id)) d.watch.push({ playerId: p.id, name: p.name, team: p.team || null, rating: p.rating || null, position: p.position || null, lv30: false, qty: null, bought: 0, enabled: true });
+    // a new player joins every plan's list, ticked only in the active plan
+    for (const p of players || []) if (p?.id && !have.has(p.id)) { d.watch.push({ playerId: p.id, name: p.name, team: p.team || null, rating: p.rating || null, position: p.position || null, lv30: false, qty: null, bought: 0 }); have.add(p.id); this._plan(d).enabled[p.id] = true; }
     this._save(d);
     return this.snapshot();
   }
@@ -178,7 +228,7 @@ class ScoutHunter {
     const w = d.watch.find(x => x.playerId === playerId);
     if (!w) throw new Error('Player not found in the list.');
     if ('lv30' in patch) w.lv30 = Boolean(patch.lv30);
-    if ('enabled' in patch) w.enabled = Boolean(patch.enabled);
+    if ('enabled' in patch) { if (patch.enabled) this._plan(d).enabled[playerId] = true; else delete this._plan(d).enabled[playerId]; }
     if ('qty' in patch) { const n = Math.floor(Number(patch.qty)); w.qty = n >= 1 ? n : null; }
     if (patch.resetBought) w.bought = 0;
     this._save(d);
@@ -188,6 +238,7 @@ class ScoutHunter {
     const d = this._data();
     const drop = new Set(ids || []);
     d.watch = d.watch.filter(w => !drop.has(w.playerId));
+    for (const p of d.plans) for (const id of drop) delete p.enabled[id];
     this._save(d);
     return this.snapshot();
   }
@@ -213,7 +264,7 @@ class ScoutHunter {
     if (this.timer) return this.snapshot();
     if (opts && ['work', 'listers', 'workRoles', 'listerRoles'].some(k => opts[k] !== undefined)) this.setAccounts(opts);
     const d = this._data();
-    if (!d.watch.some(w => w.enabled !== false)) throw new Error('Add at least one player to the list.');
+    if (!this._tickedCount(d)) throw new Error('Add at least one player to the list.');
     if ((Array.isArray(d.workRoles) && !d.workRoles.length) || (Array.isArray(d.listerRoles) && !d.listerRoles.length)) throw new Error('Choose at least one role to work on and one role that may list.');
     if (opts && 'endTime' in opts) d.endTime = normalizeTime(opts.endTime);
     d.endAt = resuming && d.endAt ? d.endAt : (d.endTime ? nextEndAt(d.endTime, this.now()) : null);
@@ -224,7 +275,7 @@ class ScoutHunter {
     this._end.set(d.endAt);
     this.timer = setInterval(() => this.tick().catch(() => {}), this.tickMs);
     this.timer.unref?.();
-    this._log('info', 'started', { players: d.watch.filter(w => w.enabled !== false).length }, `Scout Avcısı started · ${d.watch.filter(w => w.enabled !== false).length} player(s) on the list`);
+    { const n = this._tickedCount(d); const plan = this._plan(d).name; this._log('info', 'started', { players: n, plan }, `Scout Avcısı started · ${plan} · ${n} player(s) on the list`); }
     // the players left waiting from the last run are looked at first (user 2026-12-03)
     (async () => { await this._runWaiting().catch(() => {}); await this.tick().catch(() => {}); })();
     return this.snapshot();
@@ -271,6 +322,8 @@ class ScoutHunter {
     const hhmm = d.endTime || '';
     this.activity.add({ level: 'info', taskName: 'Scout Avcısı', code: 'sh.endReached', params: { time: hhmm }, message: `End time reached, stopped (${hhmm})` });
     this.stop();
+    const after = this._data(); after.endTime = null; after.endAt = null; this._save(after); // used up: the box empties (user 2026-12-04)
+    this.onChanged();
   }
   _active() { return Boolean(this.timer || this.draining); }
   _endDrain() {
@@ -316,7 +369,9 @@ class ScoutHunter {
       });
       this.stats.scans += 1;
       this.stats.lastScanAt = new Date(this.now()).toISOString();
-      for (const f of found) await this._handle(f).catch(error => this._warn(f, 'error', error.message));
+      // Stop / the end time stops here (user 2026-12-04: after the 18:39 end 143 players of the scan in
+      // flight were still bought until 19:03); the player being signed now is finished and listed
+      for (const f of found) { if (!this.timer) break; await this._handle(f).catch(error => this._warn(f, 'error', error.message)); }
       await this._refreshBoards(own);
     } finally {
       this.ticking = false;
@@ -401,7 +456,8 @@ class ScoutHunter {
   }
 
   _wanted(agent) {
-    const w = this._data().watch.find(x => x.playerId === agent.id && x.enabled !== false);
+    const d = this._data();
+    const w = this._ticked(d, agent.id) ? d.watch.find(x => x.playerId === agent.id) : null;
     if (!w) return null;
     if (w.qty != null && (w.bought || 0) >= w.qty) return null;
     return w;
@@ -615,6 +671,8 @@ class ScoutHunter {
         const renew = Number(r?.cooldownEnds) || 0;
         const agents = this._unmask(r?.freeAgents || []);
         for (const e of byOwner.get(ownerUser)) {
+          // stopped meanwhile: the rest stays on the waiting list for the next Start
+          if (!this._active()) { const d = this._data(); if (!(d.waiting || []).some(x => x.key === e.key)) { d.waiting = [...(d.waiting || []), e]; this._save(d); } continue; }
           const agent = agents.find(a => a.id === e.playerId);
           const w = agent && !agent.isSigned && (!e.board || renew === e.board) ? this._wanted(agent) : null;
           if (!w) { tally.dropped++; this._opened(e, 'gone'); this._log('info', 'waitDropped', { player: e.name, owner: e.owner }, `${e.name} is gone from ${e.owner}'s Scout · removed from the waiting list`, e.buyerId); continue; }

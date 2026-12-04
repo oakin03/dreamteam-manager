@@ -51,8 +51,11 @@ for (const code of ['dw.refused', 'dw.busy', 'dw.failed', 'gu.cancelled', 'tn.re
 const FAIL_BATCH = {
   'pvp.failed': 'error', 'tw.failed': 'error', 'gu.failed': 'error', 'b3.failed': 'error', 'of.autoFailed': 'error',
   'qz.failed': 'error', 'ac.failed': 'error', 'ac.unexpected': 'error', 'pvp.inactive': 'error', 'tw.salaryCap': 'error',
-  'bo.failed': 'error', 'ea.failed': 'error', 'pf.failed': 'error', 'bo.startFailed': 'error', 'ea.startFailed': 'error', 'pf.startFailed': 'error'
+  'bo.failed': 'error', 'ea.failed': 'error', 'pf.failed': 'error'
 };
+// a refused match start that is tried again (2026-12-04: 16 Elite Ascent "failed" lines for accounts that
+// all played on): counted only; an account that really stops writes its *.failed line
+for (const code of ['bo.startFailed', 'ea.startFailed', 'pf.startFailed']) TALLY_ONLY.add(code);
 const { batchFor, normalizeReason } = require('./batch-summary.cjs');
 const TALLY_FLUSH_MS = 10000;
 let summaryFns = null; // daily-summary.cjs requires this file: loaded on first use

@@ -575,6 +575,7 @@ class AutoTradeEngine {
   _endReached() {
     if (!this.controller) return;
     this._log('info', 'at2.endReached', { time: this.state?.config?.endTime || '' }, `End time reached, stopped (${this.state?.config?.endTime || ''})`);
+    this.setEndTime(''); // used up: the box empties, an old time must not carry the next Start to tomorrow (user 2026-12-04)
     this.stop().catch(() => {});
   }
   // the moment is dropped when the run ends for good; a task that stepped it aside or a game outage keeps it

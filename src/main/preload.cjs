@@ -119,6 +119,17 @@ contextBridge.exposeInMainWorld('dreamteam', {
     enable: (on) => ipcRenderer.invoke('big3:enable', { on }),
     bonus: (accountId, type) => ipcRenderer.invoke('big3:bonus', { accountId, type })
   },
+  alliance: {
+    snapshot: () => ipcRenderer.invoke('alliance:snapshot'),
+    scan: () => ipcRenderer.invoke('alliance:scan'),
+    readTk: (accountIds) => ipcRenderer.invoke('alliance:read-tk', { accountIds }),
+    info: (allianceId) => ipcRenderer.invoke('alliance:info', { allianceId }),
+    donate: (allianceId, items) => ipcRenderer.invoke('alliance:donate', { allianceId, items }),
+    upgrade: (allianceId, buildingType) => ipcRenderer.invoke('alliance:upgrade', { allianceId, buildingType }),
+    requests: (allianceId) => ipcRenderer.invoke('alliance:requests', { allianceId }),
+    answer: (allianceId, ids, accept) => ipcRenderer.invoke('alliance:answer', { allianceId, ids, accept }),
+    points: () => ipcRenderer.invoke('alliance:points')
+  },
   office: {
     status: (accountIds, teamIds) => ipcRenderer.invoke('office:status', { accountIds, teamIds }),
     selectCoach: (accountId, coachId) => ipcRenderer.invoke('office:select-coach', { accountId, coachId }),
@@ -239,6 +250,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     add: (players) => ipcRenderer.invoke('hunter:add', players),
     update: (playerId, patch) => ipcRenderer.invoke('hunter:update', { playerId, patch }),
     remove: (ids) => ipcRenderer.invoke('hunter:remove', ids),
+    plan: (action) => ipcRenderer.invoke('hunter:plan', action),
     start: (opts) => ipcRenderer.invoke('hunter:start', opts || null),
     stop: (opts) => ipcRenderer.invoke('hunter:stop', opts || null),
     clearWarnings: () => ipcRenderer.invoke('hunter:clear-warnings'),
@@ -385,7 +397,8 @@ contextBridge.exposeInMainWorld('dreamteam', {
     saveAccount: (payload) => ipcRenderer.invoke('trade:save-account', payload),
     start: (options) => ipcRenderer.invoke('trade:start', options),
     stop: () => ipcRenderer.invoke('trade:stop'),
-    clear: () => ipcRenderer.invoke('trade:clear')
+    clear: () => ipcRenderer.invoke('trade:clear'),
+    hold: (busy) => ipcRenderer.send('trade:hold', Boolean(busy))
   },
   cards: {
     refresh: () => ipcRenderer.invoke('cards:refresh'),

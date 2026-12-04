@@ -30,6 +30,7 @@ function runBatch({ steps, sets, makeRunner, onAccountOver = () => {}, onChange 
   const done = (step, id) => {
     const key = `${step}:${id}`;
     if (doneSeen.has(key)) return;
+    entered[step]?.delete(id);
     doneSeen.add(key);
     const row = rowOf(step);
     row.done += 1;
@@ -37,8 +38,24 @@ function runBatch({ steps, sets, makeRunner, onAccountOver = () => {}, onChange 
     onChange();
     next(id, step);
   };
+  // A system's run that is over hands on every account it still holds (2026-12-04: a run that ended
+  // with errors, or an account it never reported, kept the row "running" and those accounts stuck)
+  const entered = Object.fromEntries(steps.map(step => [step, new Set()]));
+  const watch = step => {
+    const r = runners[step];
+    if (!r?.promise) return;
+    if (r.watched === r.promise) { if (r.ended) for (const sid of [...entered[step]]) done(step, sid); return; }
+    const p = r.watched = r.promise;
+    r.ended = false;
+    Promise.resolve(p).catch(() => {}).then(() => {
+      if (r.watched !== p) return;
+      r.ended = true;
+      for (const sid of [...entered[step]]) done(step, sid);
+    });
+  };
   const enter = async (step, id) => {
     const row = rowOf(step);
+    entered[step].add(id);
     try {
       if (!runners[step]) {
         const r = runners[step] = makeRunner(step);
@@ -49,6 +66,7 @@ function runBatch({ steps, sets, makeRunner, onAccountOver = () => {}, onChange 
       } else if (!(await runners[step].ready.then(() => runners[step].add([id])))) {
         done(step, id); // its run ended a moment before: the account goes on
       }
+      watch(step);
     } catch (error) {
       row.error = error.message;
       log('warning', 'db.stepFailed', { step, error: error.message }, `${step}: ${error.message} · next system`);

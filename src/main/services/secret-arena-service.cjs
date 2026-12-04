@@ -224,7 +224,7 @@ class SecretArenaService extends ProvingBase {
     const account = this.store.getAccounts().find(a => a.id === id);
     const limits = this.limits();
     this._row(id, { status: 'login' });
-    const { gs, session } = await this._main(account, signal);
+    const { gs, session, borrowed } = await this._main(account, signal);
     const userId = session.userId;
     let sim = null;
     let failures = 0;
@@ -241,7 +241,7 @@ class SecretArenaService extends ProvingBase {
       let state = { difficulty: normDifficulty(this.run.accounts[id].target), streak: 0 };
       this._row(id, { difficulty: state.difficulty, streak: 0 });
       await this._waitOtherMatch(id, userId, signal);
-      sim = await GameSocket.open({ createSocket: this.createSocket, path: '/simulation-socket/', cookie: session.cookieHeader, signal });
+      sim = await GameSocket.open({ createSocket: this.createSocket, path: '/simulation-socket/', cookie: session.cookieHeader, userId, signal });
       for (let n = 0; n < MAX_MATCHES;) {
         if (!info.run) {
           // the 2-hour clock starts here, right before the first match
@@ -256,6 +256,8 @@ class SecretArenaService extends ProvingBase {
         const r = await sim.ack('playSecretArenaMatch', { userId, difficulty: state.difficulty }, { signal, timeoutMs: 20000 });
         if (!r?.success) {
           const msg = String(r?.error || r?.message || 'refused');
+          // the session is gone (the socket registered again already): ProvingBase signs in again
+          if (/not logged in/i.test(msg)) throw new Error(msg);
           const inj = await handleInjury(id, msg, 'Secret Arena');
           if (inj === false) throw new InjuredError(msg);
           if (inj === true) continue;
@@ -300,7 +302,8 @@ class SecretArenaService extends ProvingBase {
       this._row(id, { status: 'done', reason: 'matchCap' });
     } finally {
       try { sim?.close(); } catch {}
-      try { gs.close(); } catch {}
+      // a borrowed connection belongs to the service that registered it
+      if (!borrowed) { try { gs.close(); } catch {} }
     }
   }
 }

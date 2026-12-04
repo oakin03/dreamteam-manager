@@ -37,8 +37,16 @@ const DEFAULT_TIMING = {
   opponentAfterMs: 2 * 60 * 1000, // our full party searching this long without a match -> 3 helpers form an opponent party
   helperMaxMs: 20 * 60 * 1000,    // a helper goes back to Auto Play after this at the latest
   helperBusyMs: 6 * 60 * 1000,    // a helper's Quick Play match from before the hold: wait this long
-  helperGraceMs: 8 * 1000         // our party matched but the helpers' party not: not them -> break up
+  helperGraceMs: 8 * 1000,        // our party matched but the helpers' party not: not them -> break up
+  // a connection / reply the game did not give in time (2026-12-04: 64 "No reply to claimSignInReward"
+  // at 19:13 TR when ~1100 routines started together, 20 "connection timed out" in an outage) is
+  // asked again after these pauses before the step counts as failed
+  transientWaitsMs: [3000, 10000],
+  raceTimeoutMs: 15000
 };
+const TRANSIENT = /no reply|timed out|timeout|disconnect|could not connect|websocket|xhr poll|transport/i;
+// Daily Signin claims at the same time (the 19:12 start of every account)
+const SIGNIN_PARALLEL = 50;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RUN_DELAY_MS = 2 * 60 * 1000;   // runs at 19:12 TR, after the game's reset settles
@@ -112,6 +120,7 @@ class DailyRoutineService {
     this.store = store;
     this.gameHealth = gameHealth;
     this.claimSlots = { used: 0, queue: [] };
+    this.signInSlots = { used: 0, queue: [] };
     this.peek = null; // { gs: Promise<GameSocket>, timer }
     this.activity = activity;
     this.batch = batchFor(activity, 'Daily routine', { idleMs: 90000, failOnly: true });
@@ -234,10 +243,13 @@ class DailyRoutineService {
       this._step(account, 'login');
       const session = await this.sessions.get(account, { owner: 'daily-routine' });
       const { userId, cookieHeader: cookie } = session;
-      main = await GameSocket.open({ createSocket: this.createSocket, cookie, signal });
+      main = await this._transient(() => GameSocket.open({ createSocket: this.createSocket, cookie, signal }), signal);
 
       const steps = [
-        ['signIn', () => this._signIn(account, main, userId, signal)],
+        ['signIn', async () => {
+          const release = await this._slot(this.signInSlots, SIGNIN_PARALLEL, signal);
+          try { return await this._transient(() => this._signIn(account, main, userId, signal), signal); } finally { release(); }
+        }],
         ['signIn600', () => this._signIn600(account, userId, cookie)],
         ['tasks', () => this._startTasks(account, main, userId, signal)],
         ['donate', () => this._donate(account, userId, cycle, signal)],
@@ -331,8 +343,11 @@ class DailyRoutineService {
     let main = null;
     try {
       const { userId, cookieHeader: cookie } = await this.sessions.get(account, { owner: 'daily-routine' });
-      main = await GameSocket.open({ createSocket: this.createSocket, cookie, signal });
-      return await this._claimWith(account, main, userId, signal);
+      return await this._transient(async () => {
+        try { main?.close(); } catch {}
+        main = await GameSocket.open({ createSocket: this.createSocket, cookie, signal });
+        return this._claimWith(account, main, userId, signal);
+      }, signal);
     } catch (error) {
       if (error?.name === 'AbortError') throw error;
       this.lastClaimCheck.set(account.id, this.now()); // do not retry at once; next check in 30 min
@@ -346,9 +361,22 @@ class DailyRoutineService {
   }
 
   // at most CLAIM_PARALLEL signed-in reward claims at once; resolves with release()
-  async _claimSlot(signal) {
-    const slots = this.claimSlots;
-    if (slots.used >= CLAIM_PARALLEL) {
+  _claimSlot(signal) { return this._slot(this.claimSlots, CLAIM_PARALLEL, signal); }
+
+  // Runs fn(); a transient failure (no reply, connection timed out / dropped) is tried again after
+  // the pauses of timing.transientWaitsMs. Other errors and the last failure are thrown.
+  async _transient(fn, signal) {
+    const waits = this.timing.transientWaitsMs || [];
+    for (let attempt = 0; ; attempt++) {
+      try { return await fn(); } catch (error) {
+        if (error?.name === 'AbortError' || attempt >= waits.length || !TRANSIENT.test(error?.message || '')) throw error;
+        await sleep(waits[attempt] + Math.floor(Math.random() * Math.min(2000, waits[attempt])), signal);
+      }
+    }
+  }
+
+  async _slot(slots, max, signal) {
+    if (slots.used >= max) {
       await new Promise((resolve, reject) => {
         const entry = () => { signal?.removeEventListener('abort', onAbort); resolve(); };
         const onAbort = () => { const i = slots.queue.indexOf(entry); if (i >= 0) slots.queue.splice(i, 1); reject(abortError()); };
@@ -554,6 +582,13 @@ class DailyRoutineService {
     } finally { if (!borrowed) { try { reg.close(); } catch {} } }
   }
 
+  // a donation made on the Office → Lonca tab: the game counts only the day's first one, so the
+  // routine does not give its 100 TK again the same game day
+  noteDonation(accountId, amount = null) {
+    const cycle = this.cycle();
+    this._save(accountId, { ...(this._saved(accountId) || {}), donation: { cycle, at: new Date(this.now()).toISOString(), amount, manual: true }, donateChecked: cycle });
+  }
+
   _markDonate(accountId, cycle) { this._save(accountId, { ...(this._saved(accountId) || {}), donateChecked: cycle }); }
 
   // A routine already done today whose donation was never answered for good (e.g. the
@@ -601,7 +636,7 @@ class DailyRoutineService {
   }
 
   // Emits once and resolves with whichever of `events` arrives first.
-  _race(conn, event, payload, events, signal, timeoutMs = 15000) {
+  _race(conn, event, payload, events, signal, timeoutMs = this.timing.raceTimeoutMs) {
     return new Promise((resolve, reject) => {
       const socket = conn.socket;
       const handlers = events.map(name => [name, data => finish(null, { event: name, data })]);

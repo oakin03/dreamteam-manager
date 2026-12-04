@@ -15,7 +15,7 @@ function fakeGame(opts = {}) {
     fmDone: Boolean(opts.fmDone), matches: opts.matches ? opts.matches.map(m => ({ ...m })) : [],
     active: null, pending: null, hidden: 0, claimed: new Set(opts.claimed || []), claimCooldownOnce: Boolean(opts.claimCooldownOnce), activeLeft: 0, pendingPolls: 0, otherMatch: opts.otherMatch || 0,
     mails: (opts.mails || []).map(m => ({ ...m })),
-    registered: false, donations: [],
+    registered: false, donations: [], silentClaims: opts.silentClaims || 0,
     afterDone: 0, gmDone: opts.gmDone ?? true, parties: (opts.parties || []).map(p => ({ ...p, members: p.members.map(m => ({ ...m })) })), myParty: null, gmPolls: 0
   };
   const tasks = () => [
@@ -86,6 +86,8 @@ function fakeGame(opts = {}) {
     if (event === 'getSignInStatus') return state.streak ? reply('dailySignIn:data', { hasClaimedToday: state.signInClaimed, currentDay: 22 }) : reply('signInStatus', { started: false });
     if (event === 'startDailySignIn') { state.streak = true; return reply('dailySignIn:data', { started: true, hasClaimedToday: false, currentDay: 1 }); }
     if (event === 'claimSignInReward') {
+      // the game does not answer (busy at 19:12 TR); `claimLostAfter`: it did the claim, the answer is lost
+      if (state.silentClaims > 0) { state.silentClaims--; if (opts.claimLostAfter) state.signInClaimed = true; return; }
       if (state.signInClaimed) return reply('dailySignIn:error', 'Already signed in today.');
       state.signInClaimed = true; return reply('dailySignIn:claimed', { currentDay: 22 });
     }
@@ -652,4 +654,31 @@ test('reward check: at most 20 signed-in claims at once', async () => {
   rel[0](); // a second release does nothing
   (await waiting)();
   assert.equal(s.claimSlots.used, 19);
+});
+
+test('Daily Signin: no reply to claimSignInReward (2026-12-04: 64 accounts at 19:13) → asked again after a pause, no failure', async () => {
+  const game = fakeGame({ silentClaims: 2, signed600: true, tasksStarted: true, fmDone: true });
+  const { s, logs } = routine(game, { timing: { raceTimeoutMs: 20, transientWaitsMs: [1, 1] } });
+  const r = await s.runIfDue(account);
+  assert.equal(r.signIn, 'claimed');
+  assert.equal(game.calls.filter(c => c.event === 'claimSignInReward').length, 3);
+  assert.ok(!codes(logs).some(c => c === 'dr.signInFailed' || c === 'dr.partial'), codes(logs).join(','));
+  assert.equal(codes(logs).at(-1), 'dr.done');
+});
+
+test('Daily Signin: a claim the game did but did not answer is not claimed twice (status read first)', async () => {
+  const game = fakeGame({ silentClaims: 1, claimLostAfter: true, signed600: true, tasksStarted: true, fmDone: true });
+  const { s } = routine(game, { timing: { raceTimeoutMs: 20, transientWaitsMs: [1, 1] } });
+  const r = await s.runIfDue(account);
+  assert.equal(r.signIn, 'already');
+  assert.equal(game.calls.filter(c => c.event === 'claimSignInReward').length, 1);
+});
+
+test('Daily Signin: still no reply after the retries → one failure, retried at the next check', async () => {
+  const game = fakeGame({ silentClaims: 9, signed600: true, tasksStarted: true, fmDone: true });
+  const { s, logs } = routine(game, { timing: { raceTimeoutMs: 20, transientWaitsMs: [1, 1] } });
+  const r = await s.runIfDue(account);
+  assert.equal(r.signIn, 'failed');
+  assert.equal(game.calls.filter(c => c.event === 'claimSignInReward').length, 3);
+  assert.ok(codes(logs).includes('dr.partial'), 'the routine is left for the next check');
 });

@@ -125,8 +125,8 @@ class BuyService {
     this.sessions = sessions;
     this.accountProfile = accountProfile;
     this.onAttention = onAttention;
-    this.onScan = onScan;            // (playerIds, currency, tickets) → Trading Hall rows
-    this.onBought = onBought;        // (ticketId) → the listing leaves the Trading Hall
+    this.onScan = onScan;            // (playerIds, currency, tickets, scope) → observer of each read (not wired in the app: Auto Buy no longer updates the Trading Hall, 2026-12-04)
+    this.onBought = onBought;        // (ticketId, source) → main removes it from the Trading Hall only for a buy from the hall's table
     this.gameHealth = gameHealth;    // shared "is the game reachable?"
     this.createSocket = createSocket;
     this.now = now;
@@ -337,7 +337,7 @@ class BuyService {
     data.bought = [entry, ...data.bought].slice(0, MAX_BOUGHT);
     this._save(data);
     this._log('success', 'by.bought', { name: t.name, price: t.price, currency: t.currency }, `${t.name} bought · ${t.price} ${t.currency}`, accountId, task);
-    try { this.onBought?.(t.id || t.ticketId); } catch {}
+    try { this.onBought?.(t.id || t.ticketId, source); } catch {}
     const balance = await this._balance(accountId, conn, signal).catch(() => null);
     if (autoList) await this._sell(conn, entry.id, PARK_PRICE, 'TIX', signal, task).catch(error => this._log('warning', 'by.parkFailed', { name: t.name, error: error.message }, `${t.name} could not be listed: ${error.message}`, accountId, task));
     return { ok: true, entryId: entry.id, swapped: Boolean(swap), made, balance };
@@ -882,7 +882,6 @@ class BuyService {
         if (!reply) return false;
         const sc = { playerIds: [row.playerId], currency: row.currency, tickets: reply.tickets.filter(t => (t.playerId || t.player?.id) === row.playerId), scope: { complete: reply.complete, cutoff: reply.cutoff } };
         scans.push(sc);
-        // the hall follows each player as soon as it is read (not only at the end of the cycle)
         try { this.onScan?.(sc.playerIds, sc.currency, sc.tickets.filter(t => !boughtTickets.has(t.id)), sc.scope, { last: true }); } catch {}
         if (group.some(r => matchingTickets(r, reply.tickets).length)) {
           await oneAtATime(async () => {
@@ -921,7 +920,6 @@ class BuyService {
       if (missed && this.now() - (this._missedLogAt || 0) > 600000 && (this._missedLogAt = this.now())) this._log('warning', 'ab.missed', { count: missed, total: jobs.length }, `${missed}/${jobs.length} player(s) could not be read in this scan · they are read again in the next one`);
       this.auto.balances = { ...balances };
       this.onChanged();
-      scans.forEach((s, i) => { try { this.onScan?.(s.playerIds, s.currency, s.tickets.filter(t => !boughtTickets.has(t.id)), s.scope, { last: i === scans.length - 1 }); } catch {} });
       this.auto.lastScanAt = new Date(this.now()).toISOString();
       this.auto.nextScanAt = new Date(this.now() + interval * 1000).toISOString();
       this.onChanged();

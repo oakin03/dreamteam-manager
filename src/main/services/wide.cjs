@@ -101,4 +101,63 @@ async function eachOnFewSockets(items, open, fn, { sockets = 8, perSocket = 25, 
   }));
 }
 
-module.exports = { WIDE, eachAtOnce, eachWithSocket, eachOnFewSockets, eachStaggered, Feed };
+// Anonymous ack() reads of a long run shared over a few sockets (2026-12-04 Go-up: 1145 accounts
+// polled ONE shared /simulation-socket/, it stopped answering, it was closed for everyone and every
+// account reopened it at once). At most `perSocket` requests are in flight on a socket; the rest
+// wait their turn here (their timeout starts when sent, not while waiting). A socket that does not
+// answer or drops is replaced, the other sockets go on.
+class AckPool {
+  constructor(open, { sockets = 8, perSocket = 10 } = {}) {
+    this.open = open;
+    this.perSocket = Math.max(1, perSocket);
+    this.lanes = Array.from({ length: Math.max(1, sockets) }, () => ({ gs: null, opening: null, load: 0 }));
+    this.waiters = [];
+    this.closed = false;
+  }
+  _abort() { const e = new Error('Aborted'); e.name = 'AbortError'; return e; }
+  async _acquire(signal) {
+    for (;;) {
+      if (this.closed || signal?.aborted) throw this._abort();
+      let lane = null;
+      for (const l of this.lanes) if (l.load < this.perSocket && (!lane || l.load < lane.load)) lane = l;
+      if (lane) { lane.load++; return lane; }
+      await new Promise((resolve, reject) => {
+        const w = () => { signal?.removeEventListener('abort', onAbort); resolve(); };
+        const onAbort = () => { const i = this.waiters.indexOf(w); if (i >= 0) this.waiters.splice(i, 1); reject(this._abort()); };
+        this.waiters.push(w);
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+  }
+  _release(lane) { lane.load--; this.waiters.shift()?.(); }
+  _drop(lane, gs) { if (gs && lane.gs === gs) { try { gs.close(); } catch {} lane.gs = null; } }
+  _socket(lane) {
+    if (lane.gs && lane.gs.socket?.connected !== false) return Promise.resolve(lane.gs);
+    this._drop(lane, lane.gs);
+    lane.opening ||= this.open().then(gs => {
+      lane.opening = null;
+      if (this.closed) { try { gs.close(); } catch {} throw this._abort(); }
+      lane.gs = gs;
+      return gs;
+    }, error => { lane.opening = null; throw error; });
+    return lane.opening;
+  }
+  async ack(event, payload, options = {}) {
+    const lane = await this._acquire(options.signal);
+    let gs = null;
+    try {
+      gs = await this._socket(lane);
+      return await gs.ack(event, payload, options);
+    } catch (error) {
+      if (error?.name !== 'AbortError') this._drop(lane, gs);
+      throw error;
+    } finally { this._release(lane); }
+  }
+  close() {
+    this.closed = true;
+    for (const lane of this.lanes) this._drop(lane, lane.gs);
+    for (const w of this.waiters.splice(0)) w();
+  }
+}
+
+module.exports = { WIDE, eachAtOnce, eachWithSocket, eachOnFewSockets, eachStaggered, Feed, AckPool };

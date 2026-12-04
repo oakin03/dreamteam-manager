@@ -3,6 +3,7 @@ import { filOf } from '../i18n-fil';
 import SortTable from './SortTable';
 import { useGroupedRows } from './AccountGroups';
 import Big3AutoTab from './Big3AutoTab';
+import AllianceTab from './AllianceTab';
 
 const api = window.dreamteam;
 const fill = (s, p = {}) => String(s).replace(/\{(\w+)\}/g, (_, k) => p[k] ?? '');
@@ -10,9 +11,9 @@ const fill = (s, p = {}) => String(s).replace(/\{(\w+)\}/g, (_, k) => p[k] ?? ''
 const TEXT = {
   tr: {
     title: 'Ofis', subtitle: 'Koç ve Big Three · bilet hiçbir zaman harcanmaz',
-    tabs: { coach: 'Koç', tactics: 'Taktikler', big3: 'Big Three', big3auto: 'Big 3 otomatik' },
+    tabs: { coach: 'Koç', tactics: 'Taktikler', big3: 'Big Three', big3auto: 'Big 3 otomatik', alliance: 'Lonca' },
     read: 'Durumu oku', reading: 'Okunuyor…', readHint: 'Hesapların koç, taktik ve Big3 bilgisi okunur. Oyun isterse hesaba kısa süreliğine bağlanılır.',
-    account: 'Hesap', auto: 'Otomatik', autoShort: 'Oto', autoHint: 'İşaretli hesaplarda uygulama 10 dakikada bir bakar: biten antrenmanı alır, ücretsiz hak varsa yenisini başlatır.',
+    account: 'Hesap', selAll: 'Tümünü seç', selClear: 'Tümünü kaldır', autoAll: 'Oto: tümü', autoNone: 'Oto: hiçbiri', auto: 'Otomatik', autoShort: 'Oto', autoHint: 'İşaretli hesaplarda uygulama 10 dakikada bir bakar: biten antrenmanı alır, ücretsiz hak varsa yenisini başlatır.',
     run: 'Şimdi çalıştır', notRead: 'Okunmadı', busy: 'Çalışıyor…', left: '{t} kaldı', ready: 'Bitti · alınacak', none: '—', restart: 'Bu bölüm uygulama yeniden başlatılınca çalışır.',
     tactics: {
       hint: 'Taktikler maç oynadıkça XP kazanır; 4000 XP (SUPERFINE) dolunca maç o taktiğe XP vermez. Aktif taktik dolmuşsa aynı taraftaki dolmamış taktiğe geçilir.',
@@ -44,9 +45,9 @@ const TEXT = {
   },
   en: {
     title: 'Office', subtitle: 'Coach and Big Three · tickets are never spent',
-    tabs: { coach: 'Coach', tactics: 'Tactics', big3: 'Big Three', big3auto: 'Big 3 automatic' },
+    tabs: { coach: 'Coach', tactics: 'Tactics', big3: 'Big Three', big3auto: 'Big 3 automatic', alliance: 'Alliance' },
     read: 'Read status', reading: 'Reading…', readHint: 'Reads the coach, tactics and Big3 of the accounts. If the game asks for it, the account is signed in for a moment.',
-    account: 'Account', auto: 'Automatic', autoShort: 'Auto', autoHint: 'On ticked accounts the app looks every 10 minutes: it claims a finished training and starts a new one when a free attempt is left.',
+    account: 'Account', selAll: 'Select all', selClear: 'Clear selection', autoAll: 'Auto: all', autoNone: 'Auto: none', auto: 'Automatic', autoShort: 'Auto', autoHint: 'On ticked accounts the app looks every 10 minutes: it claims a finished training and starts a new one when a free attempt is left.',
     run: 'Run now', notRead: 'Not read', busy: 'Working…', left: '{t} left', ready: 'Done · to claim', none: '—', restart: 'This part works after the app is restarted.',
     tactics: {
       hint: 'Tactics gain XP as matches are played; at 4000 XP (SUPERFINE) a match gives that tactic nothing. A maxed active tactic is swapped for a non-maxed one of the same side.',
@@ -284,15 +285,22 @@ export default function OfficePage({ state, t, toast }) {
   const setBig3Group = (ids, on) => { const m = { ...big3Auto }; for (const id of ids) { const tid = o.info?.[id]?.big3?.teamId; if (on && tid) m[id] = m[id] || tid; else if (!on) delete m[id]; } setBig3Auto(m); };
   const setSuperGroup = (ids, on) => setSuperAuto(on ? [...new Set([...superAuto, ...ids.filter(id => o.info?.[id]?.superBig3?.exists)])] : superAuto.filter(i => !ids.includes(i)));
 
+  // Select all / clear for the accounts shown on the tab (auto ticks; only accounts that can be ticked)
+  const bulkBtns = (setFn) => <><button className="chip" disabled={!accounts.length} onClick={() => setFn(accounts.map(a => a.id), true)}>{x.selAll}</button><button className="chip" onClick={() => setFn(accounts.map(a => a.id), false)}>{x.selClear}</button></>;
+  const bulkFor = tab === 'coach' ? setCoachGroup : mode === 'super' ? setSuperGroup : setBig3Group;
+  const setTacticGroup = (ids, on) => setTacticAuto(on ? [...new Set([...tacticAuto, ...ids])] : tacticAuto.filter(i => !ids.includes(i)));
   const section = tab === 'coach' ? x.coach : tab === 'tactics' ? x.tactics : x.big3;
   const big3Head = first => <thead><tr><th className="select-col" title={x.autoHint}>{x.autoShort}</th><th>{x.account}</th><th>{first}</th><th>{x.big3.level}</th><th>{x.big3.bonus}</th><th>{x.big3.attempts}</th><th>{x.big3.training}</th><th>{x.big3.active}</th><th /></tr></thead>;
   return <div className="page office-page">
     <div className="page-title"><div><h1>{x.title}</h1><span className="subtitle">{x.subtitle}</span></div></div>
     <div className="dp-tabs">{Object.keys(x.tabs).map(id => <button key={id} className={tab === id ? 'active' : ''} onClick={() => choose(id)}>{x.tabs[id]}</button>)}</div>
     {tab === 'big3auto' && <Big3AutoTab state={state} t={t} toast={toast} />}
-    {tab !== 'big3auto' && tab !== 'tactics' && <div className="panel pg-bar"><span className="pg-hint">{x.autoHint}</span><span className="sp" /><span className="pg-hint">{x.readHint}</span><button className="btn primary" disabled={reading || !api.office} onClick={read}>{reading ? x.reading : x.read}</button></div>}
+    {tab === 'alliance' && <AllianceTab state={state} t={t} toast={toast} />}
+    {tab !== 'big3auto' && tab !== 'tactics' && tab !== 'alliance' && <div className="panel pg-bar"><span className="pg-hint">{x.autoHint}</span><span className="sp" />{bulkBtns(bulkFor)}<span className="pg-hint">{x.readHint}</span><button className="btn primary" disabled={reading || !api.office} onClick={read}>{reading ? x.reading : x.read}</button></div>}
     {tab === 'tactics' && <>
       <div className="panel pg-bar"><span className="pg-hint">{x.tactics.hint}</span><span className="sp" />
+        <button className="chip" disabled={!accounts.length} onClick={() => setSel(accounts.map(a => a.id))}>{x.selAll}</button><button className="chip" disabled={!sel.length} onClick={() => setSel([])}>{x.selClear}</button>
+        <button className="chip" title={x.tactics.autoTitle} disabled={!accounts.length} onClick={() => setTacticGroup(accounts.map(a => a.id), true)}>{x.autoAll}</button><button className="chip" title={x.tactics.autoTitle} onClick={() => setTacticGroup(accounts.map(a => a.id), false)}>{x.autoNone}</button>
         <button className="btn ghost" disabled={reading || !api.office?.tacticsRead} onClick={readTactics}>{reading ? x.reading : x.tactics.read}</button>
         <button className="btn primary" disabled={swapping || !sel.length || !api.office?.tacticsSwap} onClick={swapTactics}>{swapping ? x.tactics.swapping : x.tactics.swap}{sel.length ? ' (' + sel.length + ')' : ''}</button></div>
       <div className="panel table-panel dp-table"><SortTable><thead><tr><th className="select-col" />
@@ -308,6 +316,6 @@ export default function OfficePage({ state, t, toast }) {
       {mode === 'super' && <div className="panel table-panel dp-table"><SortTable>{big3Head(x.big3.trio)}
         <tbody>{grp(accounts, superRow, groupRow(9, id => superAuto.includes(id), setSuperGroup))}</tbody></SortTable></div>}
     </>}
-    {tab !== 'big3auto' && <details className="panel pvp-how"><summary>{t.lang === 'tr' ? 'Nasıl çalışır?' : 'How does it work?'}</summary><ul>{section.how.map(l => <li key={l}>{l}</li>)}</ul></details>}
+    {tab !== 'big3auto' && tab !== 'alliance' && <details className="panel pvp-how"><summary>{t.lang === 'tr' ? 'Nasıl çalışır?' : 'How does it work?'}</summary><ul>{section.how.map(l => <li key={l}>{l}</li>)}</ul></details>}
   </div>;
 }

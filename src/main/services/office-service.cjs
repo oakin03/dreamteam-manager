@@ -571,7 +571,7 @@ class MagicTeamService extends ProvingBase {
       let tries = 0;
       while (d.status === 'FIGHTING' && tries < MAX_TRIES) {
         await this._waitOtherMatch(id, userId, signal);
-        if (!sim) sim = await GameSocket.open({ createSocket: this.createSocket, path: SIM_PATH, cookie: c.session.cookieHeader, signal });
+        if (!sim) sim = await GameSocket.open({ createSocket: this.createSocket, path: SIM_PATH, cookie: c.session.cookieHeader, userId, signal });
         this._row(id, { status: 'starting', enemy: d.enemy });
         await matchStartSlot(signal, this.timing.startGapMs);
         const r = await sim.ack('playMagicTeamMatch', { userId, big3TeamId: teamId }, { signal, timeoutMs: 20000 });

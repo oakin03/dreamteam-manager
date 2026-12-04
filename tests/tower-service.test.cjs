@@ -128,7 +128,7 @@ test('a game outage: the account waits for the shared check, then plays on from 
   game.st.__failConnects = 1;
   const logs = [];
   let report = null;
-  const health = new GameHealth({ activity: { add: e => logs.push(e) }, createSocket: game.createSocket, probeMs: 20 });
+  const health = new GameHealth({ activity: { add: e => logs.push(e) }, createSocket: game.createSocket, probeMs: 20, quickTries: 0 });
   const svc = new TowerService({
     store: { getAccounts: () => [{ id: 'a', name: 'Trophy3' }], getTowerReport: () => report, saveTowerReport: r => { report = r; } },
     activity: { add: e => logs.push(e) }, onChanged() {}, sessions: { get: async a => ({ userId: 'u-' + a.id, cookieHeader: 'session=' + a.id }) },

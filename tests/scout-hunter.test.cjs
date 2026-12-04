@@ -348,3 +348,48 @@ test('scout hunter: per-item entries are only counted; one summary line per wind
   assert.equal(h.logs.filter(l => l.code === 'run.summary').length, 1, 'nothing new → no second summary');
   h.svc.stop(); clearInterval(h.svc.timer);
 });
+
+test('scout hunter plans: old ticks become "Plan 1"; a new player is ticked only in the active plan; remove leaves every plan', () => {
+  const h = setup({ accounts: [{ id: 'A', level: 15 }], boards: {}, friends: {}, funds: {}, watch: [W('p1'), { ...W('p2'), enabled: false }] });
+  clearInterval(h.svc.timer);
+  let s = h.svc.snapshot();
+  assert.deepEqual(s.plans.map(p => [p.name, p.count]), [['Plan 1', 1]]);
+  assert.deepEqual(s.watch.map(w => w.enabled), [true, false]);
+  s = h.svc.plan({ op: 'add' });
+  assert.equal(s.plans.length, 2);
+  assert.equal(s.activePlan, s.plans[1].id);
+  assert.equal(s.plans[1].name, 'Plan 2');
+  assert.equal(s.plans[1].count, 1, 'copied the active plan ticks');
+  s = h.svc.addWatch([{ id: 'p3', name: 'P3' }]);
+  assert.deepEqual(s.plans.map(p => p.count), [1, 2]);
+  s = h.svc.plan({ op: 'select', id: s.plans[0].id });
+  assert.equal(s.watch.find(w => w.playerId === 'p3').enabled, false);
+  s = h.svc.removeWatch(['p1']);
+  assert.ok(h.data().plans.every(p => !p.enabled.p1));
+  assert.deepEqual(s.plans.map(p => p.count), [0, 1]);
+});
+
+test('scout hunter plans: the active plan decides the wanted list; select all / none; delete rules', async () => {
+  const h = setup({ accounts: [{ id: 'A', level: 15 }, { id: 'M', level: 40 }], boards: { uA: [P('p1')] }, friends: {}, funds: { A: 1000 }, watch: [W('p1'), W('p2')] });
+  clearInterval(h.svc.timer);
+  h.svc.plan({ op: 'add' });                     // Plan 2 active
+  h.svc.plan({ op: 'tick', on: false, ids: ['p1', 'p2'] });
+  assert.equal(h.svc._wanted({ id: 'p1' }), null);
+  h.svc.timer = null;
+  assert.throws(() => h.svc.start(), /at least one player/);
+  h.svc.plan({ op: 'tick', on: true, ids: ['p2', 'zz'] });
+  assert.equal(h.svc._wanted({ id: 'p1' }), null);
+  assert.ok(h.svc._wanted({ id: 'p2' }));
+  assert.deepEqual(Object.keys(h.data().plans[1].enabled), ['p2'], 'unknown ids are ignored');
+  h.svc.plan({ op: 'select', id: 'p1' });
+  assert.ok(h.svc._wanted({ id: 'p1' }), 'Plan 1 kept its ticks');
+  h.svc.plan({ op: 'rename', id: 'p2', name: '  Gece  ' });
+  assert.equal(h.svc.snapshot().plans[1].name, 'Gece');
+  h.svc.plan({ op: 'delete', id: 'p1' });
+  assert.equal(h.svc.snapshot().activePlan, 'p2', 'deleting the active plan activates the first left');
+  assert.throws(() => h.svc.plan({ op: 'delete', id: 'p2' }), /last plan/);
+  h.svc.timer = setInterval(() => {}, 1e9);
+  await h.svc.tick();
+  clearInterval(h.svc.timer);
+  assert.equal(h.signed.length + h.calls.filter(c => c[0] === 'signFreeAgent').length, 0, 'p1 is not ticked in the active plan');
+});

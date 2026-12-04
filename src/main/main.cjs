@@ -83,6 +83,7 @@ const { DailyBossService, EliteAscentService, ProfessionalService } = require('.
 const { OtsService } = require('./services/ots-service.cjs'); // @strip(basic)
 const { SecretArenaService, normDifficulty, normLimits, DIFFS: SECRET_DIFFS } = require('./services/secret-arena-service.cjs');
 const { OfficeService, MagicTeamService } = require('./services/office-service.cjs');
+const { AllianceService } = require('./services/alliance-service.cjs');
 const { Big3Auto } = require('./services/big3-auto.cjs');
 const { SkillsService } = require('./services/skills-service.cjs');
 const { TkTransferService } = require('./services/tk-transfer-service.cjs');
@@ -170,6 +171,7 @@ let activate;
 let props;
 let eliteAscent;
 let office;
+let alliance;
 let big3;
 let magicTeam;
 let magicDone = null;
@@ -234,7 +236,7 @@ function sanitizeAccount(account) { if (!account) return null; const { passwordE
 function snapshot({ incremental = false } = {}) {
   const cardKey = [store.revision('cards'), store.revision('cardRoles'), store.revision('cardMetadata'), JSON.stringify(cards.runtime)].join(':');
   const scanning = ['starting', 'running'].includes(trading.runtime.status);
-  const tradeRowsChanged = lastTradeRows !== trading.rows || lastTradeScanning !== scanning;
+  const tradeRowsChanged = lastTradeRows !== trading.rows; // the rows stay during a scan and change only when it ends
   const state = {
     accounts: store.getAccounts().map(sanitizeAccount),
     tradeAccount: sanitizeAccount(store.getTradeAccount()),
@@ -1289,6 +1291,11 @@ function initServices() {
   scheduler = new SchedulerService({ store, engine, activity, onChanged: emitState, pauseServices: (ids, name) => pauseServicesFor(ids, name) }); // @strip(basic)
   scout = new ScoutService({ store, activity, sessions: gameSessions, cardsService: cards, accountProfile, gameHealth, onChanged: emitState });
   trading = new TradingHallService({ store, credentials, browserService, activity, onChanged: emitState });
+  // Trading Hall auto refresh: N after the previous scan ended, waits while the game is down / everything is stopped
+  trading.startAuto({
+    getConfig: () => { const s = store.getSettings() || {}; return { enabled: s.tradeAutoRefresh, value: s.tradeAutoValue, unit: s.tradeAutoUnit, stopPrice: s.tradeStopPrice, scanCurrency: s.tradeScanCurrency }; },
+    isPaused: () => Boolean(gameHealth?.isDown?.() || globalPause)
+  });
   dailyRewards = new DailyRewardService({ store, activity, engine, sessions: gameSessions, gameHealth, isPaused: () => Boolean(globalPause), onChanged: emitState });
   const friendNet = new FriendNetwork({ store, sessions: gameSessions, activity, perSide: () => autoTrade?.lastConfig?.spendersPerSide, onChanged: () => { if (autoTrade) autoTrade.revision++; emitState(); } });
   autoTradeDeps = { onRoster: id => capRelief(id), cardBusy: () => Boolean(synthesis?.snapshot().running || activate?.snapshot().running), friendNet, pauseAccount: pauseAccountForTrade, onSpenderListed: e => buy?.recordListed?.(e), gameHealth, store, credentials, activity, sessions: gameSessions, accountProfile, onChanged: emitState, onAttention: autoTradeAttention, onScout: (id, reply) => scout.showSocketScout?.(id, reply), onCycleEnd: () => cards.refresh() };
@@ -1341,7 +1348,7 @@ function initServices() {
   props = new PropService({ store, activity, sessions: gameSessions, onChanged: emitState });
   activate = new ActivateService({ store, activity, sessions: gameSessions, cards, onChanged: emitState });
   tower = new TowerService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
-  buy = new BuyService({ store, activity, gameHealth, sessions: gameSessions, accountProfile, onChanged: emitState, onAttention: autoTradeAttention, onScan: (ids, currency, tickets, scope, opts) => trading.mergeTickets(ids, currency, tickets, scope, opts), onBought: ticketId => trading.removeTicket(ticketId), pauseAccount: pauseAccountForBuy });
+  buy = new BuyService({ store, activity, gameHealth, sessions: gameSessions, accountProfile, onChanged: emitState, onAttention: autoTradeAttention, /* Auto Buy no longer updates the Trading Hall (user 2026-12-04); only a buy from the hall's own table removes that listing */ onBought: (ticketId, source) => { if (source === 'hall') trading.removeTicket(ticketId); }, pauseAccount: pauseAccountForBuy });
   // @strip-begin(basic)
   // Scout Avcısı: its own friend connections (Auto Trade keeps its own), Auto Trade's pricing, the
   // bought table of Auto Buy; an account Auto Trade uses or whose Auto Play is in the browser is left alone
@@ -1363,6 +1370,8 @@ function initServices() {
   dailyBoss = new DailyBossService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
   eliteAscent = new EliteAscentService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
   office = new OfficeService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
+  // Office → Lonca: reads only when the page asks; a manual donation counts as the day's routine one
+  alliance = new AllianceService({ store, activity, gameHealth, sessions: gameSessions, hooks: { donated: id => dailyRoutine?.noteDonation?.(id) } });
   big3 = new Big3Auto({ store, activity, office, gameHealth, isPaused: () => Boolean(globalPause), onChanged: emitState });
   office.big3AutoOn = () => big3.enabled();
   magicTeam = new MagicTeamService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
@@ -1703,6 +1712,8 @@ function registerIpc() {
   ipcMain.handle('trade:start', async (_event, options) => trading.start(options));
   ipcMain.handle('trade:stop', async () => trading.stop());
   ipcMain.handle('trade:clear', async () => { trading.clearRows(); return true; });
+  // the Trading Hall page: the user is working on it → the auto scan waits (send, no reply, no state push)
+  ipcMain.on('trade:hold', (_event, busy) => trading?.setHold(Boolean(busy)));
   ipcMain.handle('equipment:open', async (_event, accountId) => equipment.open(accountId));
   ipcMain.handle('equipment:scan', async () => equipment.scan());
   ipcMain.handle('equipment:close', async () => equipment.close());
@@ -1781,7 +1792,7 @@ function registerIpc() {
   ipcMain.handle('card-factory:tk-check', async (_event, patch) => cardFactory.tkCheck(patch || {}));
   ipcMain.handle('card-factory:start', async (_event, { config, fresh } = {}) => {
     const cfg = { ...(cardFactory.snapshot().config || {}), ...(config || {}) };
-    const tk = await cardFactory.tkCheck(cfg);
+    const tk = await cardFactory.tkCheck(cfg, { fresh: Boolean(fresh) });
     if (!tk.ok) return { ...cardFactory.snapshot(), tkShort: tk };
     return cardFactory.start(cfg, { fresh: Boolean(fresh) });
   });
@@ -1869,6 +1880,7 @@ function registerIpc() {
     }
     if ('openAtLogin' in (patch || {})) applyLoginItem(patch.openAtLogin);
     if ('language' in (patch || {})) updateTray();
+    if (['tradeAutoRefresh', 'tradeAutoValue', 'tradeAutoUnit'].some(k => k in (patch || {}))) trading?.armAuto();
     emitState(); return settings;
   });
   ipcMain.handle('activity:days', async () => activity.days());
@@ -1938,6 +1950,7 @@ function registerIpc() {
   ipcMain.handle('hunter:add', async (_event, players) => hunter.addWatch(players || [])); // @strip(basic)
   ipcMain.handle('hunter:update', async (_event, { playerId, patch }) => hunter.updateWatch(playerId, patch || {})); // @strip(basic)
   ipcMain.handle('hunter:remove', async (_event, ids) => hunter.removeWatch(ids || [])); // @strip(basic)
+  ipcMain.handle('hunter:plan', async (_event, action) => hunter.plan(action || {})); // @strip(basic)
   ipcMain.handle('hunter:start', async (_event, opts) => hunter.start(opts || null)); // @strip(basic)
   ipcMain.handle('hunter:stop', async (_event, opts) => hunter.stop({ keepWaiting: Boolean(opts?.keepWaiting) })); // @strip(basic)
   ipcMain.handle('hunter:clear-warnings', async () => hunter.clearWarnings()); // @strip(basic)
@@ -2033,6 +2046,15 @@ function registerIpc() {
   ipcMain.handle('big3:setup', async (_event, { accountIds } = {}) => big3.setup(Array.isArray(accountIds) ? accountIds : []));
   ipcMain.handle('big3:enable', async (_event, { on } = {}) => big3.setEnabled(Boolean(on)));
   ipcMain.handle('big3:bonus', async (_event, { accountId, type } = {}) => big3.setBonus(accountId, type));
+  ipcMain.handle('alliance:snapshot', async () => alliance.snapshot());
+  ipcMain.handle('alliance:scan', async () => alliance.scan());
+  ipcMain.handle('alliance:read-tk', async (_event, { accountIds } = {}) => { await alliance.readTk(accountIds || []); return alliance.snapshot(); });
+  ipcMain.handle('alliance:info', async (_event, { allianceId }) => { await alliance.readInfo(allianceId); return alliance.snapshot(); });
+  ipcMain.handle('alliance:donate', async (_event, { allianceId, items }) => ({ ...(await alliance.donate(allianceId, items || [])), snapshot: alliance.snapshot() }));
+  ipcMain.handle('alliance:upgrade', async (_event, { allianceId, buildingType }) => ({ ...(await alliance.upgrade(allianceId, buildingType)), snapshot: alliance.snapshot() }));
+  ipcMain.handle('alliance:requests', async (_event, { allianceId }) => { await alliance.readRequests(allianceId); return alliance.snapshot(); });
+  ipcMain.handle('alliance:answer', async (_event, { allianceId, ids, accept }) => ({ ...(await alliance.answerRequests(allianceId, ids || [], Boolean(accept))), snapshot: alliance.snapshot() }));
+  ipcMain.handle('alliance:points', async () => { await alliance.readPoints(); return alliance.snapshot(); });
   ipcMain.handle('office:status', async (_event, { accountIds, teamIds } = {}) => office.status(accountIds, { teamIds: teamIds || {} }));
   ipcMain.handle('office:select-coach', async (_event, { accountId, coachId }) => { await office.selectCoach(accountId, coachId); return office.snapshot(); });
   ipcMain.handle('office:tactics-read', async (_event, { accountIds } = {}) => office.readTactics(accountIds));
@@ -2267,7 +2289,7 @@ async function shutdownServices() {
     () => ots?.stop(), // @strip(basic)
     () => hunter?.stop({ remember: false }), // @strip(basic)
     () => scheduler?.stop(), // @strip(basic)
-    () => trading?.stop(),
+    () => { trading?.stopAuto?.(); return trading?.stop(); },
     () => autoTrade?.shutdown?.(),
     () => cardFactory?.shutdown?.(),
     () => market?.shutdown(),

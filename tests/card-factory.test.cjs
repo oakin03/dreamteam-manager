@@ -128,3 +128,69 @@ test('Kart Fabrikası: a friend board outside its 10-minute window is not signed
   assert.deepEqual(world.users.T.made, ['cb1'], 'only the own callback player');
   assert.equal((world.friendSigns || []).length, 0, 'no friend signing was tried');
 });
+
+test('Kart Fabrikası: a finished run stays until Sıfırla; Sıfırla clears the count and the result, keeps the settings and the held players', async () => {
+  const { svc, saved } = setup({
+    T: { funds: 100000, lists: [[]] },
+    A: { funds: 5000, lists: [[cheap('a1'), cheap('a2')]] }
+  });
+  await svc.start({ targetId: 'T', sideIds: ['A'], maxPrice: 70, goal: 2, parallel: 1 });
+  await svc.done;
+  assert.equal(svc.snapshot().run.status, 'done');
+  assert.equal(svc.snapshot().made, 2);
+  await assert.rejects(svc.start({ targetId: 'T', sideIds: ['A'], maxPrice: 70, goal: 2 }), /already reached/);
+  assert.equal(svc.snapshot().run.status, 'done', 'the finished result is still there');
+  svc.data.holds = { A: [{ id: 'h9', name: 'h9', salary: 40 }] }; // a player still on a side
+  const r = svc.resetCount();
+  assert.equal(r.made, 0);
+  assert.equal(r.run, null);
+  assert.equal(saved().made, 0);
+  assert.equal(saved().config.goal, 2, 'settings kept');
+  assert.equal(saved().config.targetId, 'T');
+  assert.equal(saved().holds.A.length, 1, 'held players kept');
+});
+
+test('Kart Fabrikası: "Start from 0" checks TK from 0, and a TK-short refusal keeps the old count', async () => {
+  const { svc } = setup({ T: { funds: 300, lists: [[]] }, A: { funds: 5000, lists: [[]] } }, { saved: { made: 8, holds: {}, targetHold: [] } });
+  const plain = await svc.tkCheck({ targetId: 'T', sideIds: ['A'], maxPrice: 70, goal: 10 });
+  assert.equal(plain.remaining, 2);
+  assert.equal(plain.ok, true);
+  const fresh = await svc.tkCheck({ targetId: 'T', sideIds: ['A'], maxPrice: 70, goal: 10 }, { fresh: true });
+  assert.equal(fresh.remaining, 10);
+  assert.equal(fresh.ok, false);
+  const r = await svc.start({ targetId: 'T', sideIds: ['A'], maxPrice: 70, goal: 10 }, { fresh: true });
+  assert.ok(r.tkShort);
+  assert.equal(svc.snapshot().made, 8, 'not started: the count is not lost');
+});
+
+test('Kart Fabrikası (several targets): Sıfırla resets every target, also one no longer chosen', async () => {
+  const { CardFactoryMulti } = require('../src/main/services/card-factory-service.cjs');
+  const accs = [{ id: 'T' }, { id: 'U' }, { id: 'A' }];
+  let saved = { multi: true, config: { targetIds: ['T'], targetId: 'T', sideIds: ['A'], maxPrice: 70, goal: 5, parallel: 2 }, byTarget: { T: { made: 5, run: { status: 'done', accounts: {}, config: { goal: 5 } } }, U: { made: 3, run: { status: 'stopped', accounts: {}, config: { goal: 5 } } } } };
+  const logs = [];
+  const m = new CardFactoryMulti({ store: { getAccounts: () => accs, getCardFactory: () => saved, saveCardFactory: v => { saved = JSON.parse(JSON.stringify(v)); } }, activity: { add: e => logs.push(e) } });
+  assert.equal(m.snapshot().targets[0].run.status, 'done', 'kept over a restart');
+  const r = m.resetCount();
+  assert.equal(r.made, 0);
+  assert.equal(saved.byTarget.T.made, 0);
+  assert.equal(saved.byTarget.T.run, null);
+  assert.equal(saved.byTarget.U.made, 0, 'the target not chosen now is reset too');
+  assert.equal(saved.config.goal, 5);
+  assert.ok(logs.some(l => l.code === 'cf.reset' && l.params.made === 8));
+});
+
+test('Kart Fabrikası (several targets): a reached end time stops the run and empties the end-time box', async () => {
+  const { CardFactoryMulti } = require('../src/main/services/card-factory-service.cjs');
+  let saved = { multi: true, config: { targetIds: ['T'], targetId: 'T', sideIds: ['A'], maxPrice: 70, goal: 5, parallel: 2, endTime: '21:30' }, byTarget: {} };
+  const logs = [];
+  let stopped = 0;
+  const m = new CardFactoryMulti({ store: { getAccounts: () => [{ id: 'T' }, { id: 'A' }], getCardFactory: () => saved, saveCardFactory: v => { saved = JSON.parse(JSON.stringify(v)); } }, activity: { add: e => logs.push(e) } });
+  m.isRunning = () => true;
+  m.stop = () => { stopped++; };
+  m._endReached();
+  assert.equal(stopped, 1);
+  assert.equal(saved.config.endTime, null, 'the used end time is cleared');
+  assert.equal(m.snapshot().config.endTime, null);
+  assert.equal(saved.config.goal, 5, 'the rest of the settings stay');
+  assert.ok(logs.some(l => l.code === 'cf.endReached'));
+});

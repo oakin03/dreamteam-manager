@@ -23,7 +23,7 @@ const TEXT = {
     st: { waiting: 'Sırada', opening: 'Açılıyor', scouting: 'Scout', trading: 'Takas', converting: 'Karta çevriliyor', open: 'Açık', error: 'Hata' },
     note: { full: 'kadrosu dolu', noFunds: 'TK yetmiyor' },
     needTarget: 'Hedef hesabı seç', needSides: 'En az bir yan hesap seç', needNums: 'Fiyat ve oyuncu sayısını gir',
-    resetCount: 'Sayacı sıfırla', hours: 'sa', mins: 'dk',
+    reset: 'Sıfırla', resetAsk: 'Sayaç ve son çalışmanın sonucu (durum, hesap tablosu) silinecek; bir sonraki Başlat 0’dan sayar. Ayarlar (hedefler, yan hesaplar, fiyat, oyuncu sayısı, bitiş saati) ve yan hesaplarda / hedefte bekleyen fabrika oyuncuları kalır. Emin misin?', resetHint: 'Hedef sayıya ulaşınca sonuç (Tamamlandı, sayaç, hesap tablosu) ekranda kalır. Yeni bir çalışma için Sıfırla’ya bas: sayaç ve sonuç silinir, ayarların kalır, sonraki Başlat 0’dan sayar.', doneHint: 'Hedef sayıya ulaşıldı: yeni bir çalışma için Sıfırla ya da Baştan başla', hours: 'sa', mins: 'dk',
     endHint: 'Bitiş saati (isteğe bağlı): saati girersen sistem saati o saate gelince Kart Fabrikası Durdur\'a basılmış gibi durur (sayaç kalır, sonra Devam edebilirsin); saat şimdiden önceyse ertesi gün o saat sayılır. Boş = bitiş saati yok. Çalışırken değiştirebilir ya da silebilirsin.'
   },
   en: {
@@ -40,7 +40,7 @@ const TEXT = {
     st: { waiting: 'Queued', opening: 'Opening', scouting: 'Scout', trading: 'Trading', converting: 'Making cards', open: 'Open', error: 'Error' },
     note: { full: 'roster full', noFunds: 'not enough TK' },
     needTarget: 'Choose the target account', needSides: 'Choose at least one side account', needNums: 'Enter the price and the count',
-    resetCount: 'Reset the count', hours: 'h', mins: 'min',
+    reset: 'Reset', resetAsk: "The count and the last run's result (status, account table) are cleared; the next Start counts from 0. The settings (targets, sides, price, player count, end time) and the factory players still waiting on sides / the target stay. Sure?", resetHint: 'When the goal is reached the result (Done, the count, the account table) stays on screen. For a new run press Reset: the count and the result are cleared, your settings stay, the next Start counts from 0.', doneHint: 'The goal is reached: press Reset or Start from 0 for a new run', hours: 'h', mins: 'min',
     endHint: 'End time (optional): enter a time and Card Factory stops by itself when the system clock reaches it, as if Stop was pressed (the count is kept, you can Continue later); a time earlier than now means that time tomorrow. Empty = no end time. You can change or clear it while running.'
   },
   get fil() { return filOf(this.en); }
@@ -57,6 +57,7 @@ export default function CardFactoryPage({ state, t, toast, msgText }) {
   const [form, setForm] = useState(() => ({ targetIds: (saved.targetIds?.length ? saved.targetIds : [saved.targetId]).filter(Boolean), sideIds: saved.sideIds || [], maxPrice: saved.maxPrice ?? 70, goal: saved.goal ?? 1000, parallel: saved.parallel ?? 10 }));
   const [tk, setTk] = useState(null);
   const [ask, setAsk] = useState(false);
+  const [askReset, setAskReset] = useState(false);
   const grp = useGroupedRows('cf-rows');
   const set = patch => { const next = { ...form, ...patch }; setForm(next); setTk(null); api.cardFactory.config(patch).catch(() => {}); };
   const sides = form.sideIds.filter(id => !form.targetIds.includes(id) && accounts.some(a => a.id === id));
@@ -73,13 +74,18 @@ export default function CardFactoryPage({ state, t, toast, msgText }) {
   useEffect(() => { setTk(null); }, [cf.made]);
   // several targets: the start goes on while any of them is under the goal
   const made = Math.min(...(cf.targets?.length ? cf.targets : [cf]).map(v => v.made || 0));
+  // a finished (or stopped) run stays on screen until Sıfırla (user 2026-12-04)
+  const hasResult = (cf.targets?.length ? cf.targets : [cf]).some(v => (v.made || 0) > 0 || v.run);
+  const reachedGoal = made > 0 && made >= Number(form.goal);
+  const reset = async () => { setAskReset(false); try { await api.cardFactory.resetCount(); setTk(null); } catch (e) { toast(e.message, 'error'); } };
   return <div className="page card-factory">
     <div className="page-title"><div><h1>{x.title}</h1><span className="subtitle">{x.subtitle}</span></div>
       <div className="toolbar">
         <EndTime lang={t.lang} value={saved.endTime} endAt={cf.endAt} running={running} onSave={v => api.cardFactory.setEndTime(v).catch(e => toast(e.message, 'error'))} />
         {running ? <button className="btn danger-soft" onClick={() => api.cardFactory.stop().catch(e => toast(e.message, 'error'))}>{x.stop}</button> : <>
-          <button className="btn primary" disabled={Boolean(problem) || (made > 0 && made >= Number(form.goal))} title={problem || ''} onClick={() => start(false)}>{made > 0 ? fill(x.cont, { made, goal: form.goal }) : x.start}</button>
+          <button className="btn primary" disabled={Boolean(problem) || reachedGoal} title={problem || (reachedGoal ? x.doneHint : '')} onClick={() => start(false)}>{made > 0 ? fill(x.cont, { made, goal: form.goal }) : x.start}</button>
           {made > 0 && <button className="btn ghost" disabled={Boolean(problem)} onClick={() => setAsk(true)}>{x.fresh}</button>}
+          {hasResult && <button className="btn ghost" onClick={() => setAskReset(true)}>{x.reset}</button>}
         </>}
       </div>
     </div>
@@ -87,6 +93,11 @@ export default function CardFactoryPage({ state, t, toast, msgText }) {
     {ask && <div className="modal-backdrop" onClick={() => setAsk(false)}><div className="modal" style={{ maxWidth: 440 }} onClick={e => e.stopPropagation()}>
       <p>{fill(x.freshAsk, { made })}</p>
       <div className="modal-actions"><button className="btn ghost" onClick={() => setAsk(false)}>{x.cancel}</button><button className="btn danger-soft" autoFocus onClick={() => start(true)}>{x.yes}</button></div>
+    </div></div>}
+
+    {askReset && <div className="modal-backdrop" onClick={() => setAskReset(false)}><div className="modal" style={{ maxWidth: 460 }} onClick={e => e.stopPropagation()}>
+      <p>{x.resetAsk}</p>
+      <div className="modal-actions"><button className="btn ghost" onClick={() => setAskReset(false)}>{x.cancel}</button><button className="btn danger-soft" autoFocus disabled={running} onClick={reset}>{x.reset}</button></div>
     </div></div>}
 
     {(cf.targets?.length ? cf.targets : [cf]).map(v => <CfTarget part="progress" key={v.targetId || 'one'} cf={v} running={Boolean(v.running)} many={(cf.targets || []).length > 1} accounts={accounts} form={form} x={x} t={t} msgText={msgText} />)}
@@ -102,6 +113,7 @@ export default function CardFactoryPage({ state, t, toast, msgText }) {
       </div>
       <small className="muted-text">{x.hint}</small>
       <small className="muted-text">{x.endHint}</small>
+      <small className="muted-text">{x.resetHint}</small>
       <div className="cf-tk"><b>{x.tk}</b> <button className="btn ghost small" disabled={!form.targetIds[0] || running} onClick={check}>{x.tkCheck}</button>
         {tk && (tk.ok ? <span className="good-text">{fill(x.tkOk, tk)}</span> : tk.funds != null ? <span className="bad-text">{fill(x.tkShort, tk)}</span> : null)}</div>
     </div>

@@ -327,28 +327,64 @@ test('Go-up: the shared socket stops answering → the account reads on its own 
   assert.ok(!logs.some(l => l.code === 'gu.failed' || l.code === 'gu.noReply'));
 });
 
-test('Go-up: the game says nothing for a while → the account waits and goes on where it was (no stop)', async () => {
+test('Go-up: the game says nothing for a while in the queue / match → the account keeps its socket and plays on (no restart, no lost attempt)', async () => {
   // the 3rd to 8th match reads get no answer anywhere (own and shared sockets alike)
   let n = 0;
   const g = goupGame({ noReply: event => event === 'getGoUpMatches' && (++n >= 3 && n <= 8) });
-  const { createSocket } = fakeSockets({ acks: g.acks });
+  const { createSocket, calls } = fakeSockets({ acks: g.acks });
   const logs = []; const s = store();
   await new GoUpService({ store: s, activity: activity(logs), sessions, createSocket, timing: fastTiming }).runAndWait(['a']);
   const row = s.saved.goup.rows[0];
   assert.equal(row.status, 'done', JSON.stringify(row));
+  assert.equal(row.played, 2);
   assert.equal(g.st.left, 0, 'both attempts used');
-  assert.ok(logs.some(l => l.code === 'gu.noReply'), 'the pause is logged');
-  assert.ok(!logs.some(l => l.code === 'gu.failed'), 'never stopped');
+  assert.equal(calls.filter(c => c.event === 'findGoUpMatch').length, 2, 'no attempt spent twice');
+  assert.ok(!logs.some(l => l.code === 'gu.failed' || l.code === 'gu.noReply'), 'never stopped, never restarted');
 });
 
-test('Go-up: a game that never answers again stops the account after the restarts (no endless loop)', async () => {
+test('Go-up: no-reply bursts on every read (Toplu Başlat, 2026-12-04) → restarts with growing pauses and finishes all attempts', async () => {
+  // every read of the game goes silent twice for a while (points, active match and queue reads)
+  let n = 0;
+  const silent = () => { n++; return (n >= 2 && n <= 9) || (n >= 20 && n <= 30); };
+  const g = goupGame({ noReply: silent });
+  const acks = (p, event, payload, args, meta) => (event === 'getGoUpData' && silent() ? NO_REPLY : g.acks(p, event, payload, args, meta));
+  const { createSocket } = fakeSockets({ acks });
+  const logs = []; const s = store();
+  const done = [];
+  await new GoUpService({ store: s, activity: activity(logs), sessions, createSocket, timing: fastTiming }).runAndWait(['a', 'b'], { onAccountDone: id => done.push(id) });
+  assert.deepEqual(s.saved.goup.rows.map(r => r.status), ['done', 'done'], JSON.stringify(s.saved.goup.rows));
+  assert.equal(g.st.left <= 0, true, 'attempts used');
+  assert.ok(!logs.some(l => l.code === 'gu.failed'), 'nobody stopped for good');
+  assert.ok(logs.some(l => l.code === 'gu.noReply'), 'the silent reads before the queue restarted the account');
+  assert.deepEqual(done.sort(), ['a', 'b']);
+});
+
+test('Go-up: a game that never answers again → restarts, one more try at the end of the run, then stops (no endless loop)', async () => {
   const g = goupGame({ noReply: event => event === 'getGoUpMatches' || event === 'getUserActiveMatch' });
   const { createSocket } = fakeSockets({ acks: g.acks });
   const logs = []; const s = store();
-  await new GoUpService({ store: s, activity: activity(logs), sessions, createSocket, timing: fastTiming }).runAndWait(['a']);
+  const done = [];
+  await new GoUpService({ store: s, activity: activity(logs), sessions, createSocket, timing: { ...fastTiming, maxRestarts: 2 } }).runAndWait(['a'], { onAccountDone: id => done.push(id) });
   assert.equal(s.saved.goup.rows[0].status, 'error');
-  assert.equal(logs.filter(l => l.code === 'gu.noReply').length, 3);
-  assert.ok(logs.some(l => l.code === 'gu.failed'));
+  assert.equal(logs.filter(l => l.code === 'gu.noReply').length, 4, '2 restarts in the run + 2 in the end-of-run try');
+  assert.equal(logs.filter(l => l.code === 'gu.failed').length, 1, 'only the last try writes the failure');
+  assert.deepEqual(done, ['a'], 'handed on once, after the last try');
+});
+
+test('Go-up: the shared reads go over a few sockets, at most 10 in flight on each', async () => {
+  let inFlight = 0, peak = 0;
+  const sockets = new Set();
+  const { createSocket } = fakeSockets({ acks: (p, event, payload, args, meta) => {
+    if (event === 'getGoUpData') { inFlight++; peak = Math.max(peak, inFlight); setTimeout(() => inFlight--, 1); return { success: true, data: { attemptsRemaining: 0, isEventActive: true } }; }
+    return { success: true, match: null };
+  } });
+  const many = Array.from({ length: 300 }, (_, i) => ({ id: 'x' + i, name: 'X' + i }));
+  const s = store({ getAccounts: () => many, getAccountProfile: () => ({ accounts: Object.fromEntries(many.map(a => [a.id, { userId: 'u-' + a.id }])) }) });
+  const counting = (url, o) => { const sock = createSocket(url, o); sockets.add(sock); return sock; };
+  await new GoUpService({ store: s, activity: activity([]), sessions, createSocket: counting, timing: fastTiming }).runAndWait(many.map(a => a.id));
+  assert.deepEqual([...new Set(s.saved.goup.rows.map(r => r.status))], ['noAttempts']);
+  assert.ok(sockets.size <= 16, `few shared sockets (${sockets.size})`);
+  assert.ok(peak <= 80, `bounded in flight (${peak})`);
 });
 
 test('Daily Quiz: a connection that times out is tried again (2026-11-24: 555 timeouts with 1100 accounts at once)', async () => {
@@ -382,3 +418,18 @@ test('Daily Quiz: a "write conflict / deadlock" on the reward claim is tried aga
   assert.equal(game.st.claimed, true);
   assert.ok(!logs.some(l => l.code === 'qz.claimFailed'));
 }, { timeout: 20000 });
+
+test('Go-up: an account left waiting in the queue is not waited for forever (cancel + one error, the run ends)', async () => {
+  const { createSocket, calls } = fakeSockets({ acks: (p, event) => {
+    if (event === 'getGoUpData') return { success: true, data: { attemptsRemaining: 1, isEventActive: true } };
+    if (event === 'getUserActiveMatch') return { success: true, match: null };
+    if (event === 'findGoUpMatch') return { success: true };
+    if (event === 'getGoUpMatches') return { success: true, userMatch: { match_id: 'g', status: 'waiting' } };
+    return { success: true };
+  } });
+  const logs = []; const s = store();
+  await new GoUpService({ store: s, activity: activity(logs), sessions, createSocket, timing: { ...fastTiming, queueMaxMs: 30 } }).runAndWait(['a']);
+  assert.equal(s.saved.goup.rows[0].status, 'error');
+  assert.ok(calls.some(c => c.event === 'cancelGoUpSearch'));
+  assert.equal(logs.filter(l => l.code === 'gu.failed').length, 1);
+});

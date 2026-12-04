@@ -111,21 +111,23 @@ class CardFactoryService {
   }
 
   // TK the target needs for the rest: the players on sides at their salary, the ones still to sign
-  // at the max price. Read without signing in.
-  async tkCheck(raw = {}) {
+  // at the max price. Read without signing in. fresh: the count will start again at 0 (Baştan başla),
+  // so the cards made before do not lower what the rest needs (user 2026-12-04).
+  async tkCheck(raw = {}, { fresh = false } = {}) {
     const cfg = this._normalize({ ...(this.data.config || {}), ...raw });
     if (!cfg.targetId) return { ok: false, code: 'cf.noTarget' };
     const gs = await GameSocket.open({ createSocket: this.createSocket });
     let funds = null;
     try { funds = Number((await gs.call('getUserBasicInfo', { userId: this._userId(cfg.targetId) }, 'userBasicInfo', { timeoutMs: 15000 }))?.funds); } finally { try { gs.close(); } catch {} }
-    const remaining = Math.max(0, cfg.goal - (this.data.made || 0) - (this.data.targetHold || []).length);
+    const madeBefore = fresh ? 0 : (this.data.made || 0);
+    const remaining = Math.max(0, cfg.goal - madeBefore - (this.data.targetHold || []).length);
     const onSides = Object.values(this.data.holds || {}).flat();
     const sideCost = onSides.reduce((n, p) => n + (Number(p.salary) || 0), 0);
     const toSign = Math.max(0, remaining - onSides.length);
     const need = sideCost + toSign * cfg.maxPrice;
     const enough = Number.isFinite(funds) && funds >= need;
     const covers = Number.isFinite(funds) && cfg.maxPrice > 0 ? Math.max(0, Math.floor(Math.max(0, funds - sideCost) / cfg.maxPrice)) : 0;
-    return { ok: enough, funds: Number.isFinite(funds) ? funds : null, need, remaining, covers, made: this.data.made || 0 };
+    return { ok: enough, funds: Number.isFinite(funds) ? funds : null, need, remaining, covers, made: madeBefore };
   }
 
   // fresh: the count starts again at 0 (a new goal); else it goes on from what was made
@@ -144,13 +146,14 @@ class CardFactoryService {
     for (const [id, l] of Object.entries(this.data.holds || {})) if (l.length && !this._accounts().some(a => a.id === id)) delete this.data.holds[id];
     const busy = [cfg.targetId, ...cfg.sideIds].filter(id => this.usedElsewhere(id));
     if (busy.length) throw new Error(`Auto Trade is using: ${busy.map(id => this._name(id)).join(', ')}`);
-    if (fresh) { this.data.made = 0; }
-    if ((this.data.made || 0) >= cfg.goal) throw new Error(`The goal (${cfg.goal}) is already reached: ${this.data.made} made.`);
-    const tk = await this.tkCheck(cfg);
+    if (!fresh && (this.data.made || 0) >= cfg.goal) throw new Error(`The goal (${cfg.goal}) is already reached: ${this.data.made} made.`);
+    const tk = await this.tkCheck(cfg, { fresh });
     if (!tk.ok) {
       this._log('error', 'tkShort', { funds: tk.funds ?? '?', need: tk.need, covers: tk.covers }, `Not started · the target has ${tk.funds ?? '?'} TK, the rest needs up to ${tk.need} TK (enough for ~${tk.covers} players)`, cfg.targetId);
       return { ...this.snapshot(), tkShort: tk };
     }
+    // the old count is dropped only once the run really starts (a TK-short refusal keeps it)
+    if (fresh) this.data.made = 0;
     this.data.config = cfg;
     const accounts = {};
     for (const id of [cfg.targetId, ...cfg.sideIds]) accounts[id] = { id, name: this._name(id), role: id === cfg.targetId ? 'target' : 'side', signed: 0, traded: 0, spent: 0, status: 'waiting', readyAt: null, note: null };
@@ -179,7 +182,17 @@ class CardFactoryService {
 
   stop() { this.controller?.abort(); return this.snapshot(); }
   async shutdown() { this.controller?.abort(); await this.done?.catch(() => {}); }
-  resetCount() { if (this.controller) throw new Error('Stop it first.'); this.data.made = 0; this._save(); return this.snapshot(); }
+  // Sıfırla (user 2026-12-04): the count and the last run's result (status, per-account table) go;
+  // the settings, the history and the players still held (they are ours, the next run trades and
+  // makes them) stay.
+  resetCount() {
+    if (this.controller) throw new Error('Stop it first.');
+    this.data.made = 0;
+    this.data.run = null;
+    this._makeTimes = [];
+    this._save();
+    return this.snapshot();
+  }
 
   // ---------- connections ----------
   async _open(id, signal) {
@@ -648,11 +661,11 @@ class CardFactoryMulti {
     return this.snapshot();
   }
   // every target must have the TK for the rest of its own count
-  async tkCheck(raw = {}) {
+  async tkCheck(raw = {}, { fresh = false } = {}) {
     const cfg = this._normalize({ ...(this.all.config || {}), ...raw });
     if (!cfg.targetIds.length) return { ok: false, code: 'cf.noTarget' };
     const per = [];
-    for (const tid of cfg.targetIds) per.push({ targetId: tid, ...(await this._child(tid).tkCheck({ ...cfg, targetId: tid })) });
+    for (const tid of cfg.targetIds) per.push({ targetId: tid, ...(await this._child(tid).tkCheck({ ...cfg, targetId: tid }, { fresh })) });
     const bad = per.find(p => !p.ok);
     return { ...(bad || per[0]), ok: !bad, perTarget: per };
   }
@@ -701,12 +714,22 @@ class CardFactoryMulti {
     const hhmm = this.all.config?.endTime || '';
     this.deps.activity.add({ level: 'info', taskName: 'Kart Fabrikası', code: 'cf.endReached', params: { time: hhmm }, message: `End time reached, stopped (${hhmm})` });
     this.stop();
+    // a used end time empties the box (user 2026-12-04): the next Start must not carry it to the next day
+    this.all.config = { ...(this.all.config || {}), endTime: null };
+    this._saveAll(); this._rev++;
+    this.deps.onChanged?.();
   }
   async shutdown() { await Promise.all([...this.children.values()].map(c => c.shutdown())); }
+  // every target ever run is reset, also one no longer chosen: picked again later it must not bring
+  // its old count back
   resetCount() {
     if (this.isRunning()) throw new Error('Stop it first.');
-    const ids = this.all.config?.targetIds || [];
+    const ids = [...new Set([...(this.all.config?.targetIds || []), ...Object.keys(this.all.byTarget || {})])].filter(t => t && t !== '_');
+    const was = ids.reduce((n, tid) => n + (this.all.byTarget[tid]?.made || 0), 0);
     for (const tid of ids) this._child(tid).resetCount();
+    this._rev++;
+    this.deps.activity?.add({ level: 'info', taskName: 'Kart Fabrikası', code: 'cf.reset', params: { made: was }, message: `Kart Fabrikası reset · the count starts at 0 (${was} were made)` });
+    this.deps.onChanged?.();
     return this.snapshot();
   }
 }

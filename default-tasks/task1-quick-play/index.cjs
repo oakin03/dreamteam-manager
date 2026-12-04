@@ -419,11 +419,23 @@ async function run(ctx, prepared) {
       throw error;
     }
     if (success === 'relogin') {
+      // After the game's own restarts (2026-12-04 07:47 / 09:50, 12-03 23:01: 682, 426 and 699 accounts
+      // right after "the game is reachable again") the reconnected socket's register had not been
+      // taken yet when Quick Play asked: register again and ask once more before a new sign-in
+      // (that one is an HTTP login per account — hundreds at once)
+      if (!reloginTries && !prepared.reRegistered && prepared.mode === 'socket' && prepared.socket && prepared.userId) {
+        prepared.reRegistered = true;
+        try { prepared.socket.emit('register', { userId: prepared.userId }); } catch {}
+        await ctx.sleep(2000 + Math.floor(Math.random() * 1000));
+        continue;
+      }
       // a fresh sign-in and socket; while the game keeps refusing, the next try waits longer
-      // (30 s, 1 min … 5 min, spread out) and only the first time is written to Activity
+      // (30 s, 1 min … 5 min, spread out). The first one is only counted (it recovers by itself);
+      // still refused after a fresh sign-in → written to Activity once
       reloginTries += 1;
       ctx.setState({ message: 'Signing in again' });
-      if (reloginTries === 1) ctx.log('warning', 'The game says this account is not logged in · signing in again');
+      if (reloginTries === 1) ctx.log('warning', 'The game says this account is not logged in · signing in again', { tally: 'qp.relogin' });
+      if (reloginTries === 2) ctx.log('warning', 'The game says this account is not logged in · signing in again');
       if (reloginTries > 1) await ctx.sleep(Math.min(5 * 60000, 30000 * (reloginTries - 1)) + Math.floor(Math.random() * 10000));
       // over HTTP only: with every account refused at once a Chromium fallback each would be a storm
       try {
@@ -440,6 +452,7 @@ async function run(ctx, prepared) {
       continue;
     }
     if (success && success !== 'relogin' && reloginTries) { reloginTries = 0; }
+    if (success && success !== 'relogin') prepared.reRegistered = false;
     if (success === 'inMatch') {
       ctx.setState({ message: 'Waiting for the running match to end' });
       await waitMatchEnd(ctx, prepared);

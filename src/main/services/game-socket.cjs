@@ -18,9 +18,16 @@ function noteSession(cookie, userId) { if (cookie && userId) cookieUsers.set(Str
 function autoRegister(raw, userId) {
   if (!raw || !userId) return;
   const send = () => { try { raw.emit('register', { userId }); } catch {} };
+  raw.__dtRegister = send; // ack() sends it again when a write still says "not logged in"
   raw.on('connect', send);
   if (raw.connected) send();
 }
+// The game takes a register a moment after it arrives: a write sent right behind it (a fresh or
+// reconnected socket) is refused with "You are not logged in" although nothing is wrong
+// (2026-12-04: 16 of 23 Elite Ascent accounts on their first start, ~1700 Go-up finds, PVP saw it
+// first). Such a refusal did nothing in the game, so it is asked again after the register.
+const NOT_LOGGED_IN = /not logged in/i;
+const notLoggedIn = r => Boolean(r && typeof r === 'object' && r.success === false && NOT_LOGGED_IN.test(String(r.error || r.message || '')));
 
 function abortError() { const e = new Error('Aborted'); e.name = 'AbortError'; return e; }
 
@@ -113,6 +120,17 @@ class GameSocket {
   // For events the server answers with an ack (/simulation-socket/, daily tasks).
   async ack(event, payload, { timeoutMs = DEFAULT_TIMEOUT_MS, signal = null } = {}) {
     if (this.kicked) await this._reclaimOnce(signal);
+    let reply = await this._ack(event, payload, { timeoutMs, signal });
+    const register = this.socket.__dtRegister;
+    for (let i = 0; register && event !== 'register' && notLoggedIn(reply) && i < GameSocket.registerRetries; i++) {
+      register();
+      await delay(GameSocket.registerWaitMs * (i + 1), signal);
+      reply = await this._ack(event, payload, { timeoutMs, signal });
+    }
+    return reply;
+  }
+
+  _ack(event, payload, { timeoutMs = DEFAULT_TIMEOUT_MS, signal = null } = {}) {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) return reject(abortError());
       const onAbort = () => reject(abortError());
@@ -273,5 +291,8 @@ GameSocket._resetKicks = () => { registrants.clear(); kickTimes.clear(); };
 
 // tries after a refused connection (tests that simulate an outage set 0)
 GameSocket.retries = 3;
+// a write refused with "not logged in" on a registering socket: register again, wait, ask again
+GameSocket.registerRetries = 2;
+GameSocket.registerWaitMs = 1500;
 
-module.exports = { GameSocket, SOCKET_URL, autoRegister, noteSession };
+module.exports = { GameSocket, SOCKET_URL, autoRegister, noteSession, notLoggedIn };

@@ -22,6 +22,8 @@ const TEXT = {
     lv30: 'Lv30+ hesap alsın', lv30Hint: 'Seçiliyse oyuncuyu yalnızca 30. seviye ve üstü bir hesap alır (%5 maaş indirimi şansı). Kendi hesabımızın Scout\'undaysa ve uygun arkadaş yoksa TK\'sı yeten bir Lv30+ hesap onunla arkadaş olur.',
     qty: 'Adet', qtyHint: 'Boş = sınırsız', bought: 'Alınan', active: 'Aktif', remove: 'Sil', resetBought: 'Sıfırla', resetAll: 'Tümünü sıfırla', resetAllAsk: 'Bütün oyuncuların alınan sayısı sıfırlansın mı?', noPrice: 'Fiyat yok', fired: 'İndirimsizse kovulur',
     warnings: 'Alınamayanlar', clear: 'Temizle', noWarnings: 'Uyarı yok.',
+    plans: 'Planlar', newPlan: 'Yeni plan ekle', renamePlan: 'Adını değiştir', deletePlan: 'Planı sil', deletePlanAsk: '"{name}" planı silinsin mi? Oyuncular listede kalır, yalnızca bu planın tikleri silinir.', planName: 'Plan adı', planPick: 'Aktif plan yap', tickAll: 'Tümünü seç', tickNone: 'Tümünü kaldır',
+    planHint: 'Oyuncu listesi bütün planlarda aynıdır, tikler plana göre değişir. Scout Avcısı yalnızca aktif (seçili) planın tikli oyuncularını alır; çalışırken plan değiştirilirse sonraki taramada geçerli olur. Yeni plan aktif planın tikleriyle başlar ve aktif olur. Her değişiklik hemen kaydedilir.',
     mainToSide: 'Mainden aldıklarını yan hesaba aktar (harcayıcılar öncelikli)', mainToSideHint: 'Main bir oyuncu alınca oyuncu takasla bir yan hesaba verilir (önce Harcayıcılar, sonra diğer yan hesaplar; kadrosu dolu ya da oyuncuya zaten sahip olan hesap atlanır) ve pazara o yan hesap Auto Trade fiyatından koyar. Takas olmazsa Main kendisi listeler.',
     useFree: 'Günlük yenileme haklarını kullan', useFreeHint: 'Seçili hesapların kendi Scout\'unda listedeki oyunculardan biri yoksa, hesabın günlük ücretsiz yenileme hakkıyla Scout yenilenir ve yeni liste hemen kontrol edilir.',
     useItems: 'Callback eşyalarını kullan', useItemsHint: 'Seçili hesaplarda ücretsiz haklar bittikten sonra Callback eşyası kullanılarak Scout yenilenir. Eşya bitene kadar kullanılır.',
@@ -45,6 +47,7 @@ const TEXT = {
       'Arkadaş Scout\'u (2026-12 güncellemesi): bir arkadaşın Scout\'undan yalnızca yenilenmesine son 10 dakika kala oyuncu alınabilir (Scout 30 dakikada bir yenilenir). Listedeki oyuncu bu aralığın dışında görülünce "Bekleyenler" tablosuna girer (oyuncu, Scout sahibi, alacak hesap, pencereye kalan süre). Yenilenme zamanı oyundan bir kez okunur, sonra uygulama kendisi sayar (sürekli sorgu yok, tek zamanlayıcı). Pencere açılınca Scout bir kez okunur: oyuncu hâlâ varsa alınır ve her zamanki gibi listelenir, yoksa ya da Scout yenilendiyse tablodan çıkar. Kendi hesabının Scout\'u bu kuraldan etkilenmez.',
       'Start\'a basınca iki seçim sorulur ve hatırlanır: hangi rollerle çalışılacağı (Scout\'ları izlenir, oyuncuyu onlar alır) ve hangi rollerin pazara listeleyebileceği. Listeleyemeyen bir hesap aldığı oyuncuyu takasla listeleyebilen bir hesaba verir, o koyar. Oyuncu TK\'sı en yüksek listeleyiciye gider; takas onun TK\'sını düşürdüğü için sıradaki oyuncu bir sonraki en zengin hesaba gider, hep aynı hesap listelemez.',
       'Durdur\'a basınca Bekleyenler\'de oyuncu varsa sorulur: Evet → tarama durur, yalnızca bekleyen oyuncular zamanı gelince alınır, bitince kendiliğinden durur. Hayır → durur, liste saklanır; sonraki Başlat\'ta önce bekleyenlere bakılır.',
+      'Planlar: oyuncu listesi tektir ve bütün planlarda aynıdır; her planın kendi tikleri vardır ve yalnızca aktif planın tikli oyuncuları alınır. Scout butonuyla ya da arama kutusundan eklenen oyuncu bütün planların listesine girer, yalnızca aktif planda tikli gelir (diğer planlarda tiksiz). Silinen oyuncu bütün planlardan çıkar. "Yeni plan ekle" aktif planın tiklerini kopyalayarak "Plan N" oluşturur ve onu aktif yapar; plan adı değiştirilebilir, son kalan plan silinemez. "Tümünü seç / Tümünü kaldır" aktif planın bütün tiklerini değiştirir. Kaydet butonu yoktur; her değişiklik hemen kaydedilir ve uygulama kapanıp açılınca hatırlanır. Çalışırken plan değiştirilirse sonraki taramadan itibaren geçerli olur.',
       'Bitiş saati (isteğe bağlı): Başlat\'ın yanındaki saati girersen sistem saati o saate gelince Scout Avcısı Durdur\'a basılmış gibi durur (Bekleyenler listesi kalır, bir şey sorulmaz); saat şimdiden önceyse ertesi gün o saat sayılır. Boş = bitiş saati yok. Çalışırken değiştirebilir ya da silebilirsin; uygulama kapanıp açılsa da geçerlidir.'
     ]
   },
@@ -55,6 +58,8 @@ const TEXT = {
     lv30: 'Lv30+ account signs', lv30Hint: 'When ticked only a level 30+ account signs it (5% salary cut chance). On our own account\'s Scout with no fitting friend, a Lv30+ account with the TK befriends it.',
     qty: 'Qty', qtyHint: 'Empty = no limit', bought: 'Signed', active: 'On', remove: 'Remove', resetBought: 'Reset', resetAll: 'Reset all', resetAllAsk: 'Reset the signed count of every player?', noPrice: 'No price', fired: 'Fired if not 5% off',
     warnings: 'Not signed', clear: 'Clear', noWarnings: 'No warnings.',
+    plans: 'Plans', newPlan: 'Add a new plan', renamePlan: 'Rename', deletePlan: 'Delete plan', deletePlanAsk: 'Delete the plan "{name}"? The players stay on the list; only the ticks of this plan are deleted.', planName: 'Plan name', planPick: 'Make it the active plan', tickAll: 'Select all', tickNone: 'Clear all',
+    planHint: 'The player list is the same in every plan; the ticks differ per plan. Scout Hunter signs only the ticked players of the active (selected) plan; a plan switched while running applies from the next scan. A new plan starts with the ticks of the active plan and becomes active. Every change is saved at once.',
     mainToSide: "Give Main's signings to a side account (spenders first)", mainToSideHint: 'When Main signs a player, it is traded to a side account (spenders first, then the other sides; a full roster or one that has the player already is skipped) and that side lists it at the Auto Trade price. When the trade fails Main lists it itself.',
     useFree: 'Use the daily refreshes', useFreeHint: "When a chosen account's own Scout has no player of the list, the account's free daily refresh renews its Scout and the new list is checked at once.",
     useItems: 'Use Callback items', useItemsHint: 'On the chosen accounts a Callback item renews the Scout once the free refreshes are used up. Items are used until none is left.',
@@ -78,6 +83,7 @@ const TEXT = {
       "Friend Scouts (2026-12 update): a player can be signed off a friend's Scout only in the last 10 minutes before it resets (a Scout resets every 30 minutes). A wanted player seen outside that window goes to the \"Waiting\" table (player, Scout's owner, buyer account, time until the window). The reset time is read from the game once, then the app counts by itself (no polling, one timer). When the window opens the Scout is read once: a player still there is signed and listed as usual; a player gone, or a Scout that has reset, leaves the table. An account's own Scout is not affected.",
       'Start asks two choices and remembers them: which roles to work on (their Scouts are watched, they sign) and which roles may list on the market. An account that cannot list hands the signed player by trade to one that can, which lists it. The player goes to the lister with the most TK; the trade lowers its TK, so the next player goes to the next richest one, not always the same account.',
       'Stop asks when players are in the Waiting table: Yes → scanning stops, only the waiting players are signed when their time comes, then it stops by itself. No → it stops, the list is kept and looked at first on the next Start.',
+      'Plans: there is one player list and it is the same in every plan; each plan has its own ticks and only the ticked players of the active plan are signed. A player added with the Scout button or from the search box joins every plan\'s list, ticked only in the active plan (unticked in the others). A removed player leaves every plan. "Add a new plan" creates "Plan N" with a copy of the active plan\'s ticks and makes it active; a plan can be renamed, the last plan cannot be deleted. "Select all / Clear all" changes every tick of the active plan. There is no Save button; every change is saved at once and remembered after the app is closed and opened. A plan switched while running applies from the next scan.',
       'End time (optional): enter a time next to Start and Scout Avcısı stops by itself when the system clock reaches it, as if Stop was pressed (the Waiting list is kept, nothing is asked); a time earlier than now means that time tomorrow. Empty = no end time. You can change or clear it while running; it still applies after the app is closed and opened.'
     ]
   },
@@ -146,6 +152,12 @@ export default function HunterPage({ state, t, toast, scout = null, tab: openTab
   const all = defs.map(d => d.id);
   const sel = { work: new Set(h.workRoles || all), list: new Set(h.listerRoles || all) }; // saved choice; null = every role
   const [stopAsk, setStopAsk] = useState(false);
+  // plans (user 2026-12-04): one shared player list, ticks per plan; every change is saved at once
+  const plans = h.plans || [];
+  const [ren, setRen] = useState(null);         // { id, name } while a plan is renamed
+  const plan = action => run(() => api.hunter.plan(action));
+  const saveRen = () => { const r = ren; setRen(null); if (r && r.name.trim()) plan({ op: 'rename', id: r.id, name: r.name }); };
+  const activeName = plans.find(p => p.id === h.activePlan)?.name || '';
   const pickRoles = (k, ids) => { const pick = s => (defs.every(d => s.has(d.id)) ? null : [...s]); const next = { ...sel, [k]: new Set(ids) }; run(() => api.hunter.setAccounts({ workRoles: pick(next.work), listerRoles: pick(next.list) })); };
   const rolesOk = defs.some(d => sel.work.has(d.id)) && defs.some(d => sel.list.has(d.id));
   const stopHunter = () => { if (h.running && (h.waiting || []).length) setStopAsk(true); else run(() => api.hunter.stop()); };
@@ -202,7 +214,19 @@ export default function HunterPage({ state, t, toast, scout = null, tab: openTab
       </div>)}
     </div>
 
-    <h3 className="section-title">{x.list}</h3>
+    <div className="panel hunter-roles">
+      <div className="hunter-role-head"><b>{x.plans}</b><span className="sp" />
+        {ren ? <input autoFocus className="eq-small" style={{ width: 160 }} placeholder={x.planName} value={ren.name} maxLength={40} onChange={e => setRen({ ...ren, name: e.target.value })} onBlur={saveRen} onKeyDown={e => { if (e.key === 'Enter') saveRen(); if (e.key === 'Escape') setRen(null); }} />
+          : <button className="btn ghost small" disabled={!h.activePlan} onClick={() => setRen({ id: h.activePlan, name: activeName })}>{x.renamePlan}</button>}
+        {plans.length > 1 && <button className="btn ghost small" onClick={() => { if (window.confirm(fill(x.deletePlanAsk, { name: activeName }))) plan({ op: 'delete', id: h.activePlan }); }}>{x.deletePlan}</button>}
+        <button className="btn ghost small" onClick={() => plan({ op: 'add' })}>+ {x.newPlan}</button></div>
+      <div className="hunter-role-chips">{plans.map(p => <button key={p.id} type="button" title={x.planPick} className={p.id === h.activePlan ? 'selected' : ''} style={{ '--role': '#2f7cf6' }} onClick={() => { if (p.id !== h.activePlan) plan({ op: 'select', id: p.id }); }}><i />{p.name}<em>{p.count}</em></button>)}</div>
+      <small className="muted-text">{x.planHint}</small>
+    </div>
+
+    <div className="at2-section-head"><h3 className="section-title">{x.list}</h3>{activeName && <small className="muted-text">{activeName} · {h.watch.filter(w => w.enabled !== false).length}/{h.watch.length}</small>}
+      {h.watch.length > 0 && <><button className="btn ghost small" onClick={() => plan({ op: 'tick', ids: h.watch.map(w => w.playerId), on: true })}>{x.tickAll}</button>
+        <button className="btn ghost small" onClick={() => plan({ op: 'tick', ids: h.watch.map(w => w.playerId), on: false })}>{x.tickNone}</button></>}</div>
     <div className="ab-add"><input placeholder={x.add} value={q} onChange={e => setQ(e.target.value)} />
       {suggestions.length > 0 && <div className="ab-sugg">{suggestions.map(p => <button key={p.id} onClick={() => run(async () => { await api.hunter.add([p]); setQ(''); })}><b>{p.name}</b><InjuryMark name={p.name} /><small>{p.team} · {p.position} · {p.rating} · {num(p.value)}</small></button>)}</div>}
     </div>

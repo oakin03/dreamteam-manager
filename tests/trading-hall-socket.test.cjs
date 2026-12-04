@@ -150,12 +150,102 @@ test('stop() aborts the scan and keeps the pages already read', async () => {
   assert.ok(logs.some(l => /stopped by user · \d+ listings kept/.test(l.message)));
 });
 
-test('Auto Buy reads refresh the watched player rows in the Trading Hall', () => {
-  const { TradingHallService } = require('../src/main/services/trading-hall-service.cjs');
-  const svc = new TradingHallService({ store: { getTradingRows: () => [], saveTradingRows() {}, getTradeAccount: () => null }, activity: { add() {} }, onChanged() {} });
-  const t = (id, playerId, price, mode = 'APK_TICKET') => ({ id, playerId, price, signedSalary: 40, paymentMode: mode, player: { id: playerId, name: playerId, newBaseSalary: 45 } });
-  svc.rows = [{ id: 'old1', playerId: 'p1', price: 20, currency: 'APK' }, { id: 'old2', playerId: 'p1', price: 25, currency: 'TIX' }, { id: 'x', playerId: 'p2', price: 10, currency: 'APK' }];
-  svc.mergeTickets(['p1'], 'APK', [t('new1', 'p1', 18), t('new2', 'p1', 30)]);
-  assert.deepEqual(svc.rows.map(r => r.id), ['x', 'new1', 'old2', 'new2']);
-  assert.equal(svc.rows.find(r => r.id === 'new1').isBase, true);
+test('Auto Buy no longer touches the Trading Hall: no merge hook, main wires no onScan', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  assert.equal(typeof TradingHallService.prototype.mergeTickets, 'undefined');
+  const main = fs.readFileSync(path.join(__dirname, '../src/main/main.cjs'), 'utf8');
+  const wiring = main.split(/\r?\n/).find(l => l.includes('buy = new BuyService('));
+  assert.ok(wiring && !/onScan|mergeTickets/.test(wiring), 'Auto Buy reads are not sent to the hall');
+  assert.match(wiring, /source === 'hall'/, 'only a buy from the hall table removes its listing');
+});
+
+test('a refresh replaces the listings: those that left the market are removed; an unchanged result keeps the same rows', async () => {
+  const tickets = Array.from({ length: 20 }, (_, i) => ticket(i, 10 + i));
+  const market = fakeMarket(tickets);
+  const { s } = service(market);
+  await s.start({ stopPrice: 99999 });
+  assert.equal(s.rows.length, 20);
+  const first = s.rows;
+  await s.start({ stopPrice: 99999 });
+  assert.equal(s.rows, first, 'same result: same array, nothing to send');
+  tickets.splice(3, 5); // 5 listings sold / withdrawn
+  let during = null;
+  const run = s.start({ stopPrice: 99999 });
+  during = s.rowsSnapshot().length;
+  await run;
+  assert.equal(during, 20, 'the old rows stay on screen while scanning');
+  assert.equal(s.rows.length, 15);
+  assert.ok(!s.rows.some(r => ['t3', 't4', 't5', 't6', 't7'].includes(r.id)));
+});
+
+test('auto scan interval: units and clamping', () => {
+  const { normalizeAutoRefresh, clampAutoValue } = require('../src/main/services/trading-hall-service.cjs');
+  assert.deepEqual(normalizeAutoRefresh({}).enabled, true, 'on by default');
+  assert.equal(normalizeAutoRefresh({}).ms, 60000, 'default 1 minute');
+  assert.equal(normalizeAutoRefresh({ value: 90, unit: 'sec' }).ms, 60000);
+  assert.equal(normalizeAutoRefresh({ value: 0, unit: 'min' }).value, 1);
+  assert.equal(normalizeAutoRefresh({ value: 30, unit: 'hour' }).ms, 24 * 3600000);
+  assert.equal(normalizeAutoRefresh({ value: 5, unit: 'bogus' }).unit, 'min');
+  assert.equal(normalizeAutoRefresh({ enabled: false }).enabled, false);
+  assert.equal(clampAutoValue(45, 'hour'), 24);
+  assert.equal(clampAutoValue('abc', 'sec'), 1);
+  assert.deepEqual(normalizeAutoRefresh({ stopPrice: 500, scanCurrency: 'TICKET' }).scan, { stopPrice: 500, scanCurrency: 'TICKET' });
+});
+
+test('auto scan: counted from the end of the previous scan, skipped while one runs, held while the user works on the page', async () => {
+  const s = new TradingHallService({ store: { saveTradingRows() {}, getTradeAccount: () => null }, activity: { add() {} }, onChanged() {} });
+  const starts = [];
+  s.start = async opts => { starts.push(opts); };
+  const cfg = { enabled: true, value: 1, unit: 'min', stopPrice: 700, scanCurrency: 'TICKET' };
+  let paused = false;
+  s.startAuto({ getConfig: () => cfg, isPaused: () => paused, retryMs: 20 });
+  try {
+    // counted from the last end
+    assert.ok(s.autoNextAt >= Date.now() + 59000);
+    s.lastEndAt = Date.now() - 61000;
+    // a scan running: the tick is skipped
+    s.controller = {};
+    assert.equal(s.autoTick(), false);
+    s.controller = null;
+    // the user works on the page: held, no scan
+    s.setHold(true);
+    assert.equal(s.autoTick(), false);
+    assert.equal(s.snapshot().autoHeld, true);
+    assert.equal(starts.length, 0);
+    // free again: the held scan runs at once
+    s.setHold(false);
+    assert.equal(s.snapshot().autoHeld, false);
+    await new Promise(r => setTimeout(r, 30));
+    assert.equal(starts.length, 1);
+    assert.deepEqual(starts[0], { stopPrice: 700, scanCurrency: 'TICKET', auto: true });
+    // a hold that is not renewed expires by itself
+    s.setHold(true, 10);
+    await new Promise(r => setTimeout(r, 15));
+    assert.equal(s.isHeld(), false);
+    // game down: retried later, not started
+    paused = true;
+    assert.equal(s.autoTick(), false);
+    assert.equal(starts.length, 1);
+    // switched off: nothing is armed
+    cfg.enabled = false;
+    s.armAuto();
+    assert.equal(s.autoNextAt, null);
+  } finally { s.stopAuto(); }
+});
+
+test('auto scan: the next one is armed when a real scan ends and writes no Activity lines', async () => {
+  const market = fakeMarket(Array.from({ length: 10 }, (_, i) => ticket(i, 10 + i)));
+  const { s, logs } = service(market);
+  const tallies = [];
+  s.activity.tally = code => tallies.push(code);
+  s.startAuto({ getConfig: () => ({ enabled: true, value: 1, unit: 'hour' }) });
+  try {
+    const before = Date.now();
+    await s.start({ stopPrice: 99999, auto: true });
+    assert.equal(logs.length, 0, 'no lines for an auto refresh');
+    assert.deepEqual(tallies, ['th.autoRefreshed']);
+    assert.ok(s.autoNextAt >= before + 3600000 - 50, 'next = end of this scan + 1 hour');
+    assert.equal(s.rows.length, 10);
+  } finally { s.stopAuto(); }
 });

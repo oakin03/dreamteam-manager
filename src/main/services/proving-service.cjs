@@ -29,6 +29,11 @@ const POLL_MS = 3000;
 const APPEAR_GRACE_MS = 20000;
 const MATCH_MAX_MS = 15 * 60 * 1000;
 const MAX_FAILURES = 3;
+// "You are not logged in" that is still there after the socket registered again (game-socket.cjs):
+// the session itself is gone. The account signs in again and goes on, at most RELOGINS times.
+const RELOGINS = 2;
+const NOT_LOGGED_IN = /not logged in/i;
+const notLoggedInError = msg => Object.assign(new Error(msg), { notLoggedIn: true });
 
 function abortError() { const e = new Error('Aborted'); e.name = 'AbortError'; return e; }
 function sleep(ms, signal) {
@@ -194,8 +199,9 @@ class ProvingBase {
     try { return await this._safeRun(id, ctl.signal); }
     finally { signal?.removeEventListener('abort', onAbort); if (this._accCtl?.get(id) === ctl) this._accCtl.delete(id); }
   }
-  async _safeRun(id, signal) {
+  async _safeRun(id, signal, relogins = 0) {
     let retry = false;
+    let relogin = false;
     try {
       if (this.gameHealth?.isDown()) { this._row(id, { status: 'waitingGame' }); await this.gameHealth.waitUp(signal); }
       await this._account(id, signal);
@@ -205,15 +211,24 @@ class ProvingBase {
         this.gameHealth.reportDown(this.taskName, error);
         this._row(id, { status: 'waitingGame' });
         retry = true;
+      } else if ((error?.notLoggedIn || NOT_LOGGED_IN.test(error?.message || '')) && relogins < RELOGINS) {
+        // a fresh sign-in, no failure line: the account goes on where it was
+        this.sessions.invalidate?.(id);
+        this._row(id, { status: 'login' });
+        relogin = true;
       } else {
-        if (/auth|session|login/i.test(error.message)) this.sessions.invalidate?.(id);
+        if (/auth|session|login|logged in/i.test(error.message)) this.sessions.invalidate?.(id);
         this._row(id, { status: 'error', reason: error.message });
         this._log(id, 'error', 'failed', { error: error.message }, `${this.taskName} stopped: ${error.message}`);
       }
     }
     if (retry) {
       try { await this.gameHealth.waitUp(signal); } catch { this._row(id, { status: 'stopped', reason: 'stopped' }); return; }
-      return this._safeRun(id, signal);
+      return this._safeRun(id, signal, relogins);
+    }
+    if (relogin) {
+      try { await sleep(this.timing.reloginMs ?? 2000, signal); } catch { this._row(id, { status: 'stopped', reason: 'stopped' }); return; }
+      return this._safeRun(id, signal, relogins + 1);
     }
   }
 
@@ -276,7 +291,7 @@ class DailyBossService extends ProvingBase {
           this._row(id, { status: 'login' });
           const session = await this.sessions.get(account, { owner: 'daily-boss' });
           userId = session.userId;
-          sim = await GameSocket.open({ createSocket: this.createSocket, path: SIM_PATH, cookie: session.cookieHeader, signal });
+          sim = await GameSocket.open({ createSocket: this.createSocket, path: SIM_PATH, cookie: session.cookieHeader, userId, signal });
         }
         this._row(id, { status: 'starting' });
         await matchStartSlot(signal, this.timing.startGapMs);
@@ -284,6 +299,7 @@ class DailyBossService extends ProvingBase {
         if (!r?.success) {
           const msg = String(r?.error || r?.message || 'refused');
           if (NO_ATTEMPTS.test(msg)) break;
+          if (NOT_LOGGED_IN.test(msg)) throw notLoggedInError(msg);
           const inj = await handleInjury(id, msg, 'Daily Boss');
           if (inj === false) throw new InjuredError(msg);
           if (inj === true) continue;
@@ -386,7 +402,7 @@ class EliteAscentService extends ProvingBase {
   async _account(id, signal) {
     const account = this.store.getAccounts().find(a => a.id === id);
     this._row(id, { status: 'login' });
-    const { gs, session } = await this._main(account, signal);
+    const { gs, session, borrowed } = await this._main(account, signal);
     const userId = session.userId;
     let sim = null;
     let failures = 0;
@@ -395,7 +411,7 @@ class EliteAscentService extends ProvingBase {
       this._row(id, { left: info.left, floor: info.floor, floorStart: info.floor });
       if (info.completed) { this._row(id, { status: 'done', reason: 'completed' }); return; }
       await this._waitOtherMatch(id, userId, signal);
-      sim = await GameSocket.open({ createSocket: this.createSocket, path: SIM_PATH, cookie: session.cookieHeader, signal });
+      sim = await GameSocket.open({ createSocket: this.createSocket, path: SIM_PATH, cookie: session.cookieHeader, userId, signal });
       while (info.left == null || info.left > 0) {
         if (!info.enemyId) throw new Error(`Floor ${info.floor} could not be read.`);
         this._row(id, { status: 'starting', enemy: info.enemy });
@@ -404,6 +420,7 @@ class EliteAscentService extends ProvingBase {
         if (!r?.success) {
           const msg = String(r?.error || r?.message || 'refused');
           if (NO_ATTEMPTS.test(msg) && !/floor/i.test(msg)) break;
+          if (NOT_LOGGED_IN.test(msg)) throw notLoggedInError(msg);
           const inj = await handleInjury(id, msg, 'Elite Ascent');
           if (inj === false) throw new InjuredError(msg);
           if (inj === true) continue;
@@ -430,7 +447,8 @@ class EliteAscentService extends ProvingBase {
       }
     } finally {
       try { sim?.close(); } catch {}
-      try { gs.close(); } catch {}
+      // a borrowed connection belongs to the service that registered it (closing it signed that one out)
+      if (!borrowed) { try { gs.close(); } catch {} }
     }
     this._row(id, { status: this.run.accounts[id].played ? 'done' : 'noAttempts', left: 0 });
   }
@@ -757,12 +775,13 @@ class ProfessionalService extends ProvingBase {
           continue;
         }
         await this._waitOtherMatch(id, userId, signal);
-        if (!sim) sim = await GameSocket.open({ createSocket: this.createSocket, path: SIM_PATH, cookie: session.cookieHeader, signal });
+        if (!sim) sim = await GameSocket.open({ createSocket: this.createSocket, path: SIM_PATH, cookie: session.cookieHeader, userId, signal });
         this._row(id, { status: 'starting', enemy: opponent.name });
         await matchStartSlot(signal, this.timing.startGapMs);
         const r = await sim.ack({ hof: 'playHOFMatch', honor: 'playHonorWayMatch', legacy: 'playLegacyWayMatch' }[info.stage] || 'playProfessionalMatch', payload, { signal, timeoutMs: 20000 });
         if (!r?.success) {
           const msg = String(r?.error || r?.message || 'refused');
+          if (NOT_LOGGED_IN.test(msg)) throw notLoggedInError(msg);
           const inj = await handleInjury(id, msg, 'Professional');
           if (inj === false) throw new InjuredError(msg);
           if (inj === true) continue;
