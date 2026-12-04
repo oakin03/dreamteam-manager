@@ -1,19 +1,7 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-04T19:08:32.835Z",
+  "updatedAt": "2026-12-04T19:13:09.239Z",
   "questions": {
-    "which team has the longest active playoff streak": {
-      "question": "Which team has the longest active playoff streak?",
-      "options": {
-        "A": "Boston Celtics",
-        "B": "Milwaukee Bucks",
-        "C": "Philadelphia 76ers",
-        "D": "Phoenix Suns"
-      },
-      "answerText": "Philadelphia 76ers",
-      "learnedAt": "2026-12-04T17:09:29.012Z",
-      "seen": 3217
-    },
     "how long is an nba shot clock": {
       "question": "How long is an NBA shot clock?",
       "options": {
@@ -22,297 +10,7 @@
         "C": "30 seconds",
         "D": "35 seconds"
       },
-      "answerText": "24 seconds",
-      "learnedAt": "2026-12-04T17:09:29.307Z",
-      "seen": 3120
-    },
-    "who won the 2023 nba mvp award": {
-      "question": "Who won the 2023 NBA MVP award?",
-      "options": {
-        "A": "Giannis Antetokounmpo",
-        "B": "Joel Embiid",
-        "C": "Nikola Jokic",
-        "D": "Jayson Tatum"
-      },
-      "answerText": "Joel Embiid",
-      "learnedAt": "2026-12-04T17:09:29.013Z",
-      "seen": 3053
-    },
-    "which teams mascot is named benny the bull": {
-      "question": "Which team's mascot is named 'Benny the Bull'?",
-      "options": {
-        "A": "Houston Rockets",
-        "B": "Chicago Bulls",
-        "C": "Milwaukee Bucks",
-        "D": "Dallas Mavericks"
-      },
-      "answerText": "Chicago Bulls",
-      "learnedAt": "2026-12-04T17:09:28.568Z",
-      "seen": 3065
-    },
-    "which player has the most career tripledoubles": {
-      "question": "Which player has the most career triple-doubles?",
-      "options": {
-        "A": "Oscar Robertson",
-        "B": "Russell Westbrook",
-        "C": "Magic Johnson",
-        "D": "LeBron James"
-      },
-      "answerText": "Russell Westbrook",
-      "learnedAt": "2026-12-04T17:09:29.004Z",
-      "seen": 3082
-    },
-    "who is the current nba commissioner": {
-      "question": "Who is the current NBA Commissioner?",
-      "options": {
-        "A": "David Stern",
-        "B": "Roger Goodell",
-        "C": "Adam Silver",
-        "D": "Rob Manfred"
-      },
-      "answerText": "Adam Silver",
-      "learnedAt": "2026-12-04T17:09:28.623Z",
-      "seen": 3088
-    },
-    "what is the distance of the nba 3point line at the top of the arc": {
-      "question": "What is the distance of the NBA 3-point line at the top of the arc?",
-      "options": {
-        "A": "22 feet",
-        "B": "23 feet 9 inches",
-        "C": "24 feet",
-        "D": "25 feet"
-      },
-      "answerText": "23 feet 9 inches",
-      "learnedAt": "2026-12-04T17:09:28.568Z",
-      "seen": 3023
-    },
-    "which team has won the most nba championships": {
-      "question": "Which team has won the most NBA championships?",
-      "options": {
-        "A": "Los Angeles Lakers",
-        "B": "Boston Celtics",
-        "C": "Chicago Bulls",
-        "D": "Golden State Warriors"
-      },
-      "answerText": "Boston Celtics",
-      "learnedAt": "2026-12-04T17:09:28.623Z",
-      "seen": 3144
-    },
-    "who was the 1 overall pick in the 2023 nba draft": {
-      "question": "Who was the #1 overall pick in the 2023 NBA Draft?",
-      "options": {
-        "A": "Scoot Henderson",
-        "B": "Brandon Miller",
-        "C": "Victor Wembanyama",
-        "D": "Amen Thompson"
-      },
-      "answerText": "Victor Wembanyama",
-      "learnedAt": "2026-12-04T17:09:29.308Z",
-      "seen": 3116
-    },
-    "how many teams are currently in the nba": {
-      "question": "How many teams are currently in the NBA?",
-      "options": {
-        "A": "28",
-        "B": "30",
-        "C": "32",
-        "D": "34"
-      },
-      "answerText": "30",
-      "learnedAt": "2026-12-04T17:09:28.807Z",
-      "seen": 3063
-    },
-    "which team is known as the lake show": {
-      "question": "Which team is known as 'The Lake Show'?",
-      "options": {
-        "A": "Miami Heat",
-        "B": "Los Angeles Lakers",
-        "C": "Minnesota Timberwolves",
-        "D": "Utah Jazz"
-      },
-      "answerText": "Los Angeles Lakers",
-      "learnedAt": "2026-12-04T17:09:28.813Z",
-      "seen": 3104
-    },
-    "the spurs play in which texas city": {
-      "question": "The Spurs play in which Texas city?",
-      "options": {
-        "A": "Houston",
-        "B": "Dallas",
-        "C": "San Antonio",
-        "D": "Austin"
-      },
-      "answerText": "San Antonio",
-      "learnedAt": "2026-12-04T17:09:29.308Z",
-      "seen": 3117
-    },
-    "who is the nbas alltime leading scorer": {
-      "question": "Who is the NBA's all-time leading scorer?",
-      "options": {
-        "A": "Karl Malone",
-        "B": "LeBron James",
-        "C": "Kobe Bryant",
-        "D": "Michael Jordan"
-      },
-      "answerText": "LeBron James",
-      "learnedAt": "2026-12-04T17:09:29.308Z",
-      "seen": 3153
-    },
-    "which team was formerly known as the seattle supersonics": {
-      "question": "Which team was formerly known as the Seattle SuperSonics?",
-      "options": {
-        "A": "Portland Trail Blazers",
-        "B": "Oklahoma City Thunder",
-        "C": "Memphis Grizzlies",
-        "D": "New Orleans Pelicans"
-      },
-      "answerText": "Oklahoma City Thunder",
-      "learnedAt": "2026-12-04T17:09:28.362Z",
-      "seen": 3124
-    },
-    "which player has won the most nba mvp awards": {
-      "question": "Which player has won the most NBA MVP awards?",
-      "options": {
-        "A": "Michael Jordan",
-        "B": "LeBron James",
-        "C": "Kareem Abdul-Jabbar",
-        "D": "Magic Johnson"
-      },
-      "answerText": "Kareem Abdul-Jabbar",
-      "learnedAt": "2026-12-04T17:09:27.860Z",
-      "seen": 3092
-    },
-    "how many timeouts does each team get in regulation": {
-      "question": "How many timeouts does each team get in regulation?",
-      "options": {
-        "A": "5",
-        "B": "6",
-        "C": "7",
-        "D": "8"
-      },
-      "answerText": "7",
-      "learnedAt": "2026-12-04T17:09:29.698Z",
-      "seen": 3150
-    },
-    "who holds the record for most assists in a single game": {
-      "question": "Who holds the record for most assists in a single game?",
-      "options": {
-        "A": "Magic Johnson",
-        "B": "Steve Nash",
-        "C": "Scott Skiles",
-        "D": "John Stockton"
-      },
-      "answerText": "Scott Skiles",
-      "learnedAt": "2026-12-04T17:09:28.934Z",
-      "seen": 3098
-    },
-    "who holds the record for most points scored in a single nba game": {
-      "question": "Who holds the record for most points scored in a single NBA game?",
-      "options": {
-        "A": "Kobe Bryant",
-        "B": "Michael Jordan",
-        "C": "Wilt Chamberlain",
-        "D": "LeBron James"
-      },
-      "answerText": "Wilt Chamberlain",
-      "learnedAt": "2026-12-04T17:09:28.624Z",
-      "seen": 3122
-    },
-    "which team won the first nba championship": {
-      "question": "Which team won the first NBA championship?",
-      "options": {
-        "A": "Minneapolis Lakers",
-        "B": "Philadelphia Warriors",
-        "C": "Boston Celtics",
-        "D": "New York Knicks"
-      },
-      "answerText": "Philadelphia Warriors",
-      "learnedAt": "2026-12-04T17:09:28.707Z",
-      "seen": 3079
-    },
-    "what team drafted kobe bryant": {
-      "question": "What team drafted Kobe Bryant?",
-      "options": {
-        "A": "Los Angeles Lakers",
-        "B": "Charlotte Hornets",
-        "C": "Philadelphia 76ers",
-        "D": "New Jersey Nets"
-      },
-      "answerText": "Charlotte Hornets",
-      "learnedAt": "2026-12-04T17:09:28.362Z",
-      "seen": 3155
-    },
-    "how many seconds does a team have to advance the ball past halfcourt": {
-      "question": "How many seconds does a team have to advance the ball past half-court?",
-      "options": {
-        "A": "5 seconds",
-        "B": "8 seconds",
-        "C": "10 seconds",
-        "D": "12 seconds"
-      },
-      "answerText": "8 seconds",
-      "learnedAt": "2026-12-04T17:09:28.644Z",
-      "seen": 3215
-    },
-    "what is the record for most 3pointers made in a single season": {
-      "question": "What is the record for most 3-pointers made in a single season?",
-      "options": {
-        "A": "Stephen Curry",
-        "B": "Klay Thompson",
-        "C": "Ray Allen",
-        "D": "James Harden"
-      },
-      "answerText": "Stephen Curry",
-      "learnedAt": "2026-12-04T17:09:28.624Z",
-      "seen": 3136
-    },
-    "what is the maximum number of players on an nba roster": {
-      "question": "What is the maximum number of players on an NBA roster?",
-      "options": {
-        "A": "12",
-        "B": "15",
-        "C": "17",
-        "D": "20"
-      },
-      "answerText": "15",
-      "learnedAt": "2026-12-04T17:09:31.111Z",
-      "seen": 3037
-    },
-    "which player has the most nba finals mvp awards": {
-      "question": "Which player has the most NBA Finals MVP awards?",
-      "options": {
-        "A": "Michael Jordan",
-        "B": "Magic Johnson",
-        "C": "Tim Duncan",
-        "D": "LeBron James"
-      },
-      "answerText": "Michael Jordan",
-      "learnedAt": "2026-12-04T17:09:28.088Z",
-      "seen": 3081
-    },
-    "which player has won the most sixth man of the year awards": {
-      "question": "Which player has won the most Sixth Man of the Year awards?",
-      "options": {
-        "A": "Jamal Crawford",
-        "B": "Lou Williams",
-        "C": "Manu Ginobili",
-        "D": "Kevin McHale"
-      },
-      "answerText": "Lou Williams",
-      "learnedAt": "2026-12-04T17:09:28.814Z",
-      "seen": 3156
-    },
-    "who is the oldest player to score 60 points in a game": {
-      "question": "Who is the oldest player to score 60+ points in a game?",
-      "options": {
-        "A": "Michael Jordan",
-        "B": "Kobe Bryant",
-        "C": "Karl Malone",
-        "D": "Dirk Nowitzki"
-      },
-      "answerText": "Kobe Bryant",
-      "learnedAt": "2026-12-04T17:09:29.308Z",
-      "seen": 3088
+      "answerText": "24 seconds"
     },
     "how long is each quarter in an nba game": {
       "question": "How long is each quarter in an NBA game?",
@@ -322,81 +20,7 @@
         "C": "15 minutes",
         "D": "20 minutes"
       },
-      "answerText": "12 minutes",
-      "learnedAt": "2026-12-04T17:09:30.181Z",
-      "seen": 3046
-    },
-    "which team holds the record for most wins in a regular season": {
-      "question": "Which team holds the record for most wins in a regular season?",
-      "options": {
-        "A": "1995-96 Chicago Bulls",
-        "B": "2015-16 Golden State Warriors",
-        "C": "1971-72 Los Angeles Lakers",
-        "D": "2016-17 Golden State Warriors"
-      },
-      "answerText": "2015-16 Golden State Warriors",
-      "learnedAt": "2026-12-04T17:09:29.945Z",
-      "seen": 3129
-    },
-    "what is the longest winning streak in nba history": {
-      "question": "What is the longest winning streak in NBA history?",
-      "options": {
-        "A": "Miami Heat",
-        "B": "Los Angeles Lakers",
-        "C": "Golden State Warriors",
-        "D": "Philadelphia 76ers"
-      },
-      "answerText": "Los Angeles Lakers",
-      "learnedAt": "2026-12-04T17:09:28.967Z",
-      "seen": 3133
-    },
-    "what is the restricted area under the basket called": {
-      "question": "What is the restricted area under the basket called?",
-      "options": {
-        "A": "The Paint",
-        "B": "The Key",
-        "C": "The Block",
-        "D": "The Arc"
-      },
-      "answerText": "The Paint",
-      "learnedAt": "2026-12-04T17:09:28.092Z",
-      "seen": 3197
-    },
-    "how many players from each team are on the court at once": {
-      "question": "How many players from each team are on the court at once?",
-      "options": {
-        "A": "4",
-        "B": "5",
-        "C": "6",
-        "D": "7"
-      },
-      "answerText": "5",
-      "learnedAt": "2026-12-04T17:09:29.013Z",
-      "seen": 3092
-    },
-    "how wide is an nba basketball court": {
-      "question": "How wide is an NBA basketball court?",
-      "options": {
-        "A": "45 feet",
-        "B": "50 feet",
-        "C": "55 feet",
-        "D": "60 feet"
-      },
-      "answerText": "50 feet",
-      "learnedAt": "2026-12-04T17:09:29.308Z",
-      "seen": 3006
-    },
-    "which team won the 2023 nba championship": {
-      "question": "Which team won the 2023 NBA Championship?",
-      "options": {
-        "A": "Miami Heat",
-        "B": "Denver Nuggets",
-        "C": "Boston Celtics",
-        "D": "Los Angeles Lakers"
-      },
-      "answerText": "Denver Nuggets",
-      "learnedAt": "2026-12-04T17:09:28.814Z",
-      "seen": 3116
+      "answerText": "12 minutes"
     },
     "how many nba teams are in california": {
       "question": "How many NBA teams are in California?",
@@ -406,105 +30,7 @@
         "C": "4",
         "D": "5"
       },
-      "answerText": "4",
-      "learnedAt": "2026-12-04T17:09:28.644Z",
-      "seen": 3080
-    },
-    "what is the miami heats home arena called": {
-      "question": "What is the Miami Heat's home arena called?",
-      "options": {
-        "A": "American Airlines Arena",
-        "B": "FTX Arena",
-        "C": "Kaseya Center",
-        "D": "Biscayne Arena"
-      },
-      "answerText": "Kaseya Center",
-      "learnedAt": "2026-12-04T17:09:28.967Z",
-      "seen": 3047
-    },
-    "what is the minimum age to enter the nba draft": {
-      "question": "What is the minimum age to enter the NBA Draft?",
-      "options": {
-        "A": "18",
-        "B": "19",
-        "C": "20",
-        "D": "21"
-      },
-      "answerText": "19",
-      "learnedAt": "2026-12-04T17:09:28.967Z",
-      "seen": 3119
-    },
-    "which player won the 2023 nba finals mvp": {
-      "question": "Which player won the 2023 NBA Finals MVP?",
-      "options": {
-        "A": "Jimmy Butler",
-        "B": "Nikola Jokic",
-        "C": "Jayson Tatum",
-        "D": "Devin Booker"
-      },
-      "answerText": "Nikola Jokic",
-      "learnedAt": "2026-12-04T17:09:28.809Z",
-      "seen": 3134
-    },
-    "which teams colors are purple and gold": {
-      "question": "Which team's colors are purple and gold?",
-      "options": {
-        "A": "Sacramento Kings",
-        "B": "Los Angeles Lakers",
-        "C": "Phoenix Suns",
-        "D": "Utah Jazz"
-      },
-      "answerText": "Los Angeles Lakers",
-      "learnedAt": "2026-12-04T17:09:27.839Z",
-      "seen": 3194
-    },
-    "the toronto raptors are the only nba team based in which country": {
-      "question": "The Toronto Raptors are the only NBA team based in which country?",
-      "options": {
-        "A": "USA",
-        "B": "Canada",
-        "C": "Mexico",
-        "D": "England"
-      },
-      "answerText": "Canada",
-      "learnedAt": "2026-12-04T17:09:28.646Z",
-      "seen": 3039
-    },
-    "what city do the thunder play in": {
-      "question": "What city do the Thunder play in?",
-      "options": {
-        "A": "Seattle",
-        "B": "Oklahoma City",
-        "C": "Portland",
-        "D": "Kansas City"
-      },
-      "answerText": "Oklahoma City",
-      "learnedAt": "2026-12-04T17:09:29.615Z",
-      "seen": 3120
-    },
-    "which team plays at the chase center": {
-      "question": "Which team plays at the Chase Center?",
-      "options": {
-        "A": "Los Angeles Clippers",
-        "B": "Sacramento Kings",
-        "C": "Golden State Warriors",
-        "D": "Phoenix Suns"
-      },
-      "answerText": "Golden State Warriors",
-      "learnedAt": "2026-12-04T17:09:28.934Z",
-      "seen": 3142
-    },
-    "which team has the most expensive arena naming rights deal": {
-      "question": "Which team has the most expensive arena naming rights deal?",
-      "options": {
-        "A": "Brooklyn Nets (Barclays)",
-        "B": "Los Angeles Lakers (Crypto.com)",
-        "C": "Golden State Warriors (Chase)",
-        "D": "Miami Heat (FTX)"
-      },
-      "answerText": "Golden State Warriors (Chase)",
-      "learnedAt": "2026-12-04T17:09:29.308Z",
-      "seen": 3028
+      "answerText": "4"
     },
     "how many personal fouls lead to disqualification in the nba": {
       "question": "How many personal fouls lead to disqualification in the NBA?",
@@ -514,33 +40,57 @@
         "C": "7",
         "D": "8"
       },
-      "answerText": "6",
-      "learnedAt": "2026-12-04T17:09:29.307Z",
-      "seen": 3059
+      "answerText": "6"
     },
-    "which team plays at madison square garden": {
-      "question": "Which team plays at Madison Square Garden?",
+    "how many players from each team are on the court at once": {
+      "question": "How many players from each team are on the court at once?",
       "options": {
-        "A": "Brooklyn Nets",
-        "B": "New York Knicks",
-        "C": "Boston Celtics",
-        "D": "Philadelphia 76ers"
+        "A": "4",
+        "B": "5",
+        "C": "6",
+        "D": "7"
       },
-      "answerText": "New York Knicks",
-      "learnedAt": "2026-12-04T17:09:28.967Z",
-      "seen": 3166
+      "answerText": "5"
     },
-    "who has the most career steals in nba history": {
-      "question": "Who has the most career steals in NBA history?",
+    "how many seconds does a team have to advance the ball past halfcourt": {
+      "question": "How many seconds does a team have to advance the ball past half-court?",
       "options": {
-        "A": "Michael Jordan",
-        "B": "Gary Payton",
-        "C": "John Stockton",
-        "D": "Jason Kidd"
+        "A": "5 seconds",
+        "B": "8 seconds",
+        "C": "10 seconds",
+        "D": "12 seconds"
       },
-      "answerText": "John Stockton",
-      "learnedAt": "2026-12-04T17:09:28.579Z",
-      "seen": 3088
+      "answerText": "8 seconds"
+    },
+    "how many teams are currently in the nba": {
+      "question": "How many teams are currently in the NBA?",
+      "options": {
+        "A": "28",
+        "B": "30",
+        "C": "32",
+        "D": "34"
+      },
+      "answerText": "30"
+    },
+    "how many timeouts does each team get in regulation": {
+      "question": "How many timeouts does each team get in regulation?",
+      "options": {
+        "A": "5",
+        "B": "6",
+        "C": "7",
+        "D": "8"
+      },
+      "answerText": "7"
+    },
+    "how wide is an nba basketball court": {
+      "question": "How wide is an NBA basketball court?",
+      "options": {
+        "A": "45 feet",
+        "B": "50 feet",
+        "C": "55 feet",
+        "D": "60 feet"
+      },
+      "answerText": "50 feet"
     },
     "in what year was the nba founded": {
       "question": "In what year was the NBA founded?",
@@ -550,9 +100,37 @@
         "C": "1955",
         "D": "1960"
       },
-      "answerText": "1946",
-      "learnedAt": "2026-12-04T17:09:28.623Z",
-      "seen": 3194
+      "answerText": "1946"
+    },
+    "the spurs play in which texas city": {
+      "question": "The Spurs play in which Texas city?",
+      "options": {
+        "A": "Houston",
+        "B": "Dallas",
+        "C": "San Antonio",
+        "D": "Austin"
+      },
+      "answerText": "San Antonio"
+    },
+    "the toronto raptors are the only nba team based in which country": {
+      "question": "The Toronto Raptors are the only NBA team based in which country?",
+      "options": {
+        "A": "USA",
+        "B": "Canada",
+        "C": "Mexico",
+        "D": "England"
+      },
+      "answerText": "Canada"
+    },
+    "what city do the thunder play in": {
+      "question": "What city do the Thunder play in?",
+      "options": {
+        "A": "Seattle",
+        "B": "Oklahoma City",
+        "C": "Portland",
+        "D": "Kansas City"
+      },
+      "answerText": "Oklahoma City"
     },
     "what happens when a game is tied after regulation": {
       "question": "What happens when a game is tied after regulation?",
@@ -562,21 +140,257 @@
         "C": "10-minute overtime",
         "D": "Best of 3 free throws"
       },
-      "answerText": "5-minute overtime",
-      "learnedAt": "2026-12-04T17:09:28.645Z",
-      "seen": 3118
+      "answerText": "5-minute overtime"
     },
-    "who was the youngest player to score 30000 career points": {
-      "question": "Who was the youngest player to score 30,000 career points?",
+    "what is the distance of the nba 3point line at the top of the arc": {
+      "question": "What is the distance of the NBA 3-point line at the top of the arc?",
       "options": {
-        "A": "Kobe Bryant",
-        "B": "LeBron James",
-        "C": "Michael Jordan",
-        "D": "Kevin Durant"
+        "A": "22 feet",
+        "B": "23 feet 9 inches",
+        "C": "24 feet",
+        "D": "25 feet"
       },
-      "answerText": "LeBron James",
-      "learnedAt": "2026-12-04T17:09:27.839Z",
-      "seen": 3172
+      "answerText": "23 feet 9 inches"
+    },
+    "what is the longest winning streak in nba history": {
+      "question": "What is the longest winning streak in NBA history?",
+      "options": {
+        "A": "Miami Heat",
+        "B": "Los Angeles Lakers",
+        "C": "Golden State Warriors",
+        "D": "Philadelphia 76ers"
+      },
+      "answerText": "Los Angeles Lakers"
+    },
+    "what is the maximum number of players on an nba roster": {
+      "question": "What is the maximum number of players on an NBA roster?",
+      "options": {
+        "A": "12",
+        "B": "15",
+        "C": "17",
+        "D": "20"
+      },
+      "answerText": "15"
+    },
+    "what is the miami heats home arena called": {
+      "question": "What is the Miami Heat's home arena called?",
+      "options": {
+        "A": "American Airlines Arena",
+        "B": "FTX Arena",
+        "C": "Kaseya Center",
+        "D": "Biscayne Arena"
+      },
+      "answerText": "Kaseya Center"
+    },
+    "what is the minimum age to enter the nba draft": {
+      "question": "What is the minimum age to enter the NBA Draft?",
+      "options": {
+        "A": "18",
+        "B": "19",
+        "C": "20",
+        "D": "21"
+      },
+      "answerText": "19"
+    },
+    "what is the record for most 3pointers made in a single season": {
+      "question": "What is the record for most 3-pointers made in a single season?",
+      "options": {
+        "A": "Stephen Curry",
+        "B": "Klay Thompson",
+        "C": "Ray Allen",
+        "D": "James Harden"
+      },
+      "answerText": "Stephen Curry"
+    },
+    "what is the restricted area under the basket called": {
+      "question": "What is the restricted area under the basket called?",
+      "options": {
+        "A": "The Paint",
+        "B": "The Key",
+        "C": "The Block",
+        "D": "The Arc"
+      },
+      "answerText": "The Paint"
+    },
+    "what team drafted kobe bryant": {
+      "question": "What team drafted Kobe Bryant?",
+      "options": {
+        "A": "Los Angeles Lakers",
+        "B": "Charlotte Hornets",
+        "C": "Philadelphia 76ers",
+        "D": "New Jersey Nets"
+      },
+      "answerText": "Charlotte Hornets"
+    },
+    "which player has the most career tripledoubles": {
+      "question": "Which player has the most career triple-doubles?",
+      "options": {
+        "A": "Oscar Robertson",
+        "B": "Russell Westbrook",
+        "C": "Magic Johnson",
+        "D": "LeBron James"
+      },
+      "answerText": "Russell Westbrook"
+    },
+    "which player has the most nba finals mvp awards": {
+      "question": "Which player has the most NBA Finals MVP awards?",
+      "options": {
+        "A": "Michael Jordan",
+        "B": "Magic Johnson",
+        "C": "Tim Duncan",
+        "D": "LeBron James"
+      },
+      "answerText": "Michael Jordan"
+    },
+    "which player has won the most nba mvp awards": {
+      "question": "Which player has won the most NBA MVP awards?",
+      "options": {
+        "A": "Michael Jordan",
+        "B": "LeBron James",
+        "C": "Kareem Abdul-Jabbar",
+        "D": "Magic Johnson"
+      },
+      "answerText": "Kareem Abdul-Jabbar"
+    },
+    "which player has won the most sixth man of the year awards": {
+      "question": "Which player has won the most Sixth Man of the Year awards?",
+      "options": {
+        "A": "Jamal Crawford",
+        "B": "Lou Williams",
+        "C": "Manu Ginobili",
+        "D": "Kevin McHale"
+      },
+      "answerText": "Lou Williams"
+    },
+    "which player won the 2023 nba finals mvp": {
+      "question": "Which player won the 2023 NBA Finals MVP?",
+      "options": {
+        "A": "Jimmy Butler",
+        "B": "Nikola Jokic",
+        "C": "Jayson Tatum",
+        "D": "Devin Booker"
+      },
+      "answerText": "Nikola Jokic"
+    },
+    "which team has the longest active playoff streak": {
+      "question": "Which team has the longest active playoff streak?",
+      "options": {
+        "A": "Boston Celtics",
+        "B": "Milwaukee Bucks",
+        "C": "Philadelphia 76ers",
+        "D": "Phoenix Suns"
+      },
+      "answerText": "Philadelphia 76ers"
+    },
+    "which team has the most expensive arena naming rights deal": {
+      "question": "Which team has the most expensive arena naming rights deal?",
+      "options": {
+        "A": "Brooklyn Nets (Barclays)",
+        "B": "Los Angeles Lakers (Crypto.com)",
+        "C": "Golden State Warriors (Chase)",
+        "D": "Miami Heat (FTX)"
+      },
+      "answerText": "Golden State Warriors (Chase)"
+    },
+    "which team has won the most nba championships": {
+      "question": "Which team has won the most NBA championships?",
+      "options": {
+        "A": "Los Angeles Lakers",
+        "B": "Boston Celtics",
+        "C": "Chicago Bulls",
+        "D": "Golden State Warriors"
+      },
+      "answerText": "Boston Celtics"
+    },
+    "which team holds the record for most wins in a regular season": {
+      "question": "Which team holds the record for most wins in a regular season?",
+      "options": {
+        "A": "1995-96 Chicago Bulls",
+        "B": "2015-16 Golden State Warriors",
+        "C": "1971-72 Los Angeles Lakers",
+        "D": "2016-17 Golden State Warriors"
+      },
+      "answerText": "2015-16 Golden State Warriors"
+    },
+    "which team is known as the lake show": {
+      "question": "Which team is known as 'The Lake Show'?",
+      "options": {
+        "A": "Miami Heat",
+        "B": "Los Angeles Lakers",
+        "C": "Minnesota Timberwolves",
+        "D": "Utah Jazz"
+      },
+      "answerText": "Los Angeles Lakers"
+    },
+    "which team plays at madison square garden": {
+      "question": "Which team plays at Madison Square Garden?",
+      "options": {
+        "A": "Brooklyn Nets",
+        "B": "New York Knicks",
+        "C": "Boston Celtics",
+        "D": "Philadelphia 76ers"
+      },
+      "answerText": "New York Knicks"
+    },
+    "which team plays at the chase center": {
+      "question": "Which team plays at the Chase Center?",
+      "options": {
+        "A": "Los Angeles Clippers",
+        "B": "Sacramento Kings",
+        "C": "Golden State Warriors",
+        "D": "Phoenix Suns"
+      },
+      "answerText": "Golden State Warriors"
+    },
+    "which team was formerly known as the seattle supersonics": {
+      "question": "Which team was formerly known as the Seattle SuperSonics?",
+      "options": {
+        "A": "Portland Trail Blazers",
+        "B": "Oklahoma City Thunder",
+        "C": "Memphis Grizzlies",
+        "D": "New Orleans Pelicans"
+      },
+      "answerText": "Oklahoma City Thunder"
+    },
+    "which team won the 2023 nba championship": {
+      "question": "Which team won the 2023 NBA Championship?",
+      "options": {
+        "A": "Miami Heat",
+        "B": "Denver Nuggets",
+        "C": "Boston Celtics",
+        "D": "Los Angeles Lakers"
+      },
+      "answerText": "Denver Nuggets"
+    },
+    "which team won the first nba championship": {
+      "question": "Which team won the first NBA championship?",
+      "options": {
+        "A": "Minneapolis Lakers",
+        "B": "Philadelphia Warriors",
+        "C": "Boston Celtics",
+        "D": "New York Knicks"
+      },
+      "answerText": "Philadelphia Warriors"
+    },
+    "which teams colors are purple and gold": {
+      "question": "Which team's colors are purple and gold?",
+      "options": {
+        "A": "Sacramento Kings",
+        "B": "Los Angeles Lakers",
+        "C": "Phoenix Suns",
+        "D": "Utah Jazz"
+      },
+      "answerText": "Los Angeles Lakers"
+    },
+    "which teams mascot is named benny the bull": {
+      "question": "Which team's mascot is named 'Benny the Bull'?",
+      "options": {
+        "A": "Houston Rockets",
+        "B": "Chicago Bulls",
+        "C": "Milwaukee Bucks",
+        "D": "Dallas Mavericks"
+      },
+      "answerText": "Chicago Bulls"
     },
     "who has the highest career free throw percentage": {
       "question": "Who has the highest career free throw percentage?",
@@ -586,9 +400,7 @@
         "C": "Stephen Curry",
         "D": "Ray Allen"
       },
-      "answerText": "Stephen Curry",
-      "learnedAt": "2026-12-04T17:09:28.568Z",
-      "seen": 3182
+      "answerText": "Stephen Curry"
     },
     "who has the most blocks in a single season": {
       "question": "Who has the most blocks in a single season?",
@@ -598,9 +410,97 @@
         "C": "Hakeem Olajuwon",
         "D": "David Robinson"
       },
-      "answerText": "Mark Eaton",
-      "learnedAt": "2026-12-04T17:09:26.828Z",
-      "seen": 3075
+      "answerText": "Mark Eaton"
+    },
+    "who has the most career steals in nba history": {
+      "question": "Who has the most career steals in NBA history?",
+      "options": {
+        "A": "Michael Jordan",
+        "B": "Gary Payton",
+        "C": "John Stockton",
+        "D": "Jason Kidd"
+      },
+      "answerText": "John Stockton"
+    },
+    "who holds the record for most assists in a single game": {
+      "question": "Who holds the record for most assists in a single game?",
+      "options": {
+        "A": "Magic Johnson",
+        "B": "Steve Nash",
+        "C": "Scott Skiles",
+        "D": "John Stockton"
+      },
+      "answerText": "Scott Skiles"
+    },
+    "who holds the record for most points scored in a single nba game": {
+      "question": "Who holds the record for most points scored in a single NBA game?",
+      "options": {
+        "A": "Kobe Bryant",
+        "B": "Michael Jordan",
+        "C": "Wilt Chamberlain",
+        "D": "LeBron James"
+      },
+      "answerText": "Wilt Chamberlain"
+    },
+    "who is the current nba commissioner": {
+      "question": "Who is the current NBA Commissioner?",
+      "options": {
+        "A": "David Stern",
+        "B": "Roger Goodell",
+        "C": "Adam Silver",
+        "D": "Rob Manfred"
+      },
+      "answerText": "Adam Silver"
+    },
+    "who is the nbas alltime leading scorer": {
+      "question": "Who is the NBA's all-time leading scorer?",
+      "options": {
+        "A": "Karl Malone",
+        "B": "LeBron James",
+        "C": "Kobe Bryant",
+        "D": "Michael Jordan"
+      },
+      "answerText": "LeBron James"
+    },
+    "who is the oldest player to score 60 points in a game": {
+      "question": "Who is the oldest player to score 60+ points in a game?",
+      "options": {
+        "A": "Michael Jordan",
+        "B": "Kobe Bryant",
+        "C": "Karl Malone",
+        "D": "Dirk Nowitzki"
+      },
+      "answerText": "Kobe Bryant"
+    },
+    "who was the 1 overall pick in the 2023 nba draft": {
+      "question": "Who was the #1 overall pick in the 2023 NBA Draft?",
+      "options": {
+        "A": "Scoot Henderson",
+        "B": "Brandon Miller",
+        "C": "Victor Wembanyama",
+        "D": "Amen Thompson"
+      },
+      "answerText": "Victor Wembanyama"
+    },
+    "who was the youngest player to score 30000 career points": {
+      "question": "Who was the youngest player to score 30,000 career points?",
+      "options": {
+        "A": "Kobe Bryant",
+        "B": "LeBron James",
+        "C": "Michael Jordan",
+        "D": "Kevin Durant"
+      },
+      "answerText": "LeBron James"
+    },
+    "who won the 2023 nba mvp award": {
+      "question": "Who won the 2023 NBA MVP award?",
+      "options": {
+        "A": "Giannis Antetokounmpo",
+        "B": "Joel Embiid",
+        "C": "Nikola Jokic",
+        "D": "Jayson Tatum"
+      },
+      "answerText": "Joel Embiid"
     }
   }
 }
