@@ -9,6 +9,7 @@ const LEVELS = [1, 2, 3, 4];
 const TEXT = {
   tr: {
     intro: 'Sentez, Kartlar sayfasında seçili ana hesabın My Player Cards kartlarıyla yapılır. X oyunculara dokunulmaz. Seviyeler sırayla (1★→2★, sonra 2★→3★…) denenir; yol üzerinde gelen ya da geri verilen kartlar da kullanılır. Bitince kartlar yeniden taranır.',
+    fast: 'Hızlı sentez', fastHint: 'Sentezler oyunun izin verdiği en kısa arayla (6 sn) gider; kartlar bir sonraki sentezi beklerken okunur. Kapatırsan eski yavaş yöntem kullanılır (her sentezden sonra 8 sn bekleme).',
     levels: 'Denenecek seviyeler', team: 'Takımlı oyuncuları sentezle', teamHint: 'Aynı oyuncudan aynı seviyede en az 4 kart varsa 4\'erli birleştirir (9 kart → 2 sentez). 1★→2★ her zaman başarılı, 2★ ve üstü %75.',
     maxedInfo: 'Dahil edilen oyuncular ({n})', maxedNone: 'Son Kartlar taramasında 5★ oyuncu yok.', name: 'İsim', teamCol: 'Takım', starsCol: 'Yıldız (aktif)',
     maxed: '5★ oyuncuların kartlarını takımsız say', maxedHint: '5★ aktifleştirilmiş oyuncuların 1–4★ kartları da takımsız oyuncu gibi birleştirilir (son Kartlar taramasındaki yıldızlara göre).',
@@ -20,6 +21,7 @@ const TEXT = {
   },
   en: {
     intro: 'Synthesis uses the My Player Cards of the main account selected on the Cards page. X players are never touched. Levels run in order (1★→2★, then 2★→3★…); cards made or given back on the way are used too. The cards are scanned again at the end.',
+    fast: 'Fast synthesis', fastHint: 'Syntheses go as close together as the game allows (6 s); the cards are read while waiting for the next one. Turn it off for the old slow way (8 s wait after every synthesis).',
     levels: 'Levels to try', team: 'Synthesize team players', teamHint: 'Combines 4 cards of the same player at the same level (9 cards → 2 syntheses). 1★→2★ always works, 2★ and up 75%.',
     maxedInfo: 'Players included ({n})', maxedNone: 'No 5★ players in the last Cards scan.', name: 'Name', teamCol: 'Team', starsCol: 'Stars (active)',
     maxed: 'Count the cards of 5★ players as No Team', maxedHint: 'The 1–4★ cards of players activated to 5★ are combined like No Team cards too (stars from the last Cards scan).',
@@ -55,7 +57,8 @@ export default function SynthesisTab({ state, t, toast }) {
   return <div className="synth">
     <div className="panel synth-intro">{x.intro}</div>
     <div className="synth-controls">
-      <div className="panel synth-levels"><b>{x.levels}</b><div className="synth-level-list">{LEVELS.map(l => <label key={l} className={levels.has(l) ? 'on' : ''}><input type="checkbox" disabled={running} checked={levels.has(l)} onChange={() => toggle(l)} /><span>{stars(l)} → {stars(l + 1)}</span></label>)}</div></div>
+      <div className="panel synth-levels"><b>{x.levels}</b><div className="synth-level-list">{LEVELS.map(l => <label key={l} className={levels.has(l) ? 'on' : ''}><input type="checkbox" disabled={running} checked={levels.has(l)} onChange={() => toggle(l)} /><span>{stars(l)} → {stars(l + 1)}</span></label>)}</div>
+        <label className="switchline synth-fast" title={x.fastHint}><input type="checkbox" disabled={running} checked={sy.fast !== false} onChange={e => api.settings.update({ synthFast: e.target.checked }).catch(err => toast(err.message, 'error'))} /><span>{x.fast}</span></label><small>{x.fastHint}</small></div>
       <div className="panel synth-action"><button className="btn primary" disabled={running || !levels.size} onClick={() => start('team')}>{x.team}</button><small>{x.teamHint}</small></div>
       <div className="panel synth-action"><button className="btn accent" disabled={running || !levels.size} onClick={() => start('noTeam')}>{x.noTeam}</button><small>{x.noTeamHint}</small>
         <label className="switchline synth-maxed" title={x.maxedHint}><input type="checkbox" disabled={running} checked={Boolean(sy.maxedAsNoTeam)} onChange={e => api.settings.update({ synthMaxedNoTeam: e.target.checked }).catch(err => toast(err.message, 'error'))} /><span>{x.maxed}</span></label>

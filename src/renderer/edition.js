@@ -8,6 +8,7 @@ export const EDITION = typeof __DT_EDITION__ !== 'undefined' ? __DT_EDITION__ : 
 export const isFull = EDITION === 'full';
 export const isPro = EDITION === 'pro';
 export const isBasic = EDITION === 'basic';
+export const isCards = EDITION === 'cards';
 
 const EXCLUDED = new Set((features.excludedByEdition && features.excludedByEdition[EDITION]) || []);
 

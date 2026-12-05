@@ -15,9 +15,17 @@ const R = require('./synthesis-rules.cjs');
 // (or given back) on the way are used too. X players are never touched.
 // The game's own page locks Synthesize for 5 s after a success, and the server answers
 // "Too many requests. Try again in N seconds" when syntheses come faster (5 in ~26 s
-// were refused on 2026-10-23). Syntheses stay 8 s apart; a "try again in N" is waited
-// out and the same cards are sent again.
+// were refused on 2026-10-23). Safe mode: syntheses stay 8 s apart; a "try again in N" is
+// waited out and the same cards are sent again.
+// Fast mode (default, user 2026-12-05): measured live on 2026-12-05 the server's cooldown is
+// 5 s after every synthesis, success or failure ("Please wait 1 second" at 4.8 s, "wait 3 s"
+// at 2.2 s after a failure, nothing at 5.8 s+ over 31 syntheses). The next synthesis goes
+// 6 s after the previous send, and the inventory read that checks a synthesis is also the
+// read that picks the next cards (it runs inside the 6 s), so every pick still comes from a
+// fresh read. ~13 s → ~6 s per synthesis; with slow reads (heavy game load) it is never
+// slower than the safe mode.
 const GAP_MS = 8000;
+const FAST_GAP_MS = 6000;
 const MAX_WAITS = 60;          // cooldown / busy answers are waited out for a long time
 const MAX_RECONNECTS = 30;     // lost socket / no reply in a row before the run gives up
 const WAIT_MS = 15000;
@@ -57,13 +65,13 @@ class SynthesisService {
     this.onDone = onDone;          // async () → Cards page rescan
     this.createSocket = createSocket;
     this.now = now;
-    this.timing = { gapMs: GAP_MS, waitMs: WAIT_MS, ...timing };
+    this.timing = { gapMs: GAP_MS, fastGapMs: FAST_GAP_MS, waitMs: WAIT_MS, ...timing };
     this.run = null;
     this.controller = null;
   }
 
   snapshot() {
-    return { running: Boolean(this.controller || this.chain), then: this.chain?.mode || null, run:this.run ? JSON.parse(JSON.stringify(this.run)) : null, summary: this.store.getSynthesisData?.()?.summary || {}, maxedAsNoTeam: this.store.getSettings?.()?.synthMaxedNoTeam === true };
+    return { running: Boolean(this.controller || this.chain), then: this.chain?.mode || null, run:this.run ? JSON.parse(JSON.stringify(this.run)) : null, summary: this.store.getSynthesisData?.()?.summary || {}, maxedAsNoTeam: this.store.getSettings?.()?.synthMaxedNoTeam === true, fast: this.store.getSettings?.()?.synthFast !== false };
   }
 
   _account() {
@@ -161,17 +169,22 @@ class SynthesisService {
     const maxed = this.store.getSettings?.()?.synthMaxedNoTeam === true
       ? new Set((this.cards?.snapshot?.()?.players || []).filter(p => !p.x && Number(p.stars) >= 5).map(p => p.playerId).filter(Boolean))
       : new Set();
+    this.fast = this.store.getSettings?.()?.synthFast !== false;
     if (this.run.mode === 'noTeam' && maxed.size) this._log(account, 'info', 'sy.maxedNoTeam', { count: maxed.size }, `The cards of ${maxed.size} 5★ player(s) count as No Team`);
     try {
       let steps = 0, drops = 0;
+      // fast mode: the inventory read right after the last synthesis (null = read now)
+      let carried = null;
       for (const level of this.run.levels) {
         this.run.level = level;
         this.onChanged();
         for (;;) {
           if (signal.aborted) throw abortError();
           if (++steps > MAX_STEPS) throw new Error('Too many syntheses in one run.');
-          let raw;
-          try {
+          let raw = carried;
+          const fresh = !carried;
+          carried = null;
+          if (!raw) try {
             raw = await this._rawInventory(signal);
           } catch (error) {
             // lost socket / no reply: reconnect and carry on (only a long streak ends the run)
@@ -190,8 +203,11 @@ class SynthesisService {
           const pick = this.run.mode === 'team'
             ? (s => s ? [s, s, s, s] : null)(R.teamCandidates(stacks, level)[0])
             : R.noTeamPick(stacks, level);
+          // a level only ends on a read made just now (a card given back can come in late)
+          if (!pick && !fresh) continue;
           if (!pick) break;
           try {
+            this._after = null;
             await this._synthesize(account, level, pick, signal, SynthesisService.counts(raw));
           } catch (error) {
             if (error?.name === 'AbortError' || !isTransient(error?.message) || ++drops > MAX_RECONNECTS) throw error;
@@ -201,7 +217,10 @@ class SynthesisService {
             try { await this._connect(signal); } catch (e2) { if (e2?.name === 'AbortError') throw e2; }
             continue;
           }
-          await sleep(this.timing.gapMs, signal);
+          if (this.fast) {
+            carried = this._after;
+            await sleep(Math.max(0, this.lastSentAt + this.timing.fastGapMs - this.now()), signal);
+          } else await sleep(this.timing.gapMs, signal);
         }
       }
     } finally {
@@ -232,6 +251,7 @@ class SynthesisService {
       const onAbort = () => { clearTimeout(timer); for (const [e, f] of handlers) sock.off(e, f); reject(abortError()); };
       for (const [e, f] of handlers) sock.on(e, f);
       signal.addEventListener('abort', onAbort, { once: true });
+      this.lastSentAt = this.now();
       sock.emit('starcard:synthesize', { userId: this.userId, selectedCards: R.selectedCards(cards) });
     });
   }
@@ -267,10 +287,13 @@ class SynthesisService {
     }
     // The inventory decides: a success adds a card one level up. If no card at
     // level+1 grew, the synthesis failed whatever the event said.
-    if (r.ok && before) {
+    // Fast mode reads after a failure too: that read picks the next cards.
+    if (before && (r.ok || this.fast)) {
       await sleep(400, signal);
-      const after = SynthesisService.counts(await this._rawInventory(signal).catch(() => null));
-      if (after.size) {
+      const afterRaw = await this._rawInventory(signal).catch(() => null);
+      this._after = afterRaw;
+      const after = SynthesisService.counts(afterRaw);
+      if (r.ok && after.size) {
         const grew = [...after].some(([k, q]) => k.endsWith(':' + (level + 1)) && q > (before.get(k) || 0));
         if (!grew) r = { ...r, ok: false, failed: true, returnedCard: r.resultCard, verified: true };
       }

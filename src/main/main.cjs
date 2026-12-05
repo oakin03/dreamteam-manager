@@ -16,6 +16,7 @@ if (!singleInstance) app.quit();
 
 const { AppStore, ensureDir } = require('./services/store.cjs');
 const credentials = require('./services/credentials.cjs');
+const { newAccountRecord } = require('./services/account-records.cjs');
 const { ActivityService } = require('./services/activity.cjs');
 const { TaskRegistry } = require('./services/task-registry.cjs');
 const { BrowserService } = require('./services/browser-service.cjs');
@@ -1514,20 +1515,9 @@ function runSignupJob(job) {
 // Adds an account (Accounts page, bulk account creation).
 function addAccountRecord(payload) {
   const accounts = store.getAccounts();
-  const id = crypto.randomUUID();
-  const account = {
-    id,
-    name: String(payload.name || payload.login || 'Account').trim(),
-    login: String(payload.login || '').trim(),
-    passwordEncrypted: credentials.encryptSecret(String(payload.password || '')),
-    selectedTaskId: payload.selectedTaskId || defaultTaskId(),
-    visibleBrowser: false,
-    taskConfig: {},
-    createdAt: new Date().toISOString(),
-    // bulk creation: registered, first steps (team, logo) not done yet
-    ...(payload.signupPending ? { signupPending: true } : {})
-  };
-  if (!account.login || !payload.password) throw new Error('Login and password are required.');
+  // the same record (and encryption) as the Kartlar edition's "Hesap ekle": account-records.cjs
+  const account = newAccountRecord(payload, { encryptSecret: credentials.encryptSecret, selectedTaskId: payload?.selectedTaskId || defaultTaskId() });
+  const id = account.id;
   accounts.push(account); store.saveAccounts(accounts);
   activity.add({ level: 'success', accountId: id, accountName: account.name, message: 'Account added.' });
   syncMcpServers();
@@ -2225,51 +2215,10 @@ app.on('second-instance', () => showMainWindow());
 
 // --- License gate (shared editions only; the full edition skips all of this) --------------------
 const { isLicensed: IS_LICENSED, EDITION: BUILD_EDITION } = require('./edition.cjs');
-let licenseClient = null;
-// The periodic check found the license gone. A short outage never lands here: the client covers it
-// with its offline grace (3 days), so this is a final answer (revoked, expired, blocked…) or a server
-// that stayed unreachable past the grace. Quitting goes through before-quit, so the services stop
-// cleanly first.
-const LICENSE_LOST_TEXT = {
-  revoked: 'Lisansınız iptal edildi.', expired: 'Lisansınızın süresi doldu.', blocked: 'Bu bilgisayar engellendi.',
-  'other-machine': 'Bu lisans başka bir bilgisayara bağlı.', 'not-found': 'Lisans bulunamadı.', edition: 'Bu lisans bu sürüm için değil.',
-  pending: 'Bu bilgisayar henüz onaylanmadı.', 'machine-limit': 'Bu lisansın cihaz sınırı dolu.',
-  offline: 'Lisans sunucusuna 3 gündür ulaşılamıyor. İnternet bağlantınızı kontrol edin.'
-};
-function onLicenseLost(status) {
-  if (status?.ok) return;
-  const why = LICENSE_LOST_TEXT[status?.reason] || 'Lisans doğrulanamadı.';
-  try { dialog.showErrorBox('DreamTeam Manager', `${why} Uygulama kapatılıyor.`); } catch {}
-  app.__reallyQuit = true;
-  app.quit();
-}
-function createLicenseWindow() {
-  const win = new BrowserWindow({
-    width: 480, height: 470, resizable: false, title: 'DreamTeam Manager', icon: ICON_PNG,
-    autoHideMenuBar: true, webPreferences: { nodeIntegration: true, contextIsolation: false }
-  });
-  win.loadFile(path.join(__dirname, 'license.html'));
-  return win;
-}
-// Returns true when the app may start. In the full edition it returns true at once.
-async function gateLicense() {
-  if (!IS_LICENSED) return true;
-  const { LicenseClient } = require('./services/license.cjs');
-  licenseClient = new LicenseClient({ app, config: require('./license-config.cjs'), edition: BUILD_EDITION });
-  ipcMain.handle('license:machine', () => licenseClient.machine);
-  const first = await licenseClient.check('validate');
-  if (first.ok) { licenseClient.startPeriodic(onLicenseLost); return true; }
-  return await new Promise(resolve => {
-    const win = createLicenseWindow();
-    let done = false;
-    ipcMain.handle('license:submit', async (_e, key) => {
-      const s = await licenseClient.activate(key, 'activate', []);
-      if (s.ok) { done = true; licenseClient.startPeriodic(onLicenseLost); try { win.close(); } catch {} resolve(true); }
-      return s;
-    });
-    win.on('closed', () => { if (!done) resolve(false); });
-  });
-}
+// The gate itself (key window, LicenseClient with this edition, periodic check, quitting when the
+// license is lost) is shared with the Kartlar edition: license-gate.cjs.
+const licenseGate = require('./license-gate.cjs').createLicenseGate({ app, ipcMain, dialog, BrowserWindow, edition: BUILD_EDITION, isLicensed: IS_LICENSED, icon: ICON_PNG });
+const gateLicense = () => licenseGate.gate();
 
 app.whenReady().then(async () => {
   if (!singleInstance) return;

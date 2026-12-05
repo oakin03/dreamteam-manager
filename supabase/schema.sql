@@ -5,7 +5,7 @@
 create table if not exists public.licenses (
   key              text primary key,
   label            text,                         -- who this key is for (your note)
-  edition          text not null default 'basic' check (edition in ('pro','basic')),
+  edition          text not null default 'basic' check (edition in ('pro','basic','cards')), -- cards = Kartlar edition (2026-12-05)
   expires_at       timestamptz,                  -- null = perpetual; a date = time-limited
   revoked          boolean not null default false,
   max_machines     int not null default 1,       -- 1 = one PC per key (anti-sharing)

@@ -6,7 +6,8 @@ const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..', 'src', 'renderer');
 const fil = JSON.parse(fs.readFileSync(path.join(root, 'i18n', 'fil.json'), 'utf8'));
-const files = ['App.jsx', ...fs.readdirSync(path.join(root, 'components')).filter(f => /\.(jsx|js)$/.test(f)).map(f => 'components/' + f)];
+// App.jsx, the Kartlar edition's CardsApp.jsx and every component
+const files = ['App.jsx', 'CardsApp.jsx', ...fs.readdirSync(path.join(root, 'components')).filter(f => /\.(jsx|js)$/.test(f)).map(f => 'components/' + f)];
 
 function blockEnd(src, start) {
   let depth = 0, q = null;

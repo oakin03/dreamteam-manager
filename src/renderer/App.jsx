@@ -38,6 +38,8 @@ import { BulkRole, bulkRoleText, roleDefs, roleOf, RolePill, RoleSelect, RoleMan
 import { SignupModal, SignupProgress, SIGNUP_TEXT } from './components/SignupPanel'; // @strip(basic)
 import { GroupedPicks, useGroupedRows, sumOf, groupAccounts, setAccountOrder, byAccountOrder, useAccountDrag } from './components/AccountGroups';
 import { MultiPick } from './components/MultiPick';
+import { Icon, Modal, StarValue, RoleBadge, MultiSelectFilter, filterPasses, progressText, ProgressValue, fmtNumber, fmtTime, starText, roleStyle, ROLE_COLOR_PALETTE, GRADE_ORDER, gradeRank } from './components/ui';
+import CardsPage from './components/CardsPage';
 
 const api = window.dreamteam;
 const clockSubscribers = new Set();
@@ -59,8 +61,6 @@ function subscribeClock(listener) {
     if (!clockSubscribers.size && clockTimer) { clearInterval(clockTimer); clockTimer = null; }
   };
 }
-const GRADE_ORDER = ['N','D-','D','D+','C-','C','C+','B-','B','B+','A-','A','A+','S-','S','S+'];
-const gradeRank = g => GRADE_ORDER.indexOf(String(g || '').toUpperCase());
 
 const TEXT = {
   tr: {
@@ -1977,95 +1977,9 @@ function scheduleText(t,s){
   return msgText(t,`sch.${s.phase}`,{count:(s.resume||[]).length},s.message||'');
 }
 // @strip-end
-function Icon({ name, size=18 }) {
-  const p = {
-    gear:<><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></>,
-    home:<><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></>,
-    chat:<><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></>,
-    calendar:<><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4M8 14h2M14 14h2M8 17h2"/></>,
-    accounts:<><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/><path d="M17 11a4 4 0 0 1 4 4v4"/></>,
-    play:<path d="M8 5l11 7-11 7z"/>, stop:<rect x="6" y="6" width="12" height="12" rx="2"/>,
-    scout:<><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/><path d="M8 11h6M11 8v6"/></>,
-    trade:<><path d="M4 7h16M4 12h16M4 17h16"/><path d="M7 4v16M17 4v16"/></>,
-    market:<><path d="M3 10h18l-2-6H5zM5 10v11h14V10M9 21v-7h6v7"/></>,
-    cards:<><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></>,
-    activity:<path d="M3 12h4l3-7 4 14 3-7h4"/>, settings:<><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></>,
-    plus:<path d="M12 5v14M5 12h14"/>, refresh:<><path d="M20 6v6h-6"/><path d="M4 18v-6h6"/><path d="M18 9a7 7 0 0 0-12-2l-2 2M6 15a7 7 0 0 0 12 2l2-2"/></>,
-    tower:<><path d="M7 21V8l5-5 5 5v13"/><path d="M4 21h16M10 21v-4h4v4M10 11h4M10 14h4"/></>,
-    cart:<><path d="M3 4h2l2.4 11h10.2L20 7H6.2"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/></>,
-    bag:<><path d="M5 8h14l-1 12H6L5 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></>,
-    external:<><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></>,
-    sword:<><path d="M14 4h6v6L10 20l-3-3z"/><path d="M5 14l5 5M4 20l2-2"/></>,
-    swap:<><path d="M4 8h13l-3-3M20 16H7l3 3"/></>, trend:<><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/><path d="M3 21h18" strokeDasharray="2 3"/></>, transfer:<><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6M13 9l3 3-3 3"/></>, chart:<><path d="M4 19h16"/><path d="M5 15l4-4 3 3 6-7"/><path d="M15 7h3v3"/></>, target:<><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".8"/></>, shirt:<path d="M8 3l4 2 4-2 5 4-3 3-2-1v12H8V9L6 10 3 7z"/>, hall:<><path d="M3 9l9-5 9 5"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/></>,
-    book:<><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5M8 7h7M8 11h7"/></>,
-    trash:<><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"/></>, folder:<path d="M3 6h7l2 2h9v11H3z"/>, chevron:<path d="M9 18l6-6-6-6"/>, grip:<><circle cx="9" cy="6" r="1.3"/><circle cx="15" cy="6" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="9" cy="18" r="1.3"/><circle cx="15" cy="18" r="1.3"/></>, trophy:<><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M9 21h6M10 17h4"/></>, star:<path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>
-  };
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{p[name]}</svg>;
-}
-
-const fmtNumber = value => value == null || value === '' || !Number.isFinite(Number(value)) ? '—' : Number(value).toLocaleString(undefined,{maximumFractionDigits:2});
 const fmtTk = value => value == null || value === '' ? '—' : /TK$/i.test(String(value).trim()) ? String(value).trim() : `${fmtNumber(value)} TK`;
 const moneyNumber = value => { const raw=String(value??'').replace(/TK/ig,'').trim().replace(/\s/g,'').replace(/\.(?=\d{3}(?:\D|$))/g,'').replace(',','.'); const n=Number(raw.replace(/[^0-9.-]/g,'')); return Number.isFinite(n)?n:null; };
 const fmtExp = stats => stats?.expCurrent != null && stats?.expMax != null ? `${fmtNumber(stats.expCurrent)} / ${fmtNumber(stats.expMax)}` : '—';
-const fmtTime = value => value ? new Date(value).toLocaleString() : '—';
-const starText = n => `${Math.max(0,Number(n||0))}★`;
-// one rating color helper for the whole app (components/RatingBadge.jsx)
-const roleStyle = role => roleColors(role?.color);
-const ROLE_COLOR_PALETTE = ['#2563eb','#7c3aed','#d97706','#0f766e','#db2777','#4f46e5','#ea580c','#475569'];
-
-function StarValue({ value }) {
-  return <span className="star-value">{starText(value)}</span>;
-}
-
-function RoleBadge({ role, compact=false }) {
-  if (!role) return null;
-  return <span className={`role-badge ${compact?'compact':''}`} style={roleStyle(role)}>{role.name}</span>;
-}
-
-// `selected` null means "All": every option is ticked, and so is All.
-// Unticking one option unticks All; unticking All leaves nothing selected.
-const filterPasses=(selected,value)=>selected==null||selected.includes(value);
-function MultiSelectFilter({ label, allLabel, options, selected, onChange, renderLabel }) {
-  const values = options.map(opt => typeof opt === 'object' ? opt.value : opt);
-  const all = selected == null || (values.length > 0 && values.every(v => selected.includes(v)));
-  const isOn = value => all || selected.includes(value);
-  const toggle = value => {
-    const current = all ? values : selected;
-    const next = current.includes(value) ? current.filter(x=>x!==value) : [...current, value];
-    onChange(values.every(v => next.includes(v)) ? null : next);
-  };
-  const names = options.filter(o => selected?.includes(typeof o === 'object' ? o.value : o)).map(o => typeof o === 'object' ? (o.text ?? o.label) : o);
-  const summary = all ? `${label}: ${allLabel}` : !selected.length ? `${label}: —` : selected.length <= 2 && names.every(n => typeof n === 'string') ? `${label}: ${names.join(', ')}` : `${label}: ${selected.length}`;
-  return <details className="multi-filter">
-    <summary>{summary}</summary>
-    <div className="multi-filter-menu">
-      <label className="multi-filter-all"><input type="checkbox" checked={all} onChange={()=>onChange(all?[]:null)}/><span>{allLabel}</span></label>
-      {options.map(opt=>{
-        const value = typeof opt === 'object' ? opt.value : opt;
-        const lbl = renderLabel ? renderLabel(opt) : (typeof opt === 'object' ? opt.label : opt);
-        return <label key={String(value)}><input type="checkbox" checked={isOn(value)} onChange={()=>toggle(value)}/><span>{lbl}</span></label>;
-      })}
-    </div>
-  </details>;
-}
-
-function progressText(progress, t) {
-  if (!progress) return '—';
-  if (progress.maxed) return '5★ MAX';
-  // Above 2★ a synthesis can fail (75%), so that target is marked.
-  const base = `${fmtNumber(progress.current)}/${fmtNumber(progress.required)} → ${progress.targetStars}★${progress.guaranteed===false?' (%75)':''}`;
-  return progress.ready ? `${base} · ${t.ready}` : base;
-}
-
-function ProgressValue({ progress, t, className='' }) {
-  const text = progressText(progress, t);
-  const parts = String(text).split(/(\d+★)/g);
-  return <span className={className}>{parts.map((part,i)=>/\d+★/.test(part)?<span className="star-value" key={i}>{part}</span>:<React.Fragment key={i}>{part}</React.Fragment>)}</span>;
-}
-
-function Modal({ title, children, onClose, width=520 }) {
-  return <div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&onClose()}><div className="modal" style={{maxWidth:width}}><div className="modal-head"><b>{title}</b><button className="icon-btn" onClick={onClose}>×</button></div>{children}</div></div>;
-}
 
 function Status({ runtime, t }) {
   const s = runtime?.status || 'stopped';
@@ -2809,120 +2723,6 @@ return <tr key={key} data-row-index={pageStart+i} className={`${selectedRowKey==
 </td><td><span className={`grade-badge ${gradeToneClass(r.grade)}`}>{r.grade||'—'}</span></td><td>{fmtTk(r.salary)}</td><td><b className="price">{fmtNumber(r.price)}</b></td><td>{r.currency}</td><td>{r.position||'—'}</td><td>{r.seller||'—'}</td><td>{r.base==null?'—':fmtTk(r.base)}</td><td className={`base-pct ${r.basePct==null?'':r.basePct<=0?'below':'above'}`}>{fmtPct(r.basePct)}</td><td>{r.value==null?'—':<span className="value-cell">{fmtTk(r.value)}{r.valueChange?<span className={r.valueChange>0?'pl-up':'pl-down'}>{r.valueChange>0?'▲':'▼'} {fmtNumber(Math.abs(r.valueChange))}</span>:null}</span>}</td><td className="actions"><BuyMenu row={r} state={state} lang={t.lang} toast={toast}/></td></tr>})}</tbody></SortTable>{!filtered.length&&<div className="empty">{t.noRows}</div>}{pageCount>1&&<div className="trade-pagination"><button className="btn ghost" disabled={visiblePage===0} onClick={()=>{setListPage(visiblePage-1);setSelectedRowKey(null)}}>‹</button><span>{visiblePage+1} / {pageCount} {t.page} · {filtered.length} {t.listings}</span><button className="btn ghost" disabled={visiblePage>=pageCount-1} onClick={()=>{setListPage(visiblePage+1);setSelectedRowKey(null)}}>›</button></div>}</div><BoughtList state={state} lang={t.lang} toast={toast} source="hall"/>{accountModal&&<TradeAccountModal t={t} current={state.tradeAccount} onClose={()=>setAccountModal(false)} refresh={refresh} toast={toast}/>} {presetModal&&<PresetEditor presets={settings.tradePresets||[]} t={t} onClose={()=>setPresetModal(false)} onSave={savePresets}/>}</div>;
 }
 
-function RoleManager({ roles, t, onClose, refresh, toast }) {
-  const [newName,setNewName]=useState('');
-  const [newColor,setNewColor]=useState(ROLE_COLOR_PALETTE[0]);
-  const update=async(role,patch)=>{try{await api.cards.updateRole(role.id,patch);await refresh()}catch(e){toast(e.message,'error')}};
-  const add=async()=>{if(!newName.trim())return;try{await api.cards.addRole(newName.trim(),newColor);setNewName('');await refresh()}catch(e){toast(e.message,'error')}};
-  const remove=async role=>{if(!confirm(`${role.name} silinsin mi?`))return;try{await api.cards.deleteRole(role.id);await refresh()}catch(e){toast(e.message,'error')}};
-  return <Modal title={t.roles} onClose={onClose} width={650}><div className="role-editor">
-    {roles.map(role=><div className="role-editor-row" key={role.id}><input defaultValue={role.name} onBlur={e=>e.target.value.trim()&&e.target.value.trim()!==role.name&&update(role,{name:e.target.value.trim()})}/><div className="role-color-area"><RoleBadge role={role}/>{!role.builtIn&&<div className="role-color-palette">{ROLE_COLOR_PALETTE.map(color=><button key={color} aria-label={color} className={role.color===color?'selected':''} style={{backgroundColor:color}} onClick={()=>update(role,{color})}/>)}</div>}</div><button className="icon-btn danger" onClick={()=>remove(role)}><Icon name="trash" size={14}/></button></div>)}
-    <div className="role-editor-row role-add-row"><input placeholder={t.addRole} value={newName} onChange={e=>setNewName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();add()}}}/><div className="role-color-palette">{ROLE_COLOR_PALETTE.map(color=><button key={color} aria-label={color} className={newColor===color?'selected':''} style={{backgroundColor:color}} onClick={()=>setNewColor(color)}/>)}</div><button className="btn primary" onClick={add}><Icon name="plus"/> {t.addRole}</button></div>
-  </div></Modal>;
-}
-
-// null = all (see MultiSelectFilter)
-const CARD_FILTERS={name:'',teams:null,stars:null,grades:null,roles:null};
-const cardLevelsText=cards=>Object.entries(cards||{}).filter(([,q])=>q>0).sort((a,b)=>a[0]-b[0]).map(([l,q])=>`L${l}×${q}`).join(' · ');
-function Cards({ state, t, refresh, toast }) {
-  const cards=state.cards||{players:[],roles:[],teams:[],trackedTeams:[],scannerReady:false,scanRuntime:{status:'idle'}};
-  const profile=state.accountProfile||{};
-  const [roleModal,setRoleModal]=useState(false);
-  const [tab,setTab]=useState('teams');
-  const [showTracked,setShowTracked]=useState(false);
-  // "hide activatable" (user 2026-11-18): a not-yet-activated player with a card above its stars leaves
-  // the team's needed list, so what each team still needs is plain
-  const [hideReady,setHideReadyRaw]=useState(()=>{try{return localStorage.getItem('cards.hideReady')==='1'}catch{return false}});
-  const setHideReady=v=>{setHideReadyRaw(v);try{localStorage.setItem('cards.hideReady',v?'1':'0')}catch{}};
-  const [filters,setFilters]=useState(CARD_FILTERS);
-  const [sort,setSort]=useState({key:'name',dir:'asc'});
-  const [selectedPlayerKeys,setSelectedPlayerKeys]=useState([]);
-  const [bulkRoleId,setBulkRoleId]=useState('');
-  const [bulkBusy,setBulkBusy]=useState(false);
-  const mainAccount=state.accounts.find(a=>a.id===profile.mainAccountId);
-  const scanRuntime=cards.scanRuntime||{};
-  const scanBusy=['starting','scanning'].includes(scanRuntime.status);
-  const activePlayers=useMemo(()=>(cards.players||[]).filter(p=>p.active!==false),[cards.players]);
-  const teamNames=[...(cards.teams||[]).map(x=>x.team).filter(Boolean),...(activePlayers.some(p=>p.noTeam)?['No Team']:[])];
-  const scanText=msgText(t,`cdstep.${scanRuntime.step}`,scanRuntime.stepParams,scanRuntime.message||t.scanningCards);
-  const teamByName=useMemo(()=>new Map((cards.teams||[]).map(x=>[x.team,x])),[cards.teams]);
-  const readyKeys=useMemo(()=>new Set(activePlayers.filter(p=>!p.noTeam&&Object.entries(p.cards||p.inventoryLevels||{}).some(([lv,q])=>Number(lv)>(Number(p.stars)||0)&&Number(q)>0)).map(p=>p.key)),[activePlayers]);
-  const teamView=team=>{if(!hideReady)return team;const blockers=(team.blockers||[]).filter(b=>!readyKeys.has(b.key));return {...team,blockers,blockerCount:blockers.length,hiddenReady:(team.blockers||[]).length-blockers.length};};
-
-  const visibleTeams=showTracked?(cards.teams||[]).filter(x=>(cards.trackedTeams||[]).includes(x.team)):(cards.teams||[]);
-  const playerRows=useMemo(()=>{
-    let out=activePlayers.filter(p=>{
-      if(filters.name&&!String(p.name||'').toLowerCase().includes(filters.name.toLowerCase()))return false;
-      if(!filterPasses(filters.teams,p.team))return false;
-      if(filters.stars!=null&&(p.noTeam||!filters.stars.includes(Number(p.stars||0))))return false;
-      if(!filterPasses(filters.grades,String(p.grade||'').toUpperCase()))return false;
-      if(filters.roles!=null&&!filters.roles.some(id=>(p.roleIds||[]).includes(id)))return false;
-      return true;
-    }).map(p=>{
-      const team=teamByName.get(p.team);
-      const blocker=team?.blockers?.find(x=>x.key===p.key);
-      return {...p,_blocker:blocker||null,_roleNames:(p.roles||[]).map(r=>r.name).join(', ')};
-    });
-    const valueFor=(p,key)=>{
-      if(key==='name'||key==='team')return String(p[key]||'').toLowerCase();
-      if(key==='grade')return gradeRank(p.grade);
-      if(key==='stars'||key==='cardCount')return Number(p[key]||0);
-      if(key==='progress')return Number(p.progress?.required||0)-Number(p.progress?.current||0);
-      if(key==='roles')return p._roleNames.toLowerCase();
-      if(key==='teamDevelopment')return p._blocker?(p._blocker.raisesTeamIfUpgraded?2:1):0;
-      return p[key];
-    };
-    out.sort((a,b)=>{let av=valueFor(a,sort.key),bv=valueFor(b,sort.key);let c=(typeof av==='number'&&typeof bv==='number')?av-bv:String(av??'').localeCompare(String(bv??''));return sort.dir==='asc'?c:-c});
-    return out;
-  },[activePlayers,filters,sort,teamByName]);
-
-  const toggleTracked=async team=>{const cur=cards.trackedTeams||[];const next=cur.includes(team)?cur.filter(x=>x!==team):[...cur,team];try{await api.cards.setTrackedTeams(next);await refresh()}catch(e){toast(e.message,'error')}};
-  // Teams a player can be given (the game's teams, not X or the Modified group).
-  const teamOptions=useMemo(()=>[...new Set(activePlayers.filter(p=>!p.noTeam&&!p.x&&p.team&&p.team!=='X').map(p=>p.team))].sort(),[activePlayers]);
-  const toggleRole=async(player,roleId)=>{const current=player.roleIds||[];const next=current.includes(roleId)?current.filter(x=>x!==roleId):[...current,roleId];try{await api.cards.setPlayerRoles(player.key,next);await refresh()}catch(e){toast(e.message,'error')}};
-  const playerKeysSignature=activePlayers.map(p=>p.key).join('|');
-  useEffect(()=>{const valid=new Set(activePlayers.map(p=>p.key));setSelectedPlayerKeys(keys=>{const next=keys.filter(k=>valid.has(k));return next.length===keys.length&&next.every((k,i)=>k===keys[i])?keys:next})},[playerKeysSignature]);
-  const selectedPlayerSet=useMemo(()=>new Set(selectedPlayerKeys),[selectedPlayerKeys]);
-  const visiblePlayerKeys=playerRows.map(p=>p.key);
-  const allVisibleSelected=visiblePlayerKeys.length>0&&visiblePlayerKeys.every(k=>selectedPlayerSet.has(k));
-  const togglePlayerSelected=key=>setSelectedPlayerKeys(keys=>keys.includes(key)?keys.filter(k=>k!==key):[...keys,key]);
-  const selectVisible=()=>setSelectedPlayerKeys(keys=>[...new Set([...keys,...visiblePlayerKeys])]);
-  const deselectVisible=()=>{const visible=new Set(visiblePlayerKeys);setSelectedPlayerKeys(keys=>keys.filter(k=>!visible.has(k)))};
-  const applyBulkRole=async mode=>{
-    if(bulkBusy||!bulkRoleId||!selectedPlayerKeys.length)return;
-    setBulkBusy(true);
-    const failed=[];
-    try{
-      for(const key of selectedPlayerKeys){
-        const player=activePlayers.find(p=>p.key===key); if(!player)continue;
-        const current=player.roleIds||[];
-        const next=mode==='add'?(current.includes(bulkRoleId)?current:[...current,bulkRoleId]):current.filter(id=>id!==bulkRoleId);
-        if(next.length===current.length&&next.every((x,i)=>x===current[i]))continue;
-        try{await api.cards.setPlayerRoles(player.key,next)}catch(e){failed.push(`${player.name||player.key}: ${e.message}`)}
-      }
-      await refresh();
-      if(failed.length)toast(`${failed.length} oyuncu: ${failed[0]}`,'error');
-      else toast(`${selectedPlayerKeys.length} oyuncu güncellendi.`,'success');
-    }finally{setBulkBusy(false)}
-  };
-  const setMain=async e=>{try{await api.accounts.setMain(e.target.value||null);await refresh()}catch(err){toast(err.message,'error')}};
-  const runRefresh=async()=>{try{await api.cards.refresh();await refresh()}catch(e){toast(e.message,'error')}};
-  const resetCards=async()=>{if(!confirm(t.resetCardsConfirm))return;try{await api.cards.reset();setFilters(CARD_FILTERS);setSelectedPlayerKeys([]);setShowTracked(false);await refresh()}catch(e){toast(e.message,'error')}};
-  const sortBy=key=>setSort(s=>({key,dir:s.key===key&&s.dir==='asc'?'desc':'asc'}));
-  const subtitle=scanBusy?scanText:(cards.updatedAt?`${t.lastUpdate}: ${fmtTime(cards.updatedAt)}`:t.scannerWaiting);
-
-  return <div className="page"><div className="page-title"><div><h1>{t.cards}</h1><span className="subtitle">{subtitle}</span></div><div className="toolbar"><select value={profile.mainAccountId||''} onChange={setMain} disabled={scanBusy}><option value="">{t.mainAccount}</option>{state.accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select><button className="btn ghost" onClick={()=>setRoleModal(true)} disabled={scanBusy}>{t.roles}</button><button className="btn danger-soft" onClick={resetCards} disabled={scanBusy}>{t.resetCards}</button><button className="btn primary" disabled={!cards.scannerReady||!mainAccount||scanBusy} title={!mainAccount?t.scannerWaiting:''} onClick={runRefresh}><Icon name="refresh"/> {scanBusy?t.scanningCards:t.refresh}</button></div></div>
-    <div className="cards-summary"><div className="panel main-card-box"><span>{t.mainAccount}</span><b>{mainAccount?.name||'—'}</b><small>{scanBusy?scanText:(cards.scannerReady?t.refresh:t.scannerWaiting)}</small></div><div className="panel main-card-box"><span>{t.players}</span><b>{activePlayers.length}</b><small>{(cards.teams||[]).length} {t.team.toLowerCase()}</small></div><div className="panel main-card-box"><span>{t.roles}</span><b>{(cards.roles||[]).length}</b><small className="inline-role-list">{cards.roles?.map(r=><RoleBadge key={r.id} role={r} compact/>)}</small></div></div>
-    <div className="cards-tabs"><button className={tab==='teams'?'active':''} onClick={()=>setTab('teams')}>{t.cardTeamsTab}</button><button className={tab==='players'?'active':''} onClick={()=>setTab('players')}>{t.cardPlayersTab}</button><button className={tab==='synthesis'?'active':''} onClick={()=>setTab('synthesis')}>{t.cardSynthesisTab}{state.synthesis?.running?' ●':''}</button><button className={tab==='activate'?'active':''} onClick={()=>setTab('activate')}>{t.cardActivateTab}{state.activate?.running?' ●':''}</button></div>{tab==='synthesis'&&<SynthesisTab state={state} t={t} toast={toast}/>}{tab==='activate'&&<ActivateTab state={state} t={t} toast={toast}/>}
-    {tab==='teams'&&<>{(cards.teams||[]).length>0?<><div className="cards-section-title"><b>{t.teamDevelopment}</b><button className={`chip ${showTracked?'active-chip':''}`} onClick={()=>setShowTracked(x=>!x)}>{t.trackedOnly}</button><button className={`chip ${hideReady?'active-chip':''}`} title={t.hideReadyHint} onClick={()=>setHideReady(!hideReady)}>{t.hideReady}</button></div><div className="team-grid">{visibleTeams.map(teamView).map(team=><div className={`team-card ${team.modified?'modified-team':''}`} key={team.team}><div className="team-main"><b>{team.modified?t.modifiedTeam:team.team}</b><strong><StarValue value={team.star}/></strong><span>{team.blockerCount} {t.teamNeeded.toLowerCase()}{team.hiddenReady?<small className="muted-text"> · {String(t.hiddenReadyN).replace('{n}',team.hiddenReady)}</small>:null}</span></div><button className={`track-star ${(cards.trackedTeams||[]).includes(team.team)?'on':''}`} onClick={()=>toggleTracked(team.team)} title={t.trackedTeams}><Icon name="star" size={15}/></button>{team.blockers?.slice(0,3).map(b=><small key={b.key}>{b.name}<InjuryMark name={b.name} />: <ProgressValue progress={b.progress} t={t}/>{b.raisesTeamIfUpgraded?` · ${t.raisesTeam}`:''}</small>)}</div>)}</div></>:<div className="panel"><div className="empty big"><Icon name="cards" size={30}/><b>{t.cardsEmpty}</b><span>{t.cardScanLater}</span></div></div>}</>}
-    {tab==='players'&&<><div className="card-player-filters"><input placeholder={t.searchName} value={filters.name} onChange={e=>setFilters({...filters,name:e.target.value})}/><MultiSelectFilter label={t.filterTeams} allLabel={t.all} options={teamNames} selected={filters.teams} onChange={teams=>setFilters({...filters,teams})}/><MultiSelectFilter label={t.filterStars} allLabel={t.all} options={[0,1,2,3,4,5].map(v=>({value:v,label:`${v}★`}))} selected={filters.stars} onChange={stars=>setFilters({...filters,stars})} renderLabel={o=><span className="star-value">{o.label}</span>}/><MultiSelectFilter label={t.filterRatings} allLabel={t.all} options={GRADE_ORDER.slice(1).reverse().map(g=>({value:g,label:g}))} selected={filters.grades} onChange={grades=>setFilters({...filters,grades})} renderLabel={o=><span className={`grade-badge mini ${gradeToneClass(o.value)}`}>{o.label}</span>}/><MultiSelectFilter label={t.filterRoles} allLabel={t.all} options={(cards.roles||[]).map(r=>({value:r.id,label:r.name,role:r}))} selected={filters.roles} onChange={roles=>setFilters({...filters,roles})} renderLabel={o=><RoleBadge role={o.role} compact/>}/><button className="chip reset-chip" onClick={()=>setFilters(CARD_FILTERS)}>{t.reset}</button></div>
-      <div className="card-selection-bar"><div className="card-selection-count"><b>{selectedPlayerKeys.length}</b> {t.selectedPlayers}<span>{playerRows.length} {t.visiblePlayers}</span></div><div className="card-selection-actions"><button className="btn ghost small" disabled={!playerRows.length} onClick={allVisibleSelected?deselectVisible:selectVisible}>{allVisibleSelected?t.deselectVisible:t.selectVisible}</button><button className="btn ghost small" disabled={!selectedPlayerKeys.length} onClick={()=>setSelectedPlayerKeys([])}>{t.clearSelection}</button><select value={bulkRoleId} onChange={e=>setBulkRoleId(e.target.value)}><option value="">{t.bulkRole}</option>{(cards.roles||[]).map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select><button className="btn primary small" disabled={bulkBusy||!bulkRoleId||!selectedPlayerKeys.length} onClick={()=>applyBulkRole('add')}>{t.addRoleSelected}</button><button className="btn danger-soft small" disabled={bulkBusy||!bulkRoleId||!selectedPlayerKeys.length} onClick={()=>applyBulkRole('remove')}>{t.removeRoleSelected}</button></div></div>
-      {playerRows.length?<div className="panel table-panel cards-table player-list-table"><SortTable><thead><tr><th className="select-col"><input type="checkbox" checked={allVisibleSelected} onChange={()=>allVisibleSelected?deselectVisible():selectVisible()} aria-label={t.selectVisible}/></th>{[['name',t.name],['team',t.team],['grade',t.rating],['stars',t.stars],['cardCount',t.cardCount],['progress',t.progress],['roles',t.roles],['teamDevelopment',t.teamDevelopment]].map(([key,label])=><th key={key} className="sortable" onClick={()=>sortBy(key)}>{label}{sort.key===key?(sort.dir==='asc'?' ↑':' ↓'):''}</th>)}</tr></thead><tbody>{playerRows.map(p=><tr key={p.key} className={selectedPlayerSet.has(p.key)?'selected-row-soft':''}><td className="select-col"><input type="checkbox" checked={selectedPlayerSet.has(p.key)} onChange={()=>togglePlayerSelected(p.key)} aria-label={p.name||p.key}/></td><td><b>{p.name||p.key}</b><InjuryMark name={p.name} /></td><td>{p.noTeam?'No Team':(p.teamName||p.team||'—')}</td><td><span className={`grade-badge ${gradeToneClass(p.grade)}`}>{p.grade||'—'}</span></td><td>{p.noTeam?'—':<StarValue value={p.stars}/>}</td><td>{fmtNumber(p.cardCount)}{cardLevelsText(p.cards)&&<small className="cell-sub">{cardLevelsText(p.cards)}</small>}</td><td><ProgressValue progress={p.progress} t={t} className={p.progress?.ready?'ready-text':''}/></td><td><div className="role-chips">{(cards.roles||[]).map(role=>{const on=(p.roleIds||[]).includes(role.id);return <button key={role.id} className={on?'on':''} style={on?roleStyle(role):undefined} onClick={()=>toggleRole(p,role.id)}>{role.name}</button>})}</div></td><td>{p._blocker?<span className={`pill ${p._blocker.raisesTeamIfUpgraded?'ok':'warn'}`}><i/>{p._blocker.raisesTeamIfUpgraded?t.raisesTeam:t.teamNeeded}</span>:'—'}</td></tr>)}</tbody></SortTable></div>:<div className="panel"><div className="empty">{t.noRows}</div></div>}
-      {(cards.hiddenRoled||[]).length>0&&<section className="hidden-roled"><h3 className="section-title">{t.hiddenRoledTitle} <small>{t.hiddenRoledHint}</small></h3><div className="panel table-panel"><SortTable><thead><tr><th>{t.players}</th><th>{t.filterTeams}</th><th>{t.hiddenLastSeen}</th><th>{t.roles}</th><th></th></tr></thead><tbody>{cards.hiddenRoled.map(p=><tr key={p.key}><td><b>{p.name}</b>{p.grade&&<span className={`grade-badge mini ${gradeToneClass(p.grade)}`}>{p.grade}</span>}{p.noCard&&<small className="cell-sub">{t.hiddenNoCard}</small>}</td><td>{p.team||'—'}</td><td>{p.lastSeenAt?new Date(p.lastSeenAt).toLocaleDateString():'—'}</td><td><div className="pl-roles">{(p.roles||[]).map(r=><button key={r.id} type="button" className="role-remove" title={t.remove||'×'} onClick={async()=>{try{await api.cards.setHiddenRoles(p.key,(p.roleIds||[]).filter(x=>x!==r.id));await refresh()}catch(e){toast(e.message,'error')}}}><RoleBadge role={r} compact/> ×</button>)}</div></td><td className="actions"><button className="btn danger-soft small" onClick={async()=>{try{await api.cards.setHiddenRoles(p.key,[]);await refresh()}catch(e){toast(e.message,'error')}}}>{t.removeAllRoles}</button></td></tr>)}</tbody></SortTable></div></section>}</>}
-    {roleModal&&<RoleManager roles={cards.roles||[]} t={t} onClose={()=>setRoleModal(false)} refresh={refresh} toast={toast}/>}
-  </div>;
-}
-
 // The game's team, or one the user gave (Auto Trade counts it; the Cards page lists
 // such players under "Değiştirilmiş"). "NONE" takes a player out of its team.
 
@@ -3079,11 +2879,11 @@ export default function App(){
   };
   return <div className="shell"><aside className="sidebar"><div className="brand"><div>DT</div><b>DreamTeam<span>Manager</span></b></div><nav>{nav.map(([head,items],gi)=><React.Fragment key={gi}>{head&&<small className="nav-group">{head}</small>}{items.map(([id,icon,label])=>{const so=id==='social'?state.social?.totals:null;const alert=so?(so.requests||0)+(so.unread||0):0;const b=navBadges[id];return <button key={id} className={page===id?'active':''} onClick={()=>startTransition(()=>setPage(id))} title={so?String(t.socialBadge||'').replace('{r}',so.requests||0).replace('{u}',so.unread||0):b?.title}><Icon name={icon}/><span className="nav-label">{label}{navRun[id]&&<i className="nav-run" aria-label={t.running}/>}</span>{alert>0?<i className="nav-badge">{alert>999?'999+':alert}</i>:so?.mail>0?<i className="nav-badge soft">!</i>:b?.n>0?<i className={`nav-badge ${b.tone}`}>{b.n>999?'999+':b.n}</i>:null}</button>})}</React.Fragment>)}</nav><StopAllButton state={state} t={t} toast={toast}/></aside><main>{state.globalPause?.active&&<div className="global-paused">⏸ {t.gpBanner} · {new Date(state.globalPause.at).toLocaleTimeString()}<button className="btn success small" onClick={()=>api.app.resumeAll().catch(e=>toast(e.message,'error'))}>▶ {t.gpResume}</button></div>}{state.gameHealth?.down&&<div className="game-down">⚠ {t.gameDown}{state.gameHealth.nextProbeAt?` · ${t.gameDownNext} ${new Date(state.gameHealth.nextProbeAt).toLocaleTimeString()}`:''} <button type="button" className="link-btn game-down-retry" onClick={()=>api.game?.probeNow?.().then(r=>{if(r?.down)toast(t.gameStillDown,'error')}).catch(e=>toast(e.message,'error'))}>{t.gameRetry}</button><small>{state.gameHealth.lastError}</small></div>}<PageBoundary key={page} lang={t.lang}>{page==='home'&&<HomePage state={state} t={t} go={setPage} msgText={msgText} toast={toast}/>} {page==='accounts'&&<Accounts state={state} t={t} refresh={refresh} toast={toast}/>}
   {page==='players'&&<PlayersPage key={'players:'+(subTab||'')} tab={subTab} state={state} t={t} toast={toast}/>} {page==='draft'&&<DraftPage state={state} t={t} toast={toast}/>}
-  {page==='autoplay'&&<AutoPlay state={state} t={t} refresh={refresh} toast={toast} go={setPage}/>} {page==='autotrade'&&<AutoTradePage state={state} t={t} refresh={refresh} toast={toast} msgText={msgText} Modal={Modal}/>} {page==='cardfactory'&&<CardFactoryPage state={state} t={t} toast={toast} msgText={msgText}/>}  {page==='market'&&<Market state={state} t={t} refresh={refresh} toast={toast}/>} {page==='tournament'&&<Tournament state={state} t={t} refresh={refresh} toast={toast}/>} {page==='trade'&&<TradingHall state={state} t={t} refresh={refresh} toast={toast}/>} {page==='cards'&&<Cards state={state} t={t} refresh={refresh} toast={toast}/>} {page==='equipment'&&<EquipmentPage state={state} t={t} toast={toast} msgText={msgText}/>} {page==='bag'&&<BagPage key={'bag:'+(subTab||'')} tab={subTab} state={state} t={t} toast={toast}/>} 
+  {page==='autoplay'&&<AutoPlay state={state} t={t} refresh={refresh} toast={toast} go={setPage}/>} {page==='autotrade'&&<AutoTradePage state={state} t={t} refresh={refresh} toast={toast} msgText={msgText} Modal={Modal}/>} {page==='cardfactory'&&<CardFactoryPage state={state} t={t} toast={toast} msgText={msgText}/>}  {page==='market'&&<Market state={state} t={t} refresh={refresh} toast={toast}/>} {page==='tournament'&&<Tournament state={state} t={t} refresh={refresh} toast={toast}/>} {page==='trade'&&<TradingHall state={state} t={t} refresh={refresh} toast={toast}/>} {page==='cards'&&<CardsPage state={state} t={t} refresh={refresh} toast={toast} msgText={msgText}/>} {page==='equipment'&&<EquipmentPage state={state} t={t} toast={toast} msgText={msgText}/>} {page==='bag'&&<BagPage key={'bag:'+(subTab||'')} tab={subTab} state={state} t={t} toast={toast}/>} 
 {page==='hunter'&&<HunterPage key={'hunter:'+(subTab||'')} tab={subTab} state={state} t={t} toast={toast} scout={<Scout state={state} t={t} refresh={refresh} toast={toast}/>}/>}{/* @strip(basic) */}
 {/*@only(basic) {page==='hunter'&&<Scout state={state} t={t} refresh={refresh} toast={toast}/>} */}
  {page==='activity'&&<Activity state={state} t={t} refresh={refresh} toast={toast}/>} {page==='settings'&&<Settings state={state} t={t} refresh={refresh} toast={toast} openGuide={()=>setPage('guide')}/>} {page==='guide'&&<GuidePage t={t}/>} 
-{page==='licenses'&&<LicensePanel/>}{/* @strip(pro,basic) */}
+{page==='licenses'&&<LicensePanel lang={t.lang}/>}{/* @strip(pro,basic) */}
   
 {page==='autobuy'&&<AutoBuyPage state={state} t={t} toast={toast}/>}{/* @strip(basic) */}
   {page==='daily'&&<DailyPage key={'daily:'+(subTab||'')} tab={subTab} state={state} t={t} toast={toast} refresh={refresh}/>} {page==='social'&&<SocialPage state={state} t={t} toast={toast}/>} {page==='tktransfer'&&<TkTransferPage state={state} t={t} toast={toast}/>} {page==='office'&&<OfficePage state={state} t={t} toast={toast}/>} </PageBoundary></main>{toastState&&<div className={`toast ${toastState.type}`}>{toastState.message}</div>}{injuredAlert&&<Modal title={t.injuredTitle} onClose={()=>setInjuredAlert(null)} width={520}><div style={{display:'grid',gap:10,fontSize:12}}><span>{t.injuredText}</span><div style={{padding:'10px 12px',border:'1px solid #f2d0cc',borderRadius:9,background:'#fff7f5',color:'#8f3128',display:'grid',gap:4}}>{injuredAlert.map(x=><span key={x.id}><b>{x.accountName||x.accountId}</b> · {(String(x.message).match(/injured starter ([^·]*)/i)||[])[1]||''}</span>)}</div><div className="modal-actions"><button className="btn ghost" onClick={()=>setInjuredAlert(null)}>{t.close}</button><button className="btn primary" onClick={()=>{setInjuredAlert(null);setPage('anesthesia')}}>{t.goAnesthesia}</button></div></div></Modal>}{alertState&&<Modal title={alertState.taskName==='Tower'?t.towerStopped:t.autoPlayStopped} onClose={()=>setAlertState(null)} width={520}><div style={{display:'grid',gap:10,fontSize:12,color:'#445067'}}><b style={{fontSize:14,color:'#b13b30'}}>{alertState.accountName||t.account}</b><span>{alertState.taskName==='Tower'?t.towerSalaryCap:t.salaryCapWarning}</span><div style={{padding:'10px 12px',border:'1px solid #f2d0cc',borderRadius:9,background:'#fff7f5',color:'#8f3128',fontWeight:700}}>{String(alertState.message||'').replace(/^Quick Play stopped:\s*/i,'')}</div><div className="modal-actions"><button className="btn primary" onClick={()=>setAlertState(null)}>{t.close}</button></div></div></Modal>}</div>;

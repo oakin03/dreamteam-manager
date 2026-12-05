@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
+import { filOf } from '../i18n-fil';
 
 // Owner license panel — FULL edition only (the build pipeline stubs this file out of pro/basic).
 // Shows who uses the app, on which device (an anonymous fingerprint + a name you type), which
@@ -6,9 +7,12 @@ import { useEffect, useState, useCallback } from 'react';
 const api = () => window.dreamteam?.licenseAdmin;
 const short = s => (s ? String(s).slice(0, 10) + '…' : '—');
 const when = s => (s ? new Date(s).toLocaleString('tr-TR') : '—');
-const EDN = { pro: 'Pro', basic: 'Düz' };
+// the Kartlar edition (only the Cards page) has its own key type (2026-12-05)
+const TEXT = { tr: { cards: 'Kartlar' }, en: { cards: 'Cards' }, get fil() { return filOf(this.en); } };
+const ednOf = lang => ({ pro: 'Pro', basic: 'Düz', cards: (TEXT[lang] || TEXT.tr).cards });
 
-export default function LicensePanel() {
+export default function LicensePanel({ lang = 'tr' }) {
+  const EDN = ednOf(lang);
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -42,7 +46,7 @@ export default function LicensePanel() {
       <b>Yeni lisans</b>
       <div className="eq-row" style={{ flexWrap: 'wrap', gap: 8 }}>
         <input placeholder="Etiket / kişi" value={form.label} onChange={e => setForm(f => ({ ...f, label: e.target.value }))} />
-        <select value={form.edition} onChange={e => setForm(f => ({ ...f, edition: e.target.value }))}><option value="basic">Düz</option><option value="pro">Pro</option></select>
+        <select value={form.edition} onChange={e => setForm(f => ({ ...f, edition: e.target.value }))}><option value="basic">Düz</option><option value="pro">Pro</option><option value="cards">{EDN.cards}</option></select>
         <label style={{ fontSize: 12 }}>Cihaz sınırı <input type="number" min="1" style={{ width: 60 }} value={form.maxMachines} onChange={e => setForm(f => ({ ...f, maxMachines: e.target.value }))} /></label>
         <label style={{ fontSize: 12 }} title="Boş = süresiz">Bitiş <input type="date" value={form.expiresAt} onChange={e => setForm(f => ({ ...f, expiresAt: e.target.value }))} /></label>
         <label className="switchline" style={{ fontSize: 12 }}><input type="checkbox" checked={form.requireApproval} onChange={e => setForm(f => ({ ...f, requireApproval: e.target.checked }))} /> Yeni cihaz onay bek: </label>

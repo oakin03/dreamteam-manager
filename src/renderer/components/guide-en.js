@@ -618,6 +618,7 @@ export const GUIDE_EN = {
         ["Count the cards of 5★ players as No Team", "When on (off by default), the 1–4★ cards of players activated to 5★ are used in the No Team synthesis too; those cards are of no use to that player any more. Stars come from the last Cards scan."],
         ["ⓘ (5★ option)", "Hover or click to see the players this option includes: name, team and active star level."],
         ["Synthesis · levels", "1★→2★ … 4★→5★; unticked levels are skipped."],
+        ["Fast synthesis", "On (default): syntheses go as close together as the game allows, one every 6 seconds; the cards are read while waiting for the next one, so every pick still comes from the current cards (about 2× the old speed). When the game says \"wait\", it waits and sends the same cards again. Off: the old slow way (8 s wait after every synthesis)."],
         ["Activate", "Activates cards player by player in the chosen stars, the highest first (the game's “activate all” is never used)."]
       ],
       rules: [
@@ -793,6 +794,25 @@ export const GUIDE_EN = {
       ],
       rules: ["Menu layout: press and drag a page to sort it or move it to another list; drag a list by its ⋮⋮ handle."], tips: [], problems: []
     },
+    // @strip-begin(pro,basic)
+    {
+      id: "licenses", icon: "🔑", name: "Licenses",
+      what: "Only in your own edition: makes the license keys of the editions you share, shows who uses them on which computer, and approves, blocks or deletes a device.",
+      steps: [
+        "Under “New license” type a label (the person's name) and choose the type: Plain (Basic), Pro or Cards.",
+        "Press “Create key”, copy the key and give it to the person."
+      ],
+      buttons: [
+        ["Cards", "The key of the separate edition that holds only the Cards page. That edition has just the Cards page (Teams, Player List, Synthesis, Activate) and an “Add account” form for the person's own accounts; no menu, Settings, Guide or Activity. Always the light look; the language follows the computer."],
+        ["Device limit / End / Approval", "How many computers the key runs on, when it ends, and whether a new computer waits for your approval."]
+      ],
+      rules: [
+        "Every key is for one edition: a Cards key does not open Pro or Basic, and their keys do not open Cards.",
+        "The Cards edition does not contain the code of the other features at all; nothing is hidden, the files are simply not in its installer."
+      ],
+      tips: [], problems: ["If a key of the “Cards” type cannot be created, the license server needs its update (the database rule and the license-admin function)."]
+    },
+    // @strip-end
     {
       id: "troubleshoot", icon: "🛟", name: "Troubleshooting",
       what: "Common situations and what to do.",

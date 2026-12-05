@@ -1,17 +1,21 @@
-// Builds a SHARED edition (pro or basic): feature-filtered, with the whole renderer + main process
+// Builds a SHARED edition (pro, basic or cards): feature-filtered, with the whole renderer + main process
 // code protected (excluded modules' code physically removed, main bytecode-compiled, renderer &
 // task scripts obfuscated, Electron fuses flipped incl. asar-integrity, license check on). The
 // user's own `npm run dist` (full edition) is untouched.
-//   node scripts/edition/build-public.cjs pro      (or basic)
+//   node scripts/edition/build-public.cjs pro      (or basic, or cards)
+// The Kartlar edition ("cards": only the Cards page) is built differently — from a whitelist of
+// files instead of the whole tree — by cards-build.cjs.
 // Output: release-public/<edition>/DreamTeamManager-<Edition>-Setup.exe
 const fs = require('fs');
 const path = require('path');
 const { spawnSync, execSync } = require('child_process');
 
 const EDITION = (process.argv[2] || 'basic').toLowerCase();
-if (!['pro', 'basic'].includes(EDITION)) { console.error('edition must be "pro" or "basic"'); process.exit(1); }
+if (!['pro', 'basic', 'cards'].includes(EDITION)) { console.error('edition must be "pro", "basic" or "cards"'); process.exit(1); }
 // --check: strip + verify + build the renderer, then stop (no obfuscation, bytecode or installer)
 const CHECK_ONLY = process.argv.includes('--check');
+// (a top-level return ends this CommonJS script here: the rest is the pro/basic build)
+if (EDITION === 'cards') return require('./cards-build.cjs')({ ROOT: require('path').resolve(__dirname, '..', '..'), CHECK_ONLY });
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const STAGE = path.join(ROOT, 'build-public', EDITION);

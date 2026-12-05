@@ -534,7 +534,17 @@ class CardsService {
       const teams = (await main.call('starcard:getTeams', { userId }, 'starcard:teams', { signal }))?.teams || [];
       if (!teams.length) throw new Error('No star card teams in the reply.');
       this._setRuntime({ step: 'inventory', stepParams: {} });
-      const inventory = (await main.call('starcard:getUserStarCards', { userId }, 'starcard:userStarCards', { timeoutMs: 30000, signal }))?.inventory || [];
+      // the inventory is the game's slowest star card read: under load (e.g. PVP on every account,
+      // 2026-12-05) one 30 s wait was not enough, so it is waited longer and asked up to 3 times
+      let inventory = null;
+      for (let attempt = 1; !inventory; attempt++) {
+        try {
+          inventory = (await main.call('starcard:getUserStarCards', { userId }, 'starcard:userStarCards', { timeoutMs: 60000, signal }))?.inventory || [];
+        } catch (error) {
+          if (error?.name === 'AbortError' || signal?.aborted || attempt >= 3 || !/No reply|timed out|timeout/i.test(String(error?.message))) throw error;
+          this._setRuntime({ step: 'inventory', stepParams: { attempt: attempt + 1 } });
+        }
+      }
       // Rosters in parallel over a few sockets (each socket answers in order).
       while (sockets.length < Math.min(this.rosterConcurrency, teams.length)) sockets.push(await open());
       const rosters = new Map();

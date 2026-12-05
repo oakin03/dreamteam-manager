@@ -618,6 +618,7 @@ export const GUIDE_TR = {
         ["5★ oyuncuların kartlarını takımsız say", "Açıkken (varsayılan kapalı) 5★ aktifleştirilmiş oyuncuların 1–4★ kartları da Takımsız birleştirmede kullanılır; bu kartların o oyuncuya artık faydası yoktur. Yıldızlar son Kartlar taramasından okunur."],
         ["ⓘ (5★ ayarı)", "Üzerine gelince ya da tıklayınca bu ayarla dahil edilen oyuncuları gösterir: isim, takım ve aktif yıldız seviyesi."],
         ["Sentez · Seviyeler", "1★→2★ … 4★→5★; işaretlenmeyen seviyeler denenmez."],
+        ["Hızlı sentez", "Açıkken (varsayılan) sentezler oyunun izin verdiği en kısa arayla, 6 saniyede bir gider; kartlar bir sonraki sentezi beklerken okunur, her seçim yine güncel kartlardan yapılır (eskisinin yaklaşık 2 katı hız). Oyun \"bekle\" derse beklenir ve aynı kartlarla tekrar gönderilir. Kapatırsan eski yavaş yöntem kullanılır (her sentezden sonra 8 sn bekleme)."],
         ["Aktive et", "Kartları oyuncu oyuncu, seçtiğin yıldızlarda en yüksekten başlayarak aktif eder (oyunun “hepsini aktif et” düğmesi kullanılmaz)."]
       ],
       rules: [
@@ -793,6 +794,25 @@ export const GUIDE_TR = {
       ],
       rules: ["Menü düzeni: sayfayı basılı tutup sürükleyerek sırala ya da başka listeye taşı; listeyi ⋮⋮ tutamacından sürükle."], tips: [], problems: []
     },
+    // @strip-begin(pro,basic)
+    {
+      id: "licenses", icon: "🔑", name: "Lisanslar",
+      what: "Yalnızca senin sürümünde: paylaştığın sürümlerin lisans anahtarlarını üretir, kimin hangi bilgisayarda kullandığını gösterir; cihazı onaylar, engeller ya da siler.",
+      steps: [
+        "“Yeni lisans”ta etiketi (kişinin adı) yaz, türü seç: Düz (Basic), Pro ya da Kartlar.",
+        "“Anahtar oluştur”a bas, çıkan anahtarı kopyalayıp kişiye ver."
+      ],
+      buttons: [
+        ["Kartlar", "Yalnızca Kartlar sayfasını içeren ayrı sürümün anahtarı. O sürümde sadece Kartlar sayfası (Takımlar, Oyuncu Listesi, Sentez, Aktive Et) ve kişinin kendi hesaplarını eklediği “Hesap ekle” vardır; menü, Ayarlar, Rehber ve Aktivite yoktur. Görünüm hep açık, dil bilgisayarın diline göre."],
+        ["Cihaz sınırı / Bitiş / Onay", "Anahtarın kaç bilgisayarda çalışacağı, ne zaman biteceği ve yeni bir bilgisayarın senin onayını bekleyip beklemeyeceği."]
+      ],
+      rules: [
+        "Her anahtar tek bir sürüm içindir: Kartlar anahtarı Pro ya da Basic'i açmaz, onların anahtarları da Kartlar'ı açmaz.",
+        "Kartlar sürümünde diğer özelliklerin kodu hiç yoktur; arayüz gizlenmiş değil, dosyalar kurulumda bulunmaz."
+      ],
+      tips: [], problems: ["“Kartlar” türüyle anahtar oluşmuyorsa lisans sunucusunun güncellenmesi gerekir (veritabanı kuralı ve license-admin fonksiyonu)."]
+    },
+    // @strip-end
     {
       id: "troubleshoot", icon: "🛟", name: "Sorun giderme",
       what: "Sık karşılaşılan durumlar ve ne yapman gerektiği.",

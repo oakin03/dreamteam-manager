@@ -55,7 +55,7 @@ function service(game) {
     getAccounts: () => [{ id: 'm', name: 'Yozgt66ers' }], getAccountProfile: () => ({ mainAccountId: 'm' }), getSettings: () => ({}),
     getSynthesisData: () => data, saveSynthesisData: v => { data = JSON.parse(JSON.stringify(v)); }
   };
-  const svc = new SynthesisService({ store, activity: { add: e => logs.push(e) }, onChanged() {}, onDone: async () => { rescans++; }, sessions: { get: async () => ({ userId: 'u', cookieHeader: 'c' }) }, createSocket: game.createSocket, timing: { gapMs: 1, transientSecs: 0.01 } });
+  const svc = new SynthesisService({ store, activity: { add: e => logs.push(e) }, onChanged() {}, onDone: async () => { rescans++; }, sessions: { get: async () => ({ userId: 'u', cookieHeader: 'c' }) }, createSocket: game.createSocket, timing: { gapMs: 1, fastGapMs: 1, transientSecs: 0.01 } });
   return { svc, logs, data: () => data, rescans: () => rescans };
 }
 
@@ -181,4 +181,41 @@ test('a temporary server error (expired database transaction) does not stop the 
   assert.equal(svc.snapshot().run.status, 'done');
   assert.equal(svc.snapshot().run.counts[1].ok, 1);
   assert.equal(game.calls.filter(c => c.event === 'starcard:synthesize').length, 2);
+});
+
+test('fast mode (default): one inventory read per synthesis, the next send waits the gap from the previous send; safe mode reads before and after', async () => {
+  const cards = [{ inv: 'a', pid: 'p1', name: 'A', level: 1, qty: 12, team: true }];
+  const fastGame = fakeGame({ cards });
+  const fast = service(fastGame);
+  fast.svc.timing.fastGapMs = 60;
+  fast.svc.start({ mode: 'team', levels: [1] });
+  await fast.svc.done;
+  const sends = fastGame.calls.filter(c => c.event === 'starcard:synthesize');
+  assert.equal(sends.length, 3);
+  assert.equal(fast.svc.snapshot().run.counts[1].ok, 3);
+  assert.equal(fast.svc.snapshot().fast, true);
+  // start read + one read after each synthesis + the confirming read that ends the level
+  assert.equal(fastGame.calls.filter(c => c.event === 'starcard:getUserStarCards').length, 1 + 3 + 1);
+
+  const safeGame = fakeGame({ cards });
+  const safe = service(safeGame);
+  safe.svc.store.getSettings = () => ({ synthFast: false });
+  safe.svc.start({ mode: 'team', levels: [1] });
+  await safe.svc.done;
+  assert.equal(safe.svc.snapshot().run.counts[1].ok, 3);
+  assert.equal(safe.svc.snapshot().fast, false);
+  assert.equal(safeGame.calls.filter(c => c.event === 'starcard:getUserStarCards').length, 3 * 2 + 1);
+});
+
+test('fast mode: syntheses are at least the gap apart, counted from each send', async () => {
+  const game = fakeGame({ cards: [{ inv: 'a', pid: 'p1', name: 'A', level: 1, qty: 12, team: true }] });
+  const { svc } = service(game);
+  svc.timing.fastGapMs = 80;
+  const at = [];
+  const orig = game.createSocket;
+  svc.createSocket = () => { const s = orig(); const e = s.emit; s.emit = (ev, p) => { if (ev === 'starcard:synthesize') at.push(Date.now()); return e(ev, p); }; return s; };
+  svc.start({ mode: 'team', levels: [1] });
+  await svc.done;
+  assert.equal(at.length, 3);
+  for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= 75, `gap ${at[i] - at[i - 1]} ms`);
 });

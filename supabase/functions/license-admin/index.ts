@@ -16,6 +16,8 @@ const json = (b: unknown, s = 200) =>
 const SERVICE_KEY = Deno.env.get("SERVICE_ROLE_KEY") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, SERVICE_KEY);
 const ADMIN = Deno.env.get("LICENSE_ADMIN_TOKEN") || "";
+// the key types a license can have (cards = the Kartlar edition, 2026-12-05)
+const EDITIONS = ["pro", "basic", "cards"];
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -34,7 +36,7 @@ Deno.serve(async (req) => {
         return json({ ok: true, licenses: licenses || [], machines: machines || [] });
       }
       case "createLicense": {
-        const row: any = { key: String(b.key).trim(), label: b.label ?? null, edition: b.edition === "pro" ? "pro" : "basic" };
+        const row: any = { key: String(b.key).trim(), label: b.label ?? null, edition: EDITIONS.includes(b.edition) ? b.edition : "basic" };
         if (b.expiresAt) row.expires_at = b.expiresAt;
         if (b.maxMachines != null) row.max_machines = Number(b.maxMachines) || 1;
         if (b.requireApproval != null) row.require_approval = Boolean(b.requireApproval);
@@ -46,6 +48,7 @@ Deno.serve(async (req) => {
         const patch: any = {};
         for (const f of ["label", "edition", "revoked", "max_machines", "require_approval", "expires_at"])
           if (b[f] !== undefined) patch[f] = b[f];
+        if (patch.edition !== undefined && !EDITIONS.includes(patch.edition)) return json({ ok: false, error: "edition" });
         const { error } = await db.from("licenses").update(patch).eq("key", b.key);
         return error ? json({ ok: false, error: error.message }) : json({ ok: true });
       }

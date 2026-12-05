@@ -184,6 +184,7 @@ Kullanıcıya görünen kurallar Rehber'de (`src/renderer/components/guide-tr.js
 - **Kartlar** (`cards-service.cjs`): `starcard:getTeams`, `getTeamRoster`, `getUserStarCards`. Roller burada tutulur.
 - **Sentez** (`synthesis-service.cjs`, `synthesis-rules.cjs`): `starcard:synthesize`. X oyunculara dokunulmaz.
   - Geçici hatalar çalışmayı durdurmaz (2026-12-03): sunucunun "Transaction already closed" (prisma) cevabı, bekleme / "Please wait" cevapları, soket kopması, `getUserStarCards` ya da sentez cevabının gelmemesi. Bekler (en çok 60 bekleme), gerekirse soketleri yeniden açar ve aynı kartlarla devam eder; üst üste 30 kopmadan sonra ya da kalıcı bir hatada (ör. başka yerde oturum açıldı) durur.
+  - **Hızlı sentez** (`synthFast`, varsayılan açık, 2026-12-05): canlı ölçüm (ana hesap, 31 sentez) — sunucunun beklemesi her sentezden sonra 5 sn, başarılı ya da başarısız fark etmez (4,8 sn'de "wait 1 second", başarısızlıktan 2,2 sn sonra "wait 3 seconds", 5,8 sn+ hiç). Sonraki sentez önceki gönderimden 6 sn sonra (`FAST_GAP_MS`) gider; sentezi doğrulayan okuma (400 ms sonra, başarısızlıkta da) bir sonraki seçimi yapan okumadır, yani okuma bekleme içinde yapılır. Seviye yalnız taze bir okumayla biter. Sentez başına ~13 sn → ~6 sn; okuma yavaşsa (yük) eski moddan yavaş olmaz. Kapalı: eski yol (önce oku, gönder, sonra oku, 8 sn bekle). Takımlı sentez canlıda 14/14 başarılı (1→2, 2→3, 3→4); No Team 2→3 %75 (başarısızlıkta 1 kart geri).
 - **Aktive et** (`activate-service.cjs`): `starcard:activateCard`.
 - **Ekipman** (`equipment-service.cjs`):
   - Olaylar: `equipment:getUserPlayerAndInventory`, `craft:*`, `refine:*`, `collection:getData`, `dismantle:dismantleMultiple`.
@@ -215,9 +216,20 @@ Kullanıcıya görünen kurallar Rehber'de (`src/renderer/components/guide-tr.js
 - **Hesap profili** (`account-profile-service.cjs`): seviye, TK, APK, TIX ve PK durumu 30 dakikada bir okunur (`PROFILE_REFRESH_MS`).
 - **Veri temizliği** (`data-cleanup.cjs`): günlük, 15 / 30 gün. Şifreler, hesaplar ve lisans asla silinmez.
 - **Lisans ve sürümler** (`license.cjs`, `supabase/`, `scripts/edition/`):
-  - Full / Pro / Basic.
+  - Full / Pro / Basic / Kartlar (`cards`).
   - Basic'te olmayacak kod `@strip(basic)` ile işaretlenir.
   - Her commit öncesi `--check`.
+  - Lisans kapısı (anahtar penceresi `license.html`, `LicenseClient` + sürüm adı, 30 dk'lık kontrol, lisans düşünce kapanma) `license-gate.cjs`'te; `main.cjs` ve `main-cards.cjs` ikisi de bunu kullanır. Full'de `isLicensed: false` → hiçbir şey yüklenmez.
+  - Yeni hesap kaydı (`services/account-records.cjs` → `newAccountRecord`): Hesaplar sayfası ve Kartlar sürümünün "Hesap ekle"si aynı kaydı ve aynı şifrelemeyi (`credentials.cjs`, Windows safeStorage) kullanır.
+- **Kartlar sürümü** (`cards`, 2026-12-05): yalnızca Kartlar sayfası (Takımlar, Oyuncu Listesi, Sentez, Aktive Et + üstteki ana hesap seçimi, Roller, Kart Verisini Sıfırla, Yenile) ve "Hesap ekle" (ad / giriş / şifre, kayıtlı hesap listesi + Sil). Menü, Hesaplar, Ayarlar, Rehber, Aktivite yok; tema hep açık, dil sistem dilinden (tr / fil / diğer en).
+  - Derleme `node scripts/edition/build-public.cjs cards [--check]` → `cards-build.cjs`. Pro/Basic gibi bütün ağacı kopyalayıp kesmez: boş bir `build-public/cards` kopyasına yalnızca `cards-whitelist.cjs` listesindeki dosyalar gelir.
+  - Ana süreç: `main-cards.cjs` (store, `AccountProfileService`, `GameSessions` yalnız HTTP girişi — Chromium yok, `CardsService`, `SynthesisService`, `ActivateService`, lisans kapısı). IPC ve durum `cards-backend.cjs` (`registerCardsIpc`, `cardsSnapshot`): `app:bootstrap|refresh|refocus`, `accounts:add|remove|set-main`, `cards:*`, `synthesis:start|stop`, `activate:start|stop|levels`, `settings:update` (yalnız `synthLevels`, `synthMaxedNoTeam`). Durum küçük: hesaplar (şifresiz), profil, kartlar, sentez, aktivasyon, bu iki ayar, sistem dili; değişince en sık 250 ms'de bir bütün olarak gönderilir. Aktivite yok: kayıtlar bellekte (son 200) ve konsolda.
+  - İlk eklenen hesap (ya da ana hesap silinmişken eklenen) ana hesap olur. İş (tarama / sentez / aktivasyon) sürerken hesap silinmez. Aynı giriş adı iki kez eklenmez.
+  - Preload `preload-cards.cjs`: yalnız yukarıdaki kanallar. Arayüz girişi `cards.html` → `cards-main.jsx` → `CardsApp.jsx` → `components/CardsPage.jsx` (Full'deki Kartlar sayfası da aynı bileşen; ortak küçük parçalar `components/ui.jsx`). `CardsPage` metinlerini kendi tablosunda tutar, `extraActions` ile Kartlar sürümünün "Hesap ekle" düğmesini alır.
+  - `vite.config.js`: `DT_EDITION=cards` → giriş `cards.html`, `fil.json` yalnız derlemedeki sayfaların İngilizce metinlerine indirilir (`scripts/edition/fil-subset.cjs`).
+  - Kontroller (derleme ve `--check`): require / import grafiği = beyaz liste (yeni bir require listeye bilerek eklenmeden derleme durur); kopyada listede olmayan dosya yok; `FORBIDDEN` (diğer servisler, sahip paneli, admin anahtarı, Chromium…) kaynakta yok; `FORBIDDEN_BUNDLE` (diğer sayfaların IPC kanalları ve metinleri) derlenmiş sayfada yok; her `.cjs` `node --check`. Test: `tests/cards-edition.test.cjs`.
+  - Koruma: sayfa obfuscate, ana süreç bytecode, `afterPack` fuse'ları (asar bütünlüğü). Paket adı `dreamteam-manager-cards` (veri `%APPDATA%/dreamteam-manager-cards`, Pro/Basic ile karışmaz), ürün adı "DreamTeam Kartlar", çıktı `release-public/cards/DreamTeamKartlar-Setup.exe`. Bağımlılık yalnız `socket.io-client` + `bytenode` (Playwright / Chromium ve görev betikleri yok).
+  - Lisans: ayrı anahtar türü `cards`. `licenses.edition` kuralı `('pro','basic','cards')` (`supabase/migrations/2026-12-05-cards-edition.sql`), `license-admin` fonksiyonu `cards`'ı kabul eder, sahip panelinde "Kartlar" seçeneği. `license` fonksiyonu değişmedi (sürümleri yalnız karşılaştırır).
 
 ## Yeni servis eklerken
 1. Kaç hesapta çalışacak, düşün. 200 sınırını (`wide.cjs`) ve oturum kuyruğunu kullan.
