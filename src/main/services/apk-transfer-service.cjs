@@ -31,6 +31,10 @@ const { eachWithSocket, eachAtOnce, WIDE } = require('./wide.cjs');
 const { pageSizeOf, pageCount, isLastPage } = require('./market-pages.cjs');
 // every account at once (user 2026-11-17: "4 er 4 er"); sockets are cheap, see wide.cjs
 const CONCURRENCY = 200;
+// The balances, listings and rosters are read WITHOUT signing in (anonymous reads by userId, checked
+// live 2026-12-06) on READ_SOCKETS shared sockets; only main, the accounts with a sale to claim and
+// the eligible sides sign in (before: all 1145 signed in first, user: "the start takes too long").
+const READ_SOCKETS = 20;
 const ACCEPT_WAIT_MS = 7000;
 const ACCEPT_TRIES = 3;
 const TRADE_BATCH = 5;
@@ -226,6 +230,47 @@ class ApkTransferService {
       await sleep((raw > 100 ? raw : raw * 1000) + 300, c.signal);
     }
   }
+  _account2(id) { return this.store.getAccounts().find(a => a.id === id) || null; }
+  async _userIdOf(id) {
+    const known = this.store.getAccountProfile?.()?.accounts?.[id]?.userId;
+    if (known) return known;
+    const account = this._account2(id);
+    if (!account) throw new Error('Account not found.');
+    return (await this.sessions.get(account, { owner: 'auto-trade' })).userId;
+  }
+  // Auto Play stops on these accounts before they sign in (resumed at the end of the run)
+  async _pause(ids) {
+    if (!ids.length || !this.pauseHelpers) return;
+    const resume = await this.pauseHelpers(ids).catch(() => null);
+    if (resume) this._helperResumes.push(resume);
+  }
+  // Balance, sales waiting and roster size of many accounts, read anonymously; a failure is tried
+  // once more at the end, then logged (the account is left out).
+  async _readAnon(ids, signal) {
+    const out = new Map();
+    let todo = [...ids];
+    for (let pass = 1; pass <= 2 && todo.length; pass++) {
+      const failed = new Map();
+      await eachWithSocket(todo, () => GameSocket.open({ createSocket: this.createSocket, path: '/socket/', signal }), async (gs, id) => {
+        if (signal?.aborted) throw abortError();
+        const userId = await this._userIdOf(id);
+        const c = { conn: gs, userId, signal, account: this._account2(id) };
+        const bal = await this._balance(c);
+        if (!Number.isFinite(bal.tk)) throw new Error('The balance could not be read.');
+        const sold = (await this._listings(c)).some(t => t.status === 'SOLD');
+        const roster = await gs.ack('getTeamOptimized', { userId }, { signal, timeoutMs: 20000 });
+        if (!roster?.players) throw new Error('The roster could not be read.');
+        out.set(id, { bal, sold, rosterTotal: R.rosterOf(roster).total });
+      }, { limit: READ_SOCKETS, onError: (id, error) => failed.set(id, error) });
+      if (signal?.aborted) throw abortError();
+      todo = [...failed.keys()];
+      if (pass === 2) for (const [id, error] of failed) {
+        this._row(id, { status: 'error', note: error.message });
+        this._log(id, 'warning', 'loginFailed', { error: error.message }, `Could not be read: ${error.message}`);
+      }
+    }
+    return out;
+  }
   async _each(ids, fn) {
     for (let i = 0; i < ids.length; i += CONCURRENCY) await Promise.all(ids.slice(i, i + CONCURRENCY).map(fn));
   }
@@ -257,9 +302,13 @@ class ApkTransferService {
   // ---------- the run ----------
   async _go(config, conns, signal) {
     const all = [config.mainId, ...config.sideIds];
-    // 1. sign in, claim the sales, read the balances
+    // 1. read every account without signing in; sign in (and claim) only main and the accounts
+    // with a sale waiting; then read the balances of those again
     this._step('claiming', { n: all.length });
-    await this._each(all, async id => {
+    const read = await this._readAnon(config.sideIds, signal);
+    const toClaim = [config.mainId, ...config.sideIds.filter(id => read.get(id)?.sold)];
+    await this._pause(toClaim.filter(id => id !== config.mainId));
+    await this._each(toClaim, async id => {
       try {
         const c = await this._conn(conns, id, signal);
         this._row(id, { status: 'claiming' });
@@ -267,14 +316,16 @@ class ApkTransferService {
         this.run.sales.push(...rows);
         const bal = await this._balance(c);
         const roster = R.rosterOf(await c.roster());
-        this._row(id, { status: 'ready', before: bal, rosterTotal: roster.total });
+        read.set(id, { bal, rosterTotal: roster.total });
       } catch (error) {
         if (error?.name === 'AbortError') throw error;
+        read.delete(id);
         this._row(id, { status: 'error', note: error.message });
         this._log(id, 'warning', 'loginFailed', { error: error.message }, `Could not be read: ${error.message}`);
       }
     });
     if (signal.aborted) throw abortError();
+    for (const [id, x] of read) this._row(id, { status: 'ready', before: x.bal, rosterTotal: x.rosterTotal });
     const main = conns.get(config.mainId);
     if (!main) throw new Error(`${this._name(config.mainId)} could not be signed in.`);
     // 2. eligible sides and their transfers
@@ -292,13 +343,21 @@ class ApkTransferService {
     for (const t of this.run.transfers) {
       if (signal.aborted) throw abortError();
       this._step('finding', { side: t.sideName, currency: t.currency, n: this.run.transfers.indexOf(t) + 1, of: this.run.transfers.length });
-      const p = await finder.next();
+      let p;
+      try { p = await finder.next(); } catch (error) {
+        if (error?.name === 'AbortError') throw error;
+        // the listings already on the market are still bought and claimed (user 2026-12-06: they
+        // stayed on the market and had to be bought by hand)
+        this._log(config.mainId, 'warning', 'findStopped', { error: error.message }, `No more cheap players: ${error.message} · the listed ones are finished`);
+        for (const x of this.run.transfers.filter(x => x.status === 'planned')) Object.assign(x, { status: 'noPlayer', error: error.message });
+        break;
+      }
       if (!p) { t.status = 'noPlayer'; t.error = 'No cheap player could be found.'; continue; }
       Object.assign(t, { player: p.name, playerId: p.id, source: p.source, salary: p.salary, status: 'listing' });
       this.onChanged();
       const r = await main.sell(p.id, t.price, t.currency).catch(error => ({ success: false, message: error.message }));
       if (!r?.success) { Object.assign(t, { status: 'listFailed', error: String(r?.message || 'refused') }); this._log(config.mainId, 'warning', 'listFailed', { name: p.name, price: t.price, currency: t.currency, error: t.error }, `${p.name} could not be listed at ${t.price} ${t.currency}: ${t.error}`); continue; }
-      const ticket = (await this._listings(main)).find(x => (x.playerId || x.player?.id) === p.id && x.status === 'LISTED' && Number(x.price) === t.price && x.paymentMode === CURRENCIES[t.currency].mode);
+      const ticket = (await this._listings(main).catch(() => [])).find(x => (x.playerId || x.player?.id) === p.id && x.status === 'LISTED' && Number(x.price) === t.price && x.paymentMode === CURRENCIES[t.currency].mode);
       Object.assign(t, { ticketId: ticket?.id || null, status: ticket ? 'listed' : 'listFailed', error: ticket ? null : 'The listing was not found after listing.' });
       this.onChanged();
       await sleep(this.timing.gapMs, signal);
@@ -309,8 +368,16 @@ class ApkTransferService {
     this._step('buying', { n: ready.length });
     const bySide = new Map();
     for (const t of ready) { if (!bySide.has(t.sideId)) bySide.set(t.sideId, []); bySide.get(t.sideId).push(t); }
-    await Promise.all([...bySide.entries()].map(async ([sideId, list]) => {
-      const c = conns.get(sideId);
+    await this._pause([...bySide.keys()].filter(id => !conns.has(id)));
+    await eachAtOnce([...bySide.entries()], async ([sideId, list]) => {
+      let c;
+      try { c = await this._conn(conns, sideId, signal); } catch (error) {
+        if (error?.name === 'AbortError') throw error;
+        for (const t of list) Object.assign(t, { status: 'buyFailed', error: error.message });
+        this._row(sideId, { status: 'error', note: error.message });
+        this._log(sideId, 'warning', 'loginFailed', { error: error.message }, `Could not be read: ${error.message}`);
+        return;
+      }
       this._row(sideId, { status: 'buying' });
       for (const t of list) {
         // the seller check: the listing must still be main's, the planned player, at the planned price
@@ -324,11 +391,16 @@ class ApkTransferService {
         if (list.length > 1) await sleep(this.timing.gapMs, signal);
       }
       this._row(sideId, { status: 'done' });
-    }));
+    });
     if (this._helpers?.players) this._log(null, 'info', 'helpers', { accounts: this._helpers.accounts, players: this._helpers.players }, `${this._helpers.players} cheap player(s) came from ${this._helpers.accounts} other account(s)`);
     // 4b. option: the players that moved to the sides come back to main by trade and become star
     // cards there (before the sales are claimed: main's socket serves one request at a time)
-    if (config.cardMoved) await this._cardMoved(config, conns, main, signal);
+    if (config.cardMoved) {
+      try { await this._cardMoved(config, conns, main, signal); } catch (error) {
+        if (error?.name === 'AbortError') throw error;
+        this._log(config.mainId, 'warning', 'findStopped', { error: error.message }, `Star cards stopped: ${error.message} · the sales are still claimed`);
+      }
+    }
     // 5. main claims the sales
     this._step('mainClaim');
     const mine = new Set(this.run.transfers.filter(t => t.status === 'bought').map(t => t.ticketId));
@@ -415,10 +487,22 @@ class ApkTransferService {
     // a spender signs a batch (its Scout, then its friends' Scouts) and trades it to main as
     // main has room; what main has no room for yet waits on the spender for the next trade
     const waiting = []; // { sp, players }
+    let mainBroke = false;
     const tradeWaiting = async () => {
       const w = waiting[0];
       const mainRoster = R.rosterOf(await main.roster());
-      const fit = w.players.slice(0, Math.max(0, R.ROSTER_MAX - mainRoster.total));
+      let fit = w.players.slice(0, Math.max(0, R.ROSTER_MAX - mainRoster.total));
+      // main pays the salaries of the players it receives: only as many as its TK covers
+      const tk = await main.funds().catch(() => NaN);
+      if (Number.isFinite(tk)) {
+        let sum = 0;
+        fit = fit.filter(p => { const s = Number(p.salary) || 0; if (sum + s > tk) return false; sum += s; return true; });
+        if (!fit.length) {
+          this._log(config.mainId, 'warning', 'mainNoTk', { tk }, `${this._name(config.mainId)} has not enough TK (${tk}) for the salary of another player · no more players from other accounts`);
+          waiting.length = 0; spenderQueue.length = 0; mainBroke = true;
+          return null;
+        }
+      }
       if (!fit.length) return null;
       this._step('trading', { spender: this._name(w.sp), n: fit.length });
       const traded = await this._trade(main, conns.get(w.sp), fit, signal);
@@ -468,6 +552,7 @@ class ApkTransferService {
       return got.length >= room; // filled its batch: it may have more
     };
     const fromSpender = async () => {
+      if (mainBroke) { spendersDone = true; return null; }
       while (waiting.length) { const p = await tradeWaiting(); if (p) return p; if (waiting.length && !pool.length) break; }
       while (spenderQueue.length) {
         const planned = this.run.transfers.filter(t => t.status === 'planned').length;

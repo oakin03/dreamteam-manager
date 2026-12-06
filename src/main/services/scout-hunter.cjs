@@ -424,9 +424,15 @@ class ScoutHunter {
   }
 
   // board owners: our accounts and every friend of them
+  // Our accounts whose role is NOT chosen are left alone, also as a friend's Scout (user 2026-12-06:
+  // the 1000 Dummy Kartc accounts were friends of working accounts, 53 of 55 waiting players were on
+  // their Scouts, and signing off their boards while TK transfer traded on them made those trades fail).
   _owners() {
-    const out = new Set(this._workIds().map(a => this._userId(a.id)).filter(Boolean));
-    for (const set of this.friendsBy.values()) for (const u of set) out.add(u);
+    const work = this._workIds();
+    const out = new Set(work.map(a => this._userId(a.id)).filter(Boolean));
+    const workSet = new Set(out);
+    const ours = new Set(this._accounts().map(a => this._userId(a.id)).filter(Boolean));
+    for (const set of this.friendsBy.values()) for (const u of set) if (!ours.has(u) || workSet.has(u)) out.add(u);
     return out;
   }
 
@@ -663,7 +669,9 @@ class ScoutHunter {
     d0.waiting = d0.waiting.filter(e => !gone.has(e.key));
     this._save(d0);
     const byOwner = new Map();
-    for (const e of due) { if (!byOwner.has(e.ownerUser)) byOwner.set(e.ownerUser, []); byOwner.get(e.ownerUser).push(e); }
+    // a waiting player on the Scout of one of our accounts whose role is no longer chosen is dropped
+    const owners = this._owners();
+    for (const e of due) { if (!owners.has(e.ownerUser)) continue; if (!byOwner.has(e.ownerUser)) byOwner.set(e.ownerUser, []); byOwner.get(e.ownerUser).push(e); }
     const tally = { signed: 0, dropped: 0, failed: 0 };
     try {
       await eachOnFewSockets([...byOwner.keys()], () => GameSocket.open({ createSocket: this.createSocket }), async (gs, ownerUser) => {

@@ -481,20 +481,29 @@ function autoTradeAttention(kind, text) {
 // PVP and Auto Buy connect the accounts to the game, so whatever runs on them
 // (Auto Play) is stopped first and started again when they are over.
 // `taskName` / `prefix` name the service in the logs (e.g. 'PVP' / 'pvp').
+// An Auto Play waiting to be started again belongs to the LAST service that paused the account
+// (2026-12-06: a TK transfer that ended was still starting Auto Play on 1000 Kartc accounts one group
+// after the other while the next TK transfer was using them → Auto Play signed in and the trades
+// failed). A newer pause takes the waiting restart over; the older one then skips that account.
+const pendingAutoPlay = new Map(); // accountId -> { r, token }
 async function pauseTasksFor(accountIds, taskName, prefix, { keepSocket = false } = {}) {
   const resume = [];
+  const token = Symbol(taskName);
   const pausedAt = Date.now(); // a user Stop after this wins over the resume below
   const name = id => store.getAccounts().find(a => a.id === id)?.name || '';
   for (const id of accountIds) {
     const worker = engine.workers.get(id);
     const prepared = engine.prepared.get(id);
     const active = worker && ['running', 'preparing', 'starting'].includes(worker.status) ? worker : prepared;
+    const waiting = pendingAutoPlay.get(id);
+    if (!active && waiting) { waiting.token = token; resume.push(waiting.r); continue; }
     if (!active) continue;
     // Auto Trade with "keep Auto Play": Quick Play over its own socket does not clash with Auto
     // Trade's connection, only the browser fallback (one game page per account) does
     if (keepSocket && worker === active && worker.status === 'running' && worker.mode !== 'browser') continue;
     resume.push({ accountId: id, taskId: active.taskId, taskName: active.taskName, visibleBrowser: Boolean(active.visibleBrowser), config: active.config || null });
   }
+  for (const r of resume) pendingAutoPlay.set(r.accountId, { r, token });
   // all of them at once (user 2026-11-12)
   await engine.stopMany(resume.map(r => r.accountId), { reason: `Stopped for ${taskName}`, quiet: true });
   for (const r of resume) activity.add({ level: 'info', accountId: r.accountId, accountName: name(r.accountId), taskName, code: `${prefix}.pausedTask`, params: { task: r.taskName || '' }, message: `${r.taskName} stopped for ${taskName}` });
@@ -519,6 +528,9 @@ async function pauseTasksFor(accountIds, taskName, prefix, { keepSocket = false 
     const since = pausedAt;
     {
       try {
+        // another service paused the account after this one: its restart is that service's now
+        if (pendingAutoPlay.get(r.accountId)?.token !== token) return;
+        pendingAutoPlay.delete(r.accountId);
         if (engine.stoppedByUserSince(r.accountId, since)) return;
         await engine.startAccount(r.accountId, r.taskId, { visibleBrowser: r.visibleBrowser, forceFresh: false, config: r.config, since });
         activity.add({ level: 'success', accountId: r.accountId, accountName: name(r.accountId), taskName, code: `${prefix}.resumedTask`, params: { task: r.taskName || '' }, message: `${r.taskName} started again` });
@@ -1381,7 +1393,8 @@ function initServices() {
   secretArena = new SecretArenaService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
   valuePredict = new ValuePredictService({ store, activity, onChanged: emitState, injuries: () => injuries?.snapshot() });
   injuries = new InjuryService({ store, activity, onChanged: emitState });
-  tkTransfer = new TkTransferService({ store, activity, sessions: gameSessions, onChanged: emitState });
+  // Auto Play stops only on a side the TK transfer signs in, while it uses it (user 2026-12-06)
+  tkTransfer = new TkTransferService({ store, activity, sessions: gameSessions, onChanged: emitState, pauseAccounts: ids => pauseTasksFor(ids, 'TK Transfer', 'tk') });
   apkTransfer = new ApkTransferService({ store, activity, sessions: gameSessions, friendNet, accountProfile, onChanged: emitState,
     // every other account may supply cheap players: Auto Trade's own accounts are skipped, the others' Auto Play is stopped only while they help
     isBusy: id => Boolean(autoTrade?.usesAccount?.(id)), pauseHelpers: ids => pauseTasksFor(ids, 'APK Transfer', 'apk') });
@@ -1994,7 +2007,8 @@ function registerIpc() {
   ipcMain.handle('tk:start', async (_event, raw) => {
     const config = tkTransfer.validate(raw || {});
     if (tkTransfer.snapshot().running) throw new Error('TK transfer is already running.');
-    const resume = await pauseTasksFor([...config.mainIds, ...config.sideIds], 'TK Transfer', 'tk');
+    // only the targets now; a side is paused when the run signs it in (tkTransfer.pauseAccounts)
+    const resume = await pauseTasksFor([...config.mainIds], 'TK Transfer', 'tk');
     tkDone = tkTransfer.runAndWait(config).catch(() => {}).finally(resume);
     return tkTransfer.snapshot();
   });
@@ -2008,7 +2022,8 @@ function registerIpc() {
   ipcMain.handle('apk:start', async (_event, raw) => {
     const config = apkTransfer.validate(raw || {});
     if (apkTransfer.snapshot().running) throw new Error('APK transfer is already running.');
-    const resume = await pauseTasksFor([...new Set([config.mainId, ...config.sideIds])], 'APK Transfer', 'apk');
+    // only main now; a side is paused when the run signs it in (pauseHelpers), user 2026-12-06
+    const resume = await pauseTasksFor([config.mainId], 'APK Transfer', 'apk');
     apkDone = apkTransfer.runAndWait(config).catch(() => {}).finally(resume);
     return apkTransfer.snapshot();
   });

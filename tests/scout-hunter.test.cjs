@@ -393,3 +393,13 @@ test('scout hunter plans: the active plan decides the wanted list; select all / 
   clearInterval(h.svc.timer);
   assert.equal(h.signed.length + h.calls.filter(c => c[0] === 'signFreeAgent').length, 0, 'p1 is not ticked in the active plan');
 });
+
+test('our accounts whose role is not chosen are not read as a friend\'s Scout', () => {
+  const { ScoutHunter } = require('../src/main/services/scout-hunter.cjs');
+  const accounts = [{ id: 'w', name: 'Work', role: 'side' }, { id: 'k', name: 'Kartc1', role: 'dummy' }];
+  const profile = { accounts: { w: { userId: 'uw' }, k: { userId: 'uk' } } };
+  const h = new ScoutHunter({ store: { getAccounts: () => accounts, getAccountProfile: () => profile, getSettings: () => ({}), saveSettings() {} }, activity: { add() {}, tally() {} }, sessions: {}, friendNet: {}, roleOf: id => accounts.find(a => a.id === id).role });
+  h._data = () => ({ workRoles: ['side'] });
+  h.friendsBy = new Map([['w', new Set(['uk', 'stranger'])]]);
+  assert.deepEqual([...h._owners()].sort(), ['stranger', 'uw']);
+});

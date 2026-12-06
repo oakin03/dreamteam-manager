@@ -1,5 +1,11 @@
 const crypto = require('crypto');
 const { TradeGameAccount, sleep, abortError } = require('./trade-game-client.cjs');
+const { GameSocket } = require('./game-socket.cjs');
+const { eachWithSocket } = require('./wide.cjs');
+// The sides' TK and listings are read WITHOUT signing in (anonymous reads by userId, checked live
+// 2026-12-06) on a few shared sockets. Signing every side in at once (1000 sockets) made 277 of them
+// time out ("Game socket connection timed out", 2026-12-06); now only the side being used signs in.
+const READ_SOCKETS = 20;
 const R = require('./trade-rules.cjs');
 
 // TK transfer (user rules 2026-10-25): moves TK from side accounts to the main account
@@ -15,7 +21,11 @@ const R = require('./trade-rules.cjs');
 // Game events: market:getMyPlayerListings / market:buyPlayer / market:settleTicket /
 // market:sellPlayer, getTeamOptimized, getUserBasicInfo, Trade Center (trade-game-client).
 const ROUND_MAX = 5;
-const BUY_GAP_MS = 3000;          // the game wants ≥ 2 s between purchases
+const BUY_GAP_MS = 2200;          // the game wants ≥ 2 s between purchases ("wait N" answers are waited out)
+// A trade the game refuses with a temporary error (2026-12-05: "Transaction already closed" ended a
+// 35-minute run) is tried again with growing waits; before each retry main's roster shows whether
+// it went through after all.
+const TRADE_TRIES = 6;
 const { pageCount } = require('./market-pages.cjs');
 const ACCEPT_WAIT_MS = 7000;
 const ACCEPT_TRIES = 3;
@@ -74,9 +84,13 @@ function ticketRow(t) {
 }
 
 class TkTransferService {
-  constructor({ store, activity, sessions, onChanged, createSocket, now = () => Date.now(), timing = {}, child = false }) {
-    Object.assign(this, { store, activity, sessions, createSocket, now, child });
-    this.deps = { store, activity, sessions, onChanged, createSocket, now, timing };
+  // pauseAccounts(ids) → resume(): Auto Play is stopped only on an account the run signs in, when
+  // it signs in (user 2026-12-06: not on all 1000 sides for the whole run), and started again as soon
+  // as the run is done with it
+  constructor({ store, activity, sessions, onChanged, createSocket, pauseAccounts = null, now = () => Date.now(), timing = {}, child = false }) {
+    Object.assign(this, { store, activity, sessions, createSocket, pauseAccounts, now, child });
+    this.deps = { store, activity, sessions, onChanged, createSocket, pauseAccounts, now, timing };
+    this._resumes = new Map();
     this.children = null; // several targets: one run each
     this.onChanged = onChanged || (() => {});
     this.timing = { buyGapMs: BUY_GAP_MS, ...timing };
@@ -91,6 +105,45 @@ class TkTransferService {
   stop() { this.controller?.abort(); for (const c of this.children || []) c.stop(); }
   _account(id) { return this.store.getAccounts().find(a => a.id === id) || null; }
   _name(id) { return this._account(id)?.name || id; }
+  // Auto Play back on an account the run is done with (never awaited: the run goes on)
+  _resume(id) {
+    const resume = this._resumes.get(id);
+    if (!resume) return;
+    this._resumes.delete(id);
+    Promise.resolve().then(resume).catch(() => {});
+  }
+  _resumeAll() { for (const id of [...this._resumes.keys()]) this._resume(id); }
+  async _userIdOf(id) {
+    const known = this.store.getAccountProfile?.()?.accounts?.[id]?.userId;
+    if (known) return known;
+    const account = this._account(id);
+    if (!account) throw new Error('Account not found.');
+    return (await this.sessions.get(account, { owner: 'auto-trade' })).userId;
+  }
+
+  // TK / APK (and the listings) of many sides, read anonymously on READ_SOCKETS sockets. A side that
+  // fails is tried once more at the end; still failing → logged and left out (not in the result).
+  async _readSides(ids, { listings = false } = {}, signal) {
+    const out = new Map();
+    let todo = [...ids];
+    for (let pass = 1; pass <= 2 && todo.length; pass++) {
+      const failed = new Map();
+      await eachWithSocket(todo, () => GameSocket.open({ createSocket: this.createSocket, path: '/socket/', signal }), async (gs, id) => {
+        if (signal?.aborted) throw abortError();
+        const c = { conn: gs, userId: await this._userIdOf(id), signal };
+        const bal = await this._balance(c);
+        if (!Number.isFinite(bal.tk)) throw new Error('TK could not be read.');
+        out.set(id, { bal, listings: listings ? await this._listings(c) : null });
+      }, { limit: READ_SOCKETS, onError: (id, error) => failed.set(id, error) });
+      if (signal?.aborted) throw abortError();
+      todo = [...failed.keys()];
+      if (pass === 2) for (const [id, error] of failed) {
+        this._row?.(id, { status: 'error', note: error.message });
+        this._log(id, 'warning', 'loginFailed', { error: error.message }, `Could not connect: ${error.message}`);
+      }
+    }
+    return out;
+  }
   _log(id, level, code, params, message) {
     this.activity.add({ level, accountId: id || null, accountName: id ? this._name(id) : '', taskName: 'TK Transfer', code: `tk.${code}`, params, message });
   }
@@ -141,6 +194,7 @@ class TkTransferService {
       if (result.reason === 'error') this._log(null, 'error', 'failed', { error: error.message }, `TK transfer stopped: ${error.message}`);
     } finally {
       for (const c of conns.values()) c.close();
+      this._resumeAll();
       signal?.removeEventListener('abort', onAbort);
       this.run.result = result;
       this._report(result);
@@ -154,6 +208,10 @@ class TkTransferService {
   async _conn(conns, id, signal) {
     if (conns.has(id)) return conns.get(id);
     this._row(id, { status: 'login' });
+    if (this.pauseAccounts && !this._resumes.has(id)) {
+      const resume = await this.pauseAccounts([id]).catch(() => null);
+      if (resume) this._resumes.set(id, resume);
+    }
     const c = await TradeGameAccount.open({ account: this._account(id), sessions: this.sessions, createSocket: this.createSocket, signal });
     conns.set(id, c);
     this._row(id, { status: 'ready' });
@@ -188,6 +246,8 @@ class TkTransferService {
   async _go(config, conns, signal) {
     const main = await this._conn(conns, config.mainId, signal);
     const blocked = new Set();          // sides with nothing usable right now
+    const balances = new Map();         // side → TK; only the side used in a round is read again
+    let lastSide = null;
     for (let round = 0; round < MAX_ROUNDS; round++) {
       if (this.run.transferred >= config.targetTk) return { reason: 'target' };
       // main: room in the roster, APK, owned players
@@ -199,19 +259,34 @@ class TkTransferService {
       // sides in TK order (highest first)
       this._step('order');
       const sides = [];
-      // every side at once (user 2026-11-17: it checked the accounts 4 by 4); buying stays in order
-      await Promise.all(config.sideIds.filter(id => !blocked.has(id)).map(async id => {
-        const c = await this._conn(conns, id, signal).catch(error => { this._row(id, { status: 'error', note: error.message }); this._log(id, 'warning', 'loginFailed', { error: error.message }, `Could not connect: ${error.message}`); blocked.add(id); return null; });
-        if (!c) return;
-        const bal = await this._balance(c).catch(() => ({ tk: NaN, apk: NaN }));
-        this._row(id, { funds: bal.tk, apk: bal.apk });
-        if (Number.isFinite(bal.tk)) sides.push({ id, c, tk: bal.tk });
-      }));
+      // every side's TK read anonymously (no sign-in); later rounds read only the side used last,
+      // the others' TK does not change. Buying stays in order.
+      const want = config.sideIds.filter(id => !blocked.has(id) && (!balances.has(id) || id === lastSide));
+      if (want.length) {
+        const read = await this._readSides(want, {}, signal);
+        for (const id of want) {
+          const x = read.get(id);
+          if (!x) { blocked.add(id); balances.delete(id); continue; }
+          balances.set(id, x.bal.tk);
+          this._row(id, { funds: x.bal.tk, apk: x.bal.apk });
+        }
+      }
+      for (const id of config.sideIds) if (!blocked.has(id) && balances.has(id)) sides.push({ id, c: conns.get(id) || null, tk: balances.get(id) });
       sides.sort((a, b) => b.tk - a.tk);
       let did = false;
       let apkShort = false;
       for (const side of sides) {
         this._step('reading', { side: this._name(side.id) });
+        // only the side being used signs in
+        if (!side.c) {
+          side.c = await this._conn(conns, side.id, signal).catch(error => {
+            if (error?.name === 'AbortError') throw error;
+            this._row(side.id, { status: 'error', note: error.message });
+            this._log(side.id, 'warning', 'loginFailed', { error: error.message }, `Could not connect: ${error.message}`);
+            return null;
+          });
+          if (!side.c) { blocked.add(side.id); continue; }
+        }
         const listings = await this._listings(side.c);
         const sideRoster = R.rosterOf(await side.c.roster());
         const room = Math.min(ROUND_MAX, mainFree, R.ROSTER_MAX - sideRoster.total);
@@ -220,12 +295,16 @@ class TkTransferService {
           const any = listings.some(t => t.status === 'LISTED' && t.currency === 'APK' && t.price <= config.maxApk && t.value >= config.minSalary && !mainRoster.ids.has(t.playerId) && !sideRoster.ids.has(t.playerId));
           this._row(side.id, { status: 'idle', note: any ? (room <= 0 ? 'roomFull' : 'noTk') : 'noListings' });
           blocked.add(side.id);
+          try { side.c.close(); } catch {}
+          conns.delete(side.id);
+          this._resume(side.id);
           continue;
         }
         // only what main's APK pays for
         let apk = mainBal.apk;
         picks = picks.filter(t => (apk >= t.price ? ((apk -= t.price), true) : false));
         if (!picks.length) { apkShort = true; continue; }
+        lastSide = side.id;
         const r = await this._round(config, main, side, picks, signal);
         if (r.bought > 0) did = true;
         if (r.apkOut && !r.bought) { apkShort = true; continue; }
@@ -283,9 +362,11 @@ class TkTransferService {
     mark(boughtItems, 'trading');
     const before = await this._balance(main).catch(() => ({ tk: NaN }));
     let traded = await this._trade(main, side.c, bought, signal);
-    if (!traded.success) {
-      this._log(sid, 'warning', 'tradeRetry', { error: traded.message }, `Trade failed, trying once more: ${traded.message}`);
-      await sleep(2000, signal);
+    for (let attempt = 2; !traded.success && attempt <= TRADE_TRIES; attempt++) {
+      await sleep(Math.min(15000, 3000 * (attempt - 1)), signal);
+      const onMain = await main.roster().then(r => (r?.players ? R.rosterOf(r).ids : null)).catch(() => null);
+      if (onMain && bought.every(t => !onMain.has(t.playerId))) { traded = { success: true, message: '' }; break; }
+      if (attempt === 2) this._log(sid, 'warning', 'tradeRetry', { error: traded.message }, `Trade failed, trying once more: ${traded.message}`);
       traded = await this._trade(main, side.c, bought, signal);
     }
     if (!traded.success) mark(boughtItems, 'tradeFailed', traded.message);
@@ -384,22 +465,17 @@ TkTransferService.prototype._runMany = async function _runMany(config, signal) {
   try {
     // what each side can move: its usable listings (price, APK, value limits) up to its own TK
     const cap = new Map();
-    await Promise.all(config.sideIds.map(async id => {
-      try {
-        const c = await TradeGameAccount.open({ account: this._account(id), sessions: this.sessions, createSocket: this.createSocket, signal: controller.signal });
-        conns.set(id, c);
-        const [bal, listings] = await Promise.all([this._balance(c), this._listings(c)]);
+    const reads = await this._readSides(config.sideIds, { listings: true }, controller.signal);
+    for (const [id, { bal, listings }] of reads) {
+      {
         const usable = listings.filter(t => t.status === 'LISTED' && t.currency === 'APK' && t.price <= config.maxApk && t.value >= config.minSalary && t.playerId).sort((a, b) => a.value - b.value);
         const tk = Number(bal.tk) || 0;
-        if (!usable.length || tk < usable[0].value) return; // nothing it can move: left out
+        if (!usable.length || tk < usable[0].value) continue; // nothing it can move: left out
         let sum = 0;
         for (const t of usable) { if (sum + t.value > tk) break; sum += t.value; }
         cap.set(id, Math.min(tk, sum));
-      } catch (error) {
-        if (error?.name === 'AbortError') throw error;
-        this._log(id, 'warning', 'loginFailed', { error: error.message }, `Could not connect: ${error.message}`);
       }
-    }));
+    }
     for (const c of conns.values()) { try { c.close(); } catch {} }
     conns.clear();
     const left = config.sideIds.filter(id => !cap.has(id)).length;

@@ -98,3 +98,19 @@ test('TK transfer to several targets: the sides are split, one with nothing usab
   assert.ok(world.users.m1.funds >= 1000 && world.users.m2.funds >= 700, 'both targets got TK');
   assert.ok(logs.some(l => l.code === 'tk.sidesLeftOut'));
 });
+
+test('sides are read without signing in; only the side that is used signs in and has its Auto Play paused, and gets it back', async () => {
+  const { svc, settings } = setup({
+    main: { name: 'Main', funds: 100, apk: 1000 },
+    idle1: { name: 'Idle1', funds: 50 },
+    idle2: { name: 'Idle2', funds: 60 },
+    rich: { name: 'Rich', funds: 5000, market: [listing('p1', 600, 30)] }
+  });
+  const paused = [], resumed = [];
+  svc.pauseAccounts = async ids => { paused.push(...ids); return async () => { resumed.push(...ids); }; };
+  await svc.runAndWait({ mainId: 'main', sideIds: ['idle1', 'idle2', 'rich'], minSalary: 0, maxApk: 50, targetTk: 500 });
+  assert.equal(settings().tkTransferReport.reason, 'target');
+  assert.deepEqual(paused.filter(id => id !== 'main'), ['rich'], 'the sides with nothing to move never sign in');
+  await new Promise(r => setTimeout(r, 10));
+  assert.ok(resumed.includes('rich'));
+});

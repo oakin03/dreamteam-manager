@@ -232,7 +232,7 @@ test('OTS stop of a running service: only the taking-part rows stop, the run goe
 });
 
 test('OTS never touches the tournament: the stop helper names no tournament system', () => {
-  const src = fs.readFileSync(path.join(__dirname, '../src/main/main.cjs'), 'utf8');
+  const src = fs.readFileSync(path.join(__dirname, '../src/main/main.cjs'), 'utf8').replace(/\r\n/g, '\n'); // CRLF checkouts (autocrlf)
   const start = src.indexOf('async function pauseForOts');
   const body = src.slice(start, src.indexOf('\n}\n', start));
   assert.ok(start > 0);

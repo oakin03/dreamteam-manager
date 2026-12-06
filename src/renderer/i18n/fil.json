@@ -4628,5 +4628,7 @@
  "Account deleted.": "Nabura ang account.",
  "The first account you add becomes the main account. Cards, Synthesis and Activate work on the main account; change it in the list at the top of the page. The password is stored only on this computer, encrypted.": "Ang unang account na idaragdag mo ang magiging main account. Ang Cards, Synthesis at Activate ay gumagana sa main account; palitan ito sa listahan sa itaas ng pahina. Ang password ay naka-save lamang sa computer na ito, naka-encrypt.",
   "Fast synthesis": "Mabilis na synthesis",
-  "Syntheses go as close together as the game allows (6 s); the cards are read while waiting for the next one. Turn it off for the old slow way (8 s wait after every synthesis).": "Ang mga synthesis ay ipinapadala nang kasinglapit ng pinapayagan ng laro (6 seg); binabasa ang mga card habang naghihintay sa susunod. I-off ito para sa lumang mabagal na paraan (8 seg na paghihintay pagkatapos ng bawat synthesis)."
+  "Syntheses go as close together as the game allows (6 s); the cards are read while waiting for the next one. Turn it off for the old slow way (8 s wait after every synthesis).": "Ang mga synthesis ay ipinapadala nang kasinglapit ng pinapayagan ng laro (6 seg); binabasa ang mga card habang naghihintay sa susunod. I-off ito para sa lumang mabagal na paraan (8 seg na paghihintay pagkatapos ng bawat synthesis).",
+  "Finding cheap players stopped: {error} · the listed ones are still finished": "Huminto ang paghahanap ng murang manlalaro: {error} · tatapusin pa rin ang mga nakalista na",
+  "Main's TK ({tk}) does not cover another player's salary · no more players from other accounts": "Hindi sapat ang TK ng main ({tk}) para sa sahod ng isa pang manlalaro · wala nang manlalaro mula sa ibang account"
 }
