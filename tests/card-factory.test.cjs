@@ -19,7 +19,7 @@ function setup(users, opts = {}) {
   const sessions = { get: async a => ({ userId: a.id, cookieHeader: 'c' }) };
   const friendNet = opts.friends ? new FriendNetwork({ store, sessions, createSocket, activity: { add: e => logs.push(e) }, onChanged() {} }) : null;
   const paused = [];
-  const svc = new CardFactoryService({ store, activity: { add: e => logs.push(e) }, sessions, createSocket, friendNet, pauseAccount: async id => { paused.push(id); return async () => paused.push('resume:' + id); }, usedElsewhere: opts.usedElsewhere || (() => false), roomDetails: opts.roomDetails, timing: { stepMs: 0, idleMs: 50 } });
+  const svc = new CardFactoryService({ store, activity: { add: e => logs.push(e) }, sessions, createSocket, friendNet, pauseAccount: async id => { paused.push(id); return async () => paused.push('resume:' + id); }, usedElsewhere: opts.usedElsewhere || (() => false), roomDetails: opts.roomDetails, timing: { stepMs: 0, idleMs: 50, makeRetryMs: [20, 40], makeGapMs: 0 } });
   return { world, svc, logs, saved: () => saved, paused };
 }
 const cheap = (id, price = 40) => player(id, price);
@@ -77,7 +77,7 @@ test('Kart Fabrikası: does not start when the target TK does not cover the rest
   assert.ok(codes(logs).includes('cf.tkShort'));
 });
 
-test('Kart Fabrikası: "continue" goes on from the saved count; Make batches a full bench and stays under 8 a minute', async () => {
+test('Kart Fabrikası: "continue" goes on from the saved count; Make batches a full bench', async () => {
   const list = Array.from({ length: 12 }, (_, i) => cheap('p' + i, 30));
   const { world, svc } = setup({
     T: { funds: 100000, lists: [[]] },
@@ -193,4 +193,38 @@ test('Kart Fabrikası (several targets): a reached end time stops the run and em
   assert.equal(m.snapshot().config.endTime, null);
   assert.equal(saved.config.goal, 5, 'the rest of the settings stay');
   assert.ok(logs.some(l => l.code === 'cf.endReached'));
+});
+
+// user 2026-12-06: no Make limit of our own; a refused Make waits and is tried again, the run goes on
+test('Kart Fabrikası: Makes are not held to 8 a minute; a refused Make is tried again and the run does not stop', async () => {
+  const list = Array.from({ length: 80 }, (_, i) => cheap('m' + i, 30));
+  const sides = 'ABCDEFGH'.split('');
+  const { world, svc, logs } = setup({
+    T: { funds: 100000, lists: [[]] },
+    ...Object.fromEntries(sides.map((s, i) => [s, { funds: 5000, lists: [list.slice(i * 10, i * 10 + 10)] }]))
+  });
+  world.options.makeFailsTimes = 3;
+  const t0 = Date.now();
+  await svc.start({ targetId: 'T', sideIds: sides, maxPrice: 70, goal: 80, parallel: 8 });
+  await svc.done;
+  const snap = svc.snapshot();
+  assert.equal(snap.run.status, 'done', JSON.stringify(snap.run.error));
+  assert.equal(snap.made, 80);
+  assert.ok((world.makeCalls || []).length > 8, 'more than 8 Makes: ' + (world.makeCalls || []).length);
+  assert.ok(Date.now() - t0 < 30000, 'no minute-long Make waits');
+  assert.ok(!logs.some(l => l.code === 'cf.targetFull'), 'not stopped');
+});
+
+// user 2026-12-06: the target scouts its friends too, but a side can trade into it meanwhile
+test('Kart Fabrikası: the target reads the boards of its friends and holds no lock while it scouts', async () => {
+  const { world, svc } = setup({
+    T: { funds: 100000, lists: [[]], friends: ['F'] },
+    F: { funds: 0, lists: [[cheap('f1'), cheap('f2')]], friends: ['T'] },
+    A: { funds: 5000, lists: [[cheap('a1')]] }
+  }, { friends: true });
+  world.options.friendRefreshesIn = 120;
+  await svc.start({ targetId: 'T', sideIds: ['A'], maxPrice: 70, goal: 3, parallel: 2 });
+  await svc.done;
+  assert.equal(svc.snapshot().made, 3);
+  assert.ok(world.users.T.made.includes('f1') && world.users.T.made.includes('f2'), 'signed off the friend by the target: ' + world.users.T.made);
 });

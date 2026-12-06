@@ -18,3 +18,20 @@ test('a window refusal shuts the whole friend board until it opens', () => {
   now += 3 * 60 * 1000 + 6000;
   assert.strictEqual(e._boardShut('u1'), false);
 });
+
+// 2026-12-06 leak: 15 Card Factory sides befriending the same outside account at once each opened a
+// connection for it; only the last stayed in the map, the others were never closed (15 000 sockets)
+test('plain connections: callers at once for one account share one socket, none is left open', async () => {
+  const { FriendNetwork } = require('../src/main/services/friend-network.cjs');
+  const { createWorld } = require('./fake-trade-game.cjs');
+  const { createSocket } = createWorld({ A: { name: 'A' } });
+  const made = [];
+  const counting = (url, opts) => { const s = createSocket(url, opts); made.push(s); return s; };
+  const store = { getAccounts: () => [{ id: 'A', name: 'A' }], getAccountProfile: () => ({ accounts: { A: { userId: 'A' } } }) };
+  const sessions = { get: async a => { await new Promise(r => setTimeout(r, 5)); return { userId: a.id, cookieHeader: 'c' }; } };
+  const fn = new FriendNetwork({ store, sessions, createSocket: counting, activity: { add() {} } });
+  const got = await Promise.all(Array.from({ length: 15 }, () => fn.plain('A')));
+  assert.strictEqual(new Set(got.map(e => e.gs)).size, 1);
+  assert.strictEqual(made.length, 1);
+  fn.closeAll();
+});

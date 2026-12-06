@@ -11,15 +11,20 @@ const { windowRefusal } = require('./friend-network.cjs');
 //   its friends' boards, and, when it has room left, boards of our other accounts it befriends.
 // - Sides sign into their own roster; a full roster (or a finished turn) trades to the target,
 //   one trade room at a time on the target. The target signs into its own roster too.
-// - The target turns the factory players into cards a full bench at a time (the game refuses Make
-//   for ~2 minutes after ~10 calls in a minute).
+// - The target turns the factory players into cards a full bench at a time. The game's rule (live
+//   test on the main account 2026-12-06): after a Make the next one is refused for 5 s ("Please wait
+//   N seconds"), and ~20 calls into that wait give "Too many requests. Try again in 120 seconds" —
+//   that 2-minute lock was the old "8 a minute" guess. So Makes go 5.3 s apart (up to ~11 a minute,
+//   each a whole bench); a "wait N" is waited exactly, any other refusal is tried again a little
+//   later, and the run does not stop for it.
 // - The count goes on across runs ("continue where you left": 34567 → on to the goal). Before a
 //   start the target's TK must cover the rest at the max price, else it does not start.
 // Only the players this service signed are ever traded or made into cards.
 
 const ROSTER_MAX = 11;
 const TRADE_MAX = 5;            // players one side gives in one trade
-const MAKE_PER_MIN = 8;
+const MAKE_GAP_MS = 5300;      // the game refuses a Make for 5 s after the last one (live 2026-12-06); never asked into that wait
+const MAKE_RETRY_MS = [5000, 10000, 20000, 40000, 60000]; // a refused Make (no wait given) is tried again after
 const PARALLEL_MAX = 20;
 const PARALLEL_DEFAULT = 10;
 const TURN_GAP_MS = 10 * 60 * 1000;   // an exhausted account looks again at the latest after this
@@ -43,7 +48,7 @@ const sameIds = (a, b) => (a || []).map(p => p.id).sort().join(',') === (b || []
 class CardFactoryService {
   constructor({ store, activity, sessions, createSocket, friendNet = null, pauseAccount = null, usedElsewhere = () => false, gameHealth = null, roomDetails = null, onChanged, now = () => Date.now(), timing = {} }) {
     Object.assign(this, { store, activity, sessions, createSocket, friendNet, pauseAccount, usedElsewhere, gameHealth, roomDetails, now });
-    this.timing = { stepMs: 250, idleMs: 30000, ...timing };
+    this.timing = { stepMs: 250, idleMs: 30000, makeRetryMs: MAKE_RETRY_MS, makeGapMs: MAKE_GAP_MS, ...timing };
     this.revision = 0;
     this.onChanged = () => { this.revision++; onChanged?.(); };
     this.conns = new Map();      // accountId -> TradeGameAccount
@@ -272,6 +277,7 @@ class CardFactoryService {
   async _signBoard(id, agents, signOne, room, signal) {
     const cfg = this.data.run.config;
     const conn = this.conns.get(id);
+    const isTarget = id === cfg.targetId;
     let roster = R.rosterOf(await conn.roster());
     let funds = await conn.funds().catch(() => null);
     let signed = 0;
@@ -280,14 +286,25 @@ class CardFactoryService {
       if (!this._canSign()) return { signed, goal: true };
       const price = Number(a.baseSalary) || 0;
       if (a.isSigned || !(price > 0) || price > cfg.maxPrice || roster.ids.has(a.id)) continue;
-      if (roster.total >= ROSTER_MAX) {
-        if (!(await room())) return { signed, full: true };
-        roster = R.rosterOf(await conn.roster());
-        if (roster.total >= ROSTER_MAX) return { signed, full: true };
-        funds = await conn.funds().catch(() => funds);
-      }
-      if (Number.isFinite(funds) && funds < price) return { signed, noFunds: true };
-      const r = await signOne(a).catch(error => { if (error?.name === 'AbortError') throw error; return { success: false, message: error.message }; });
+      // the target: under its lock and on a fresh roster / TK (the sides trade into it meanwhile)
+      const step = async () => {
+        if (isTarget) { roster = R.rosterOf(await conn.roster()); funds = await conn.funds().catch(() => funds); }
+        if (roster.ids.has(a.id)) return 'skip';
+        if (roster.total >= ROSTER_MAX) {
+          if (!(await room())) return 'full';
+          roster = R.rosterOf(await conn.roster());
+          if (roster.total >= ROSTER_MAX) return 'full';
+          funds = await conn.funds().catch(() => funds);
+        }
+        if (Number.isFinite(funds) && funds < price) return 'noFunds';
+        const r = await signOne(a).catch(error => { if (error?.name === 'AbortError') throw error; return { success: false, message: error.message }; });
+        if (r?.success && isTarget) this.data.targetHold.push(r.revealedPlayer?.id || a.id);
+        return r;
+      };
+      const r = isTarget ? await this.targetLock.run(step) : await step();
+      if (r === 'skip') continue;
+      if (r === 'full') return { signed, full: true };
+      if (r === 'noFunds') return { signed, noFunds: true };
       if (!r?.success) {
         const m = String(r?.message || r?.error || 'refused');
         if (signOne.friend && windowRefusal(r)) return { signed }; // outside the friend's 10-minute window: the rest of the board is refused too
@@ -298,8 +315,7 @@ class CardFactoryService {
       const realId = r.revealedPlayer?.id || a.id;
       const name = r.revealedPlayer?.name || a.visualName || a.name || '?';
       const salary = Number(r.revealedPlayer?.signedSalary) || (r.salaryCut ? Math.round(price * 0.95) : price);
-      if (id === cfg.targetId) this.data.targetHold.push(realId);
-      else (this.data.holds[id] ||= []).push({ id: realId, name, salary });
+      if (!isTarget) (this.data.holds[id] ||= []).push({ id: realId, name, salary });
       roster.total += 1; roster.ids.add(realId);
       if (Number.isFinite(funds)) funds -= salary;
       signed += 1;
@@ -342,13 +358,14 @@ class CardFactoryService {
     const boardOf = async u => this.friendNet.board(id, u, signal).catch(error => { if (error?.name === 'AbortError') throw error; return null; });
     const work = async (u, ownerName) => {
       if (!this._canSign()) return { goal: true };
-      if ((seen.get(`${id}:${u}`) || 0) > this.now()) return {};
+      if ((seen.get(`${id}:${u}`) || 0) > this.now() || (seen.get(u) || 0) > this.now()) return {};
       const b = await boardOf(u);
       if (!b) return {};
-      // a friend's Scout is signable only in the last 10 minutes before it resets (game 2026-12): read again when it opens
-      if (b.opensIn > 0) { seen.set(`${id}:${u}`, this.now() + b.opensIn * 1000 + 3000); return {}; }
+      // a friend's Scout is signable only in the last 10 minutes before it resets (game 2026-12): read again when it opens.
+      // The board is the same for every reader (the Kartc accounts are friends of each other): one read tells all of them.
+      if (b.opensIn > 0) { seen.set(u, this.now() + b.opensIn * 1000 + 3000); return {}; }
       const cheap = (b.freeAgents || []).filter(a => !a.isSigned && Number(a.baseSalary) > 0 && Number(a.baseSalary) <= this.data.run.config.maxPrice);
-      if (!cheap.length) { seen.set(`${id}:${u}`, this.now() + Math.max(FRIEND_SEEN_MS, (Number(b.refreshesIn) || 0) * 1000)); return {}; }
+      if (!cheap.length) { seen.set(u, this.now() + Math.max(FRIEND_SEEN_MS, (Number(b.refreshesIn) || 0) * 1000)); return {}; }
       const sign = Object.assign(a => this.friendNet.signFrom(id, u, a.id, signal), { friend: true, ownerName });
       const res = await this._signBoard(id, cheap, sign, room, signal);
       if (res.blocked) { this._block(id, res.blocked); return res; }
@@ -368,8 +385,10 @@ class CardFactoryService {
     for (const [u, b] of ours) {
       if (added >= BEFRIEND_PER_TURN || !this._canSign()) break;
       if (u === me || runUsers.has(u) || friends.ids.has(u)) continue;
+      if ((seen.get(u) || 0) > this.now() || (this._befriending ||= new Set()).has(u)) continue;
       if (!b.agents.some(a => !a.isSigned && Number(a.baseSalary) > 0 && Number(a.baseSalary) <= this.data.run.config.maxPrice)) continue;
-      try { await this.friendNet._befriend(b.accId, id, signal); } catch (error) { if (error?.name === 'AbortError') throw error; continue; }
+      this._befriending.add(u);
+      try { await this.friendNet._befriend(b.accId, id, signal); } catch (error) { if (error?.name === 'AbortError') throw error; continue; } finally { this._befriending.delete(u); }
       added += 1;
       this._log('info', 'befriended', { name: this._name(b.accId) }, `${this._name(b.accId)} added as a friend to reach its Scout`, id);
       const res = await work(u, this._name(b.accId));
@@ -429,29 +448,35 @@ class CardFactoryService {
     } finally { this._close(id); }
   }
 
+  // The target scouts like a side (own board, then friends') but holds its lock only for one
+  // signing or one Make at a time (2026-12-06: the whole scan held it for minutes, so no side could
+  // trade and 6 players waited on the target until the user made them cards by hand).
   async _targetTurn(signal) {
     const id = this.data.run.config.targetId;
-    return this.targetLock.run(async () => {
-      this._row(id, { status: 'scouting' });
-      const room = async () => (await this._convert(signal, { all: true })) > 0;
-      const own = await this._ownBoard(id, room, signal);
-      if (!own.goal && !own.full && !own.noFunds) await this._friendBoards(id, room, signal);
-      await this._convert(signal, { whenFull: true });
-      this._row(id, { status: 'open', lastAt: new Date(this.now()).toISOString() });
-      const cd = Number(own.cooldown);
-      return cd > this.now() ? Math.min(TURN_GAP_MS, cd - this.now() + 2000) : TURN_GAP_MS;
-    });
+    this._row(id, { status: 'scouting' });
+    // a full target makes its factory players cards and goes on where it was (user 2026-12-06)
+    const room = async () => (await this._convert(signal, { all: true })) > 0;
+    const own = await this._ownBoard(id, room, signal);
+    if (!own.goal && !own.full && !own.noFunds) await this._friendBoards(id, room, signal);
+    await this.targetLock.run(() => this._convert(signal, { whenFull: true }));
+    this._row(id, { status: 'open', lastAt: new Date(this.now()).toISOString() });
+    const cd = Number(own.cooldown);
+    return cd > this.now() ? Math.min(TURN_GAP_MS, cd - this.now() + 2000) : TURN_GAP_MS;
   }
 
   // ---------- Make on the target ----------
   async _makeSlot(signal) {
-    for (;;) {
-      const now = this.now();
-      while (this._makeTimes.length && now - this._makeTimes[0] >= 60000) this._makeTimes.shift();
-      if (this._makeTimes.length < MAKE_PER_MIN) { this._makeTimes.push(now); return; }
-      this._step('makeWait');
-      await sleep(this._makeTimes[0] + 60000 - now + 250, signal);
-    }
+    const last = this._makeTimes[this._makeTimes.length - 1] || 0;
+    const left = last + this.timing.makeGapMs - this.now();
+    if (left > 0) await sleep(left, signal);
+    this._makeTimes = [this.now()];
+  }
+  // a Make the game refused without saying how long to wait: tried again a little later each time
+  async _makeBackoff(signal) {
+    const waits = this.timing.makeRetryMs;
+    const ms = waits[Math.min(Math.max(0, this._makeFails - 1), waits.length - 1)];
+    this._step('makeWait');
+    await sleep(ms, signal);
   }
 
   // the factory players on the target's bench become cards (`whenFull`: only with ≤1 free place).
@@ -471,11 +496,14 @@ class CardFactoryService {
     if (whenFull && roster.total < ROSTER_MAX - 1) return 0;
     this._row(id, { status: 'converting' });
     await this._makeSlot(signal);
-    const r = await conn.makeCards(list);
+    const r = await conn.makeCards(list).catch(error => { if (error?.name === 'AbortError') throw error; return { success: false, message: error.message }; });
     if (!r?.success) {
-      this._log('warning', 'makeFailed', { error: r?.message || r?.error || '' }, `Make failed: ${r?.message || r?.error || 'no answer'}`, id);
+      this._makeFails = (this._makeFails || 0) + 1;
+      // the first refusals only count; a run of them is written once
+      this._log('warning', this._makeFails === 3 ? 'makeFailed' : 'makeRetry', { error: r?.message || r?.error || '' }, `Make failed: ${r?.message || r?.error || 'no answer'}`, id);
       return 0;
     }
+    this._makeFails = 0;
     const n = Number(r.count) || list.length;
     this.data.made = (this.data.made || 0) + n;
     this.data.targetHold = this.data.targetHold.filter(pid => !list.includes(pid));
@@ -513,7 +541,11 @@ class CardFactoryService {
           continue;
         }
         if (tgt.total >= ROSTER_MAX) {
-          if ((await this._convert(signal, { all: true })) === 0) throw new FactoryStop('The target roster is full of players that are not the factory\'s · make room there', 'cf.targetFull', {});
+          if ((await this._convert(signal, { all: true })) === 0) {
+            if (!this._makeFails) throw new FactoryStop('The target roster is full of players that are not the factory\'s · make room there', 'cf.targetFull', {});
+            await this._makeBackoff(signal);
+            continue;
+          }
           tgt = R.rosterOf(await target.roster());
         }
         const roomLeft = ROSTER_MAX - tgt.total;

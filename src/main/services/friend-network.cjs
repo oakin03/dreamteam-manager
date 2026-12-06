@@ -65,22 +65,35 @@ class FriendNetwork {
   }
 
   // A plain (not registered) connection of the account, reused for a few minutes.
+  // Callers asking for the same account at once share ONE opening (2026-12-06: 15 Card Factory sides
+  // befriending the same outside account each opened a connection; only the last stayed in the map,
+  // the others were never closed and kept reconnecting — 15 000 open sockets in an hour froze the PC).
   async plain(accountId, signal) {
     const cur = this.sockets.get(accountId);
     if (cur && !cur.gs.closed && cur.gs.socket?.connected !== false && this.now() - cur.at < 4 * 60 * 1000) { cur.used = this.now(); return cur; }
-    try { cur?.gs.close(); } catch {}
-    this.sockets.delete(accountId);
-    while (this.sockets.size >= MAX_SOCKETS) {
-      const [oldest] = [...this.sockets.entries()].sort((a, b) => a[1].used - b[1].used);
-      try { oldest[1].gs.close(); } catch {}
-      this.sockets.delete(oldest[0]);
-    }
+    const pending = (this._opening ||= new Map()).get(accountId);
+    if (pending) return pending;
+    const p = this._openPlain(accountId, cur, signal).finally(() => { if (this._opening.get(accountId) === p) this._opening.delete(accountId); });
+    this._opening.set(accountId, p);
+    return p;
+  }
+  async _openPlain(accountId, cur, signal) {
+    if (this.sockets.get(accountId) === cur) { try { cur?.gs.close(); } catch {} this.sockets.delete(accountId); }
     const account = this._account(accountId);
     if (!account) throw new Error('Account not found.');
     const session = await this.sessions.get(account, { owner: 'friends' });
     const gs = await GameSocket.open({ createSocket: this.createSocket, cookie: session.cookieHeader, signal });
     const entry = { gs, userId: session.userId, at: this.now(), used: this.now() };
+    const old = this.sockets.get(accountId);
+    if (old && old.gs !== gs) { try { old.gs.close(); } catch {} }
     this.sockets.set(accountId, entry);
+    // the limit is kept after the new one is in (several openings at once all passed a check made before)
+    while (this.sockets.size > MAX_SOCKETS) {
+      const [oldest] = [...this.sockets.entries()].filter(([id]) => id !== accountId).sort((a, b) => a[1].used - b[1].used);
+      if (!oldest) break;
+      try { oldest[1].gs.close(); } catch {}
+      this.sockets.delete(oldest[0]);
+    }
     return entry;
   }
   closeAll() { for (const { gs } of this.sockets.values()) { try { gs.close(); } catch {} } this.sockets.clear(); try { this.anon?.close(); } catch {} this.anon = null; }

@@ -107,6 +107,7 @@ function createWorld(users) {
       case 'starcard:makeStarCards': {
         const me = world.users[s.userId];
         if (world.options.makeFails) return reply({ success: false, message: 'Make failed' });
+        if (world.options.makeFailsTimes > 0) { world.options.makeFailsTimes -= 1; return reply({ success: false, message: 'Server busy' }); }
         me.bench = me.bench.filter(x => !p.playerIds.includes(x.id));
         me.made.push(...p.playerIds);
         (world.makeCalls ||= []).push(p.playerIds.length);

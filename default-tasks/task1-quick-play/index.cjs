@@ -65,29 +65,54 @@ async function openSocket(ctx, auth) {
   const register = () => { try { socket.emit('register', { userId: auth.userId }); } catch {} };
   socket.on('connect', register);
   if (socket.connected) register();
-  await waitForSocket(socket, ctx.signal, 15000);
-  ctx.log('info', 'Socket connected. Verifying the session…', { quiet: true });
-  const probe = await emitAck(socket, 'requestMatchList', undefined, 12000);
-  if (!probe || probe.success !== true) {
-    socket.disconnect();
-    throw new Error(probe?.error || 'Socket session verification failed.');
+  // a socket that failed here is always closed: left open it reconnects forever (reconnectionAttempts
+  // Infinity) and every retry of a slow game added one more (2026-12-06 leak hunt)
+  try {
+    await waitForSocket(socket, ctx.signal, 15000);
+    ctx.log('info', 'Socket connected. Verifying the session…', { quiet: true });
+    const probe = await emitAck(socket, 'requestMatchList', undefined, 12000);
+    if (!probe || probe.success !== true) throw new Error(probe?.error || 'Socket session verification failed.');
+  } catch (error) {
+    try { socket.disconnect(); } catch {}
+    throw error;
   }
   return socket;
 }
 
 const BROWSER_FAILS_TO_SOCKET = 3; // browser-mode failures in a row before socket mode is tried again
 
+// A sign in / socket that got no answer (busy or slow game, time out, dropped connection) — not a
+// refusal of the account. Chromium would not do better, and every account opening its own Chromium
+// at such a moment froze the computer (2026-12-05: 209 headless Chromiums at once after "fetch
+// failed"). So these are tried again over HTTP after the game is up; only a refusal goes to Chromium.
+function isTransient(error) {
+  if (error?.transient) return true;
+  if (error?.name === 'TimeoutError') return true;
+  return /fetch failed|timed? ?out|timeout|ECONN|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket|websocket|network|busy|Unexpected token|JSON|no csrf|could not connect|disconnect|No reply|No answer/i.test(error?.message || '');
+}
+const HTTP_RETRY_WAITS = [5000, 15000, 30000, 60000, 120000];
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms + Math.floor(Math.random() * 3000)));
+
 async function prepareSocketMode(ctx) {
   if (ctx.httpLogin) {
-    try {
-      ctx.log('info', 'Signing in (no browser)…', { quiet: true });
-      const auth = await ctx.httpLogin();
-      const socket = await openSocket(ctx, auth);
-      ctx.log('success', 'Socket mode ready (no browser).', { quiet: true });
-      return { mode: 'socket', socket, userId: auth.userId };
-    } catch (error) {
-      if (error?.name === 'AbortError') throw error;
-      ctx.log('warning', `Sign in without a browser failed (${error.message}) · trying with Chromium.`);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        ctx.log('info', 'Signing in (no browser)…', { quiet: true });
+        const auth = await ctx.httpLogin();
+        const socket = await openSocket(ctx, auth);
+        ctx.log('success', 'Socket mode ready (no browser).', { quiet: true });
+        return { mode: 'socket', socket, userId: auth.userId };
+      } catch (error) {
+        if (error?.name === 'AbortError') throw error;
+        if (isTransient(error)) {
+          if (attempt >= HTTP_RETRY_WAITS.length) throw new Error(`Sign in got no answer from the game (${error.message}).`);
+          if (ctx.gameHealth?.isDown?.()) await ctx.gameHealth.waitUp();
+          else await wait(HTTP_RETRY_WAITS[attempt]);
+          continue;
+        }
+        ctx.log('warning', `Sign in without a browser failed (${error.message}) · trying with Chromium.`);
+        break;
+      }
     }
   }
   ctx.log('info', 'Opening a temporary Chromium session…');
@@ -155,6 +180,8 @@ async function prepare(ctx) {
     return await prepareSocketMode(ctx);
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
+    // no answer from the game: no headless Chromium (one per account froze the computer)
+    if (isTransient(error)) throw error;
     ctx.log('warning', `Socket mode unavailable: ${error.message}`);
     ctx.log('warning', 'Switching to headless Chromium fallback.');
     return prepareBrowserMode(ctx, false);
