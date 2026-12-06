@@ -301,6 +301,19 @@ class CardFactoryService {
   // finishing (Stop / "finish the started players"): nothing new is signed
   _canSign() { return !this.finishing && this._reserved() < this._goal(); }
   _toFinish() { return this._sideHeld() + (this.data.targetHold || []).length; }
+  // Hazırlık (user 2026-12-06): bench players the user marked "karta çevir" join the factory's own
+  // started players (also ones the factory never signed); the finish run trades and makes them all
+  addPicks(picks = {}, targetId) {
+    let n = 0;
+    for (const [id, list] of Object.entries(picks)) {
+      // the target keeps bare ids, a side keeps { id, name, salary }
+      if (id === targetId) { const into = (this.data.targetHold ||= []); for (const p of list || []) if (p?.id && !into.includes(p.id)) { into.push(p.id); n++; } continue; }
+      const into = (this.data.holds[id] ||= []);
+      for (const p of list || []) if (p?.id && !into.some(x => x.id === p.id)) { into.push({ id: p.id, name: p.name || '?', salary: Number(p.salary) || 0 }); n++; }
+    }
+    if (n) this._save();
+    return n;
+  }
 
   // Signs the cheap players of one board into `id`'s roster. `signOne(agent)` does the signing
   // (own board or a friend's); `room()` makes room (trade / convert) when the roster is full.
@@ -745,6 +758,50 @@ class CardFactoryMulti {
   // keepEnd: another task steps the run aside and starts it again (at once, the end moment stays);
   // otherwise Stop finishes the started players first (a second Stop / force: at once)
   stop({ keepEnd = false, force = false } = {}) { if (!keepEnd) this._end.clear(); for (const c of this.children.values()) c.stop({ force: force || keepEnd }); return this.snapshot(); }
+  // Hazırlık (user 2026-12-06): the benches of the chosen accounts (targets + sides), read
+  // anonymously 20 at a time; a player the game will not trade (starter, equipped, temporary,
+  // X, 1-salary) cannot be chosen; the factory's own started players are marked
+  async benches() {
+    const cfg = this._normalize(this.all.config || {});
+    const ids = [...new Set([...cfg.targetIds, ...cfg.sideIds])];
+    const accounts = this._accounts().filter(a => ids.includes(a.id));
+    const userOf = id => this.store.getAccountProfile?.()?.accounts?.[id]?.userId || null;
+    const held = new Set([...this.children.values()].flatMap(c => [...Object.values(c.data.holds || {}).flat().map(p => p.id), ...(c.data.targetHold || [])]));
+    const out = new Array(accounts.length);
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(20, accounts.length) }, async () => {
+      let gs = null;
+      try {
+        for (let i; (i = next++) < accounts.length;) {
+          const a = accounts[i];
+          const userId = userOf(a.id);
+          if (!userId) { out[i] = { id: a.id, name: a.name, target: cfg.targetIds.includes(a.id), error: 'no userId', bench: [] }; continue; }
+          try {
+            gs ||= await GameSocket.open({ createSocket: this.deps.createSocket });
+            const roster = R.rosterOf(await gs.ack('getTeamOptimized', { userId }));
+            out[i] = { id: a.id, name: a.name, target: cfg.targetIds.includes(a.id), total: roster.total, bench: roster.bench.map(p => ({ id: p.id, name: p.visualName || p.name || '?', salary: Number(p.signedSalary ?? p.baseSalary) || 0, overall: p.overall ?? null, position: p.position || null, block: R.tradeBlock(p) || (R.fireOnly?.(p) ? 'fireOnly' : null), factory: held.has(p.id) })) };
+          } catch (e) { try { gs?.close(); } catch {} gs = null; out[i] = { id: a.id, name: a.name, target: cfg.targetIds.includes(a.id), error: e.message, bench: [] }; }
+        }
+      } finally { try { gs?.close(); } catch {} }
+    }));
+    return { accounts: out.filter(Boolean) };
+  }
+  // Hazırlık: the chosen bench players go to the target their side belongs to (same split as Start)
+  // and every target finishes: traded, made into cards, counted. Then finish() as before.
+  async prepare(picks = {}) {
+    if (this.isRunning()) throw new Error('Kart Fabrikası is already running.');
+    const cfg = this._normalize(this.all.config || {});
+    if (!cfg.targetIds.length) throw new Error('Choose the target account.');
+    const roleOf = id => this._accounts().find(a => a.id === id)?.role || 'side';
+    const share = cfg.targetIds.length === 1 ? { [cfg.targetIds[0]]: cfg.sideIds } : splitByRole(cfg.sideIds, cfg.targetIds, roleOf);
+    const ownerOf = id => cfg.targetIds.includes(id) ? id : (cfg.targetIds.find(t => (share[t] || []).includes(id)) || cfg.targetIds[0]);
+    const per = {};
+    for (const [id, list] of Object.entries(picks || {})) if ((list || []).length) (per[ownerOf(id)] ||= {})[id] = list;
+    let added = 0;
+    for (const [tid, p] of Object.entries(per)) added += this._child(tid).addPicks(p, tid);
+    this.deps.activity.add({ level: 'info', taskName: 'Kart Fabrikası', code: 'cf.prepare', params: { n: added }, message: `Kart Fabrikası preparation · ${added} bench player(s) chosen to be made into cards` });
+    return this.finish();
+  }
   // "Yarım kalanları tamamla": every target holding started players finishes them
   async finish() {
     if (this.isRunning()) throw new Error('Kart Fabrikası is already running.');

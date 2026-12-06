@@ -15,7 +15,7 @@ const TEXT = {
     sides: 'Yan hesaplar', selectAll: 'Tümünü seç', clear: 'Temizle', sidesN: '{n} yan hesap seçili',
     hint: 'Scout fiyatı maksimum fiyat ve altındaki her oyuncu alınır (rol bakılmaz; Satılabilir / Stok / ekstra kart rolü yok). Her hesap kendi Scout’unu, ücretsiz yenilemelerini (Callback eşyası kullanılmaz) ve arkadaşlarının Scout’larını kullanır; kimseyi arkadaş eklemez. Yan hesap elindekileri 5’erli takasla hedefe verir (oyuncu bulamadıysa daha azını); hedef kendi aldıklarını 6 olunca, takasla aldıklarını her 5’te karta çevirir. Hedef sayıdan fazla oyuncu alınmaz. Hedef de kendi Scout’undan alır. Sadece bu servisin aldığı oyuncular takas edilir ve karta çevrilir.',
     tk: 'TK kontrolü', tkCheck: 'TK’yı kontrol et', tkOk: 'Hedefte {funds} TK var · kalan {remaining} oyuncu için en fazla {need} TK gerekiyor · yeterli', tkShort: 'Hedefte {funds} TK var · kalan {remaining} oyuncu için en fazla {need} TK gerekiyor · yetmiyor (~{covers} oyuncuya yeter). Başlatılmaz.',
-    start: 'Başlat', cont: 'Kaldığı yerden devam ({made}/{goal})', fresh: 'Baştan başla', freshAsk: 'Sayaç 0’dan başlayacak ({made} yapılmıştı). Emin misin?', stop: 'Durdur', stopHint: 'Yeni oyuncu almaz; alınmış oyuncuları hedefe verip karta çevirir ve sayaca ekler, sonra durur', stopNow: 'Hemen durdur', stopNowHint: 'Yarım kalanları beklemeden durur (sonra Yarım kalanları tamamla ile bitirebilirsin)', finishing: 'Yarım kalanlar tamamlanıyor… ({n} oyuncu)', finish: 'Yarım kalanları tamamla ({n})', finishHint: 'Sadece alınmış ama karta çevrilmemiş oyuncuları hedefe verir ve karta çevirir; yeni oyuncu almaz', yes: 'Evet', cancel: 'Vazgeç',
+    start: 'Başlat', cont: 'Kaldığı yerden devam ({made}/{goal})', fresh: 'Baştan başla', freshAsk: 'Sayaç 0’dan başlayacak ({made} yapılmıştı). Emin misin?', prep: 'Hazırlık', prepHint: 'Seçili hesapların (hedef + yan) yedeklerini okur; “karta çevir” dediğin oyuncuları hedefe takaslayıp karta çevirir ve sayaca ekler (fabrikanın almadığı, senin aldığın oyuncular da olur). Yarım kalan fabrika oyuncuları da biter. Yeni oyuncu almaz.', prepLoading: 'Yedekler okunuyor…', prepRun: 'Karta çevir ({n})', prepAll: 'Takas edilebilenlerin hepsi', prepNone: 'Hiçbiri', prepEmpty: 'Yedekte oyuncu yok', prepPlayer: 'Oyuncu', prepOvr: 'Genel', prepSalary: 'Maaş', prepFactory: 'fabrikanın', prepTarget: 'hedef', prepBlock: 'takas edilemez', prepBlockTarget: 'karta çevrilemez', prepNothing: 'Hiç oyuncu seçilmedi ve yarım kalan yok', stop: 'Durdur', stopHint: 'Yeni oyuncu almaz; alınmış oyuncuları hedefe verip karta çevirir ve sayaca ekler, sonra durur', stopNow: 'Hemen durdur', stopNowHint: 'Yarım kalanları beklemeden durur (sonra Yarım kalanları tamamla ile bitirebilirsin)', finishing: 'Yarım kalanlar tamamlanıyor… ({n} oyuncu)', finish: 'Yarım kalanları tamamla ({n})', finishHint: 'Sadece alınmış ama karta çevrilmemiş oyuncuları hedefe verir ve karta çevirir; yeni oyuncu almaz', yes: 'Evet', cancel: 'Vazgeç',
     progress: '{made} / {goal} kart', onTarget: 'hedefte karta çevrilmeyi bekleyen: {n}', onSides: 'yan hesaplarda takas bekleyen: {n}', rate: 'saatte ~{n} kart', eta: 'tahmini kalan süre ~{t}',
     status: { idle: 'Hazır', running: 'Çalışıyor', stopped: 'Durduruldu', error: 'Hata', done: 'Tamamlandı' },
     step: { waiting: 'Scout’ların yenilenmesi bekleniyor ({t})', makeWait: 'Karta çevirme bekliyor (oyun bekleme istedi, sonra tekrar denenecek)' },
@@ -32,7 +32,7 @@ const TEXT = {
     sides: 'Side accounts', selectAll: 'Select all', clear: 'Clear', sidesN: '{n} side account(s) chosen',
     hint: 'Every player with a Scout price at or under the max price is signed (no roles; no Satılabilir / Stok / extra card role). Every account uses its own Scout, its free callbacks (no Callback items) and its friends’ Scouts; it befriends no one. A side gives its players to the target in trades of 5 (fewer when it found no more); the target makes its own signings into cards at 6 and the traded ones after every 5. No more players are signed than the goal needs. The target signs off its own Scout too. Only players this service signed are traded and made into cards.',
     tk: 'TK check', tkCheck: 'Check TK', tkOk: 'The target has {funds} TK · the remaining {remaining} players need up to {need} TK · enough', tkShort: 'The target has {funds} TK · the remaining {remaining} players need up to {need} TK · not enough (~{covers} players). It does not start.',
-    start: 'Start', cont: 'Continue ({made}/{goal})', fresh: 'Start from 0', freshAsk: 'The count starts again at 0 ({made} were made). Sure?', stop: 'Stop', stopHint: 'Signs no new player; gives the signed players to the target, makes them into cards and counts them, then stops', stopNow: 'Stop now', stopNowHint: 'Stops without finishing the started players (finish them later with Finish the started players)', finishing: 'Finishing the started players… ({n})', finish: 'Finish the started players ({n})', finishHint: 'Only gives the signed but not yet made players to the target and makes them into cards; signs nothing new', yes: 'Yes', cancel: 'Cancel',
+    start: 'Start', cont: 'Continue ({made}/{goal})', fresh: 'Start from 0', freshAsk: 'The count starts again at 0 ({made} were made). Sure?', prep: 'Preparation', prepHint: "Reads the benches of the chosen accounts (target + sides); the players you mark are traded to the target, made into cards and counted (also players you signed yourself, not the factory). The factory's started players are finished too. Signs nothing new.", prepLoading: 'Reading the benches…', prepRun: 'Make into cards ({n})', prepAll: 'All that can be traded', prepNone: 'None', prepEmpty: 'No players on the bench', prepPlayer: 'Player', prepOvr: 'OVR', prepSalary: 'Salary', prepFactory: "factory's", prepTarget: 'target', prepBlock: 'cannot be traded', prepBlockTarget: 'cannot be made into a card', prepNothing: 'No player chosen and nothing started', stop: 'Stop', stopHint: 'Signs no new player; gives the signed players to the target, makes them into cards and counts them, then stops', stopNow: 'Stop now', stopNowHint: 'Stops without finishing the started players (finish them later with Finish the started players)', finishing: 'Finishing the started players… ({n})', finish: 'Finish the started players ({n})', finishHint: 'Only gives the signed but not yet made players to the target and makes them into cards; signs nothing new', yes: 'Yes', cancel: 'Cancel',
     progress: '{made} / {goal} cards', onTarget: 'on the target waiting for Make: {n}', onSides: 'on sides waiting for a trade: {n}', rate: '~{n} cards an hour', eta: '~{t} left',
     status: { idle: 'Ready', running: 'Running', stopped: 'Stopped', error: 'Error', done: 'Done' },
     step: { waiting: 'Waiting for the Scouts to refresh ({t})', makeWait: 'Make is waiting (the game asked to wait, it is tried again next)' },
@@ -58,6 +58,7 @@ export default function CardFactoryPage({ state, t, toast, msgText }) {
   const [tk, setTk] = useState(null);
   const [ask, setAsk] = useState(false);
   const [askReset, setAskReset] = useState(false);
+  const [prep, setPrep] = useState(null);
   const grp = useGroupedRows('cf-rows');
   const set = patch => { const next = { ...form, ...patch }; setForm(next); setTk(null); api.cardFactory.config(patch).catch(() => {}); };
   const sides = form.sideIds.filter(id => !form.targetIds.includes(id) && accounts.some(a => a.id === id));
@@ -86,7 +87,7 @@ export default function CardFactoryPage({ state, t, toast, msgText }) {
           <span className="muted">{fill(x.finishing, { n: cf.toFinish || 0 })}</span>
           <button className="btn danger-soft" title={x.stopNowHint} onClick={() => api.cardFactory.stop(true).catch(e => toast(e.message, 'error'))}>{x.stopNow}</button>
         </> : <button className="btn danger-soft" title={x.stopHint} onClick={() => api.cardFactory.stop().catch(e => toast(e.message, 'error'))}>{x.stop}</button>) : <>
-          {cf.toFinish > 0 && <button className="btn" title={x.finishHint} onClick={() => api.cardFactory.finish().catch(e => toast(e.message, 'error'))}>{fill(x.finish, { n: cf.toFinish })}</button>}
+          <button className="btn" title={x.prepHint} disabled={!form.targetIds.length} onClick={() => setPrep(true)}>{x.prep}{cf.toFinish > 0 ? ` (${cf.toFinish})` : ''}</button>
           <button className="btn primary" disabled={Boolean(problem) || reachedGoal} title={problem || (reachedGoal ? x.doneHint : '')} onClick={() => start(false)}>{made > 0 ? fill(x.cont, { made, goal: form.goal }) : x.start}</button>
           {made > 0 && <button className="btn ghost" disabled={Boolean(problem)} onClick={() => setAsk(true)}>{x.fresh}</button>}
           {hasResult && <button className="btn ghost" onClick={() => setAskReset(true)}>{x.reset}</button>}
@@ -98,6 +99,8 @@ export default function CardFactoryPage({ state, t, toast, msgText }) {
       <p>{fill(x.freshAsk, { made })}</p>
       <div className="modal-actions"><button className="btn ghost" onClick={() => setAsk(false)}>{x.cancel}</button><button className="btn danger-soft" autoFocus onClick={() => start(true)}>{x.yes}</button></div>
     </div></div>}
+
+    {prep && <CfPrep x={x} toast={toast} toFinish={cf.toFinish || 0} onClose={() => setPrep(null)} />}
 
     {askReset && <div className="modal-backdrop" onClick={() => setAskReset(false)}><div className="modal" style={{ maxWidth: 460 }} onClick={e => e.stopPropagation()}>
       <p>{x.resetAsk}</p>
@@ -133,6 +136,50 @@ export default function CardFactoryPage({ state, t, toast, msgText }) {
 }
 
 // One target's factory: its progress and its accounts
+// Hazırlık (user 2026-12-06): the benches of the chosen accounts; the marked players are traded to
+// the target and made into cards (with the factory's started players), nothing new is signed
+function CfPrep({ x, toast, toFinish, onClose }) {
+  const [data, setData] = useState(null);
+  const [pick, setPick] = useState({});
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.cardFactory.benches().then(r => {
+      setData(r);
+      const p = {};
+      for (const a of r.accounts) for (const b of a.bench) if (b.factory && !b.block) p[a.id + ':' + b.id] = true;
+      setPick(p);
+    }).catch(e => { toast(e.message, 'error'); onClose(); });
+  }, []);
+  const ok = (a, b) => !b.block;
+  const n = Object.values(pick).filter(Boolean).length;
+  const all = v => { const p = {}; if (v) for (const a of data.accounts) for (const b of a.bench) if (ok(a, b)) p[a.id + ':' + b.id] = true; setPick(p); };
+  const go = async () => {
+    if (!n && !toFinish) { toast(x.prepNothing, 'error'); return; }
+    const picks = {};
+    for (const a of data.accounts) for (const b of a.bench) if (pick[a.id + ':' + b.id]) (picks[a.id] ||= []).push({ id: b.id, name: b.name, salary: b.salary });
+    setBusy(true);
+    try { await api.cardFactory.prepare(picks); onClose(); } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+  };
+  return <div className="modal-backdrop" onClick={onClose}><div className="modal" style={{ maxWidth: 760, maxHeight: '85vh', overflow: 'auto' }} onClick={e => e.stopPropagation()}>
+    <h3>{x.prep}</h3>
+    <p className="muted-text">{x.prepHint}</p>
+    {!data ? <p>{x.prepLoading}</p> : <>
+      <div className="modal-actions" style={{ justifyContent: 'flex-start' }}><button className="btn ghost" onClick={() => all(true)}>{x.prepAll}</button><button className="btn ghost" onClick={() => all(false)}>{x.prepNone}</button></div>
+      {data.accounts.map(a => <div key={a.id} style={{ marginTop: 10 }}>
+        <b>{a.name}</b>{a.target && <small className="muted-text"> · {x.prepTarget}</small>}{a.error && <small className="muted-text"> · {a.error}</small>}
+        {!a.bench.length ? <div className="muted-text">{x.prepEmpty}</div> : <table className="table"><thead><tr><th></th><th>{x.prepPlayer}</th><th>{x.prepOvr}</th><th>{x.prepSalary}</th><th></th></tr></thead><tbody>
+          {a.bench.map(b => { const k = a.id + ':' + b.id; return <tr key={k}>
+            <td><input type="checkbox" disabled={!ok(a, b)} checked={Boolean(pick[k])} onChange={e => setPick({ ...pick, [k]: e.target.checked })} /></td>
+            <td>{b.name}</td><td>{b.overall ?? ''}</td><td>{b.salary}</td>
+            <td className="muted-text">{b.block ? (a.target ? x.prepBlockTarget : x.prepBlock) : b.factory ? x.prepFactory : ''}</td>
+          </tr>; })}
+        </tbody></table>}
+      </div>)}
+    </>}
+    <div className="modal-actions"><button className="btn ghost" onClick={onClose}>{x.cancel}</button><button className="btn primary" disabled={!data || busy} onClick={go}>{fill(x.prepRun, { n })}</button></div>
+  </div></div>;
+}
+
 function CfTarget({ part, cf, running, many, accounts, form, x, t, msgText }) {
   const grp = useGroupedRows('cf-rows');
   const run = cf.run;

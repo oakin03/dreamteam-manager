@@ -1801,6 +1801,8 @@ function registerIpc() {
   });
   ipcMain.handle('card-factory:stop', async (_event, { force } = {}) => cardFactory.stop({ force: Boolean(force) }));
   ipcMain.handle('card-factory:finish', async () => cardFactory.finish());
+  ipcMain.handle('card-factory:benches', async () => cardFactory.benches());
+  ipcMain.handle('card-factory:prepare', async (_event, picks) => cardFactory.prepare(picks || {}));
   ipcMain.handle('card-factory:set-end', async (_event, time) => cardFactory.setEndTime(time));
   ipcMain.handle('card-factory:reset-count', async () => cardFactory.resetCount());
   ipcMain.handle('auto-trade:clear-prepare', async () => autoTrade.clearPrepare());

@@ -325,6 +325,8 @@ contextBridge.exposeInMainWorld('dreamteam', {
     start: (config, fresh) => ipcRenderer.invoke('card-factory:start', { config, fresh }),
     stop: (force) => ipcRenderer.invoke('card-factory:stop', { force: Boolean(force) }),
     finish: () => ipcRenderer.invoke('card-factory:finish'),
+    benches: () => ipcRenderer.invoke('card-factory:benches'),
+    prepare: (picks) => ipcRenderer.invoke('card-factory:prepare', picks),
     setEndTime: (time) => ipcRenderer.invoke('card-factory:set-end', time),
     resetCount: () => ipcRenderer.invoke('card-factory:reset-count')
   },

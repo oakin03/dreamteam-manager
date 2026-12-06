@@ -276,3 +276,29 @@ test('Kart Fabrikası: many sides at once never sign past the goal', async () =>
   assert.equal(svc.snapshot().made, 7);
   assert.equal(signedTotal, 7, 'exactly the goal was signed');
 });
+
+// user 2026-12-06: Hazırlık makes chosen bench players into cards, also ones the factory never signed
+test('Kart Fabrikası: Hazırlık trades and makes the chosen bench players (side and target) and counts them', async () => {
+  const mine = [cheap('m1', 30), cheap('m2', 30)];
+  const { world, svc } = setup({
+    T: { funds: 100000, bench: [cheap('t1', 30)], lists: [[]] },
+    A: { funds: 5000, bench: [...mine, cheap('keep', 30)], lists: [[cheap('new1', 30)]] }
+  }, { saved: { made: 4, holds: {}, targetHold: [], config: { targetId: 'T', sideIds: ['A'], maxPrice: 70, goal: 100, parallel: 2 } } });
+  assert.equal(svc.addPicks({ A: mine.map(p => ({ id: p.id, name: p.id, salary: 30 })), T: [{ id: 't1', name: 't1', salary: 30 }] }, 'T'), 3);
+  await svc.start({ targetId: 'T', sideIds: [], maxPrice: 70, goal: 100, parallel: 2 }, { finishOnly: true });
+  await svc.done;
+  assert.equal(svc.snapshot().made, 7, '4 + the 3 chosen ' + JSON.stringify([...world.users.T.made]) + JSON.stringify(svc.snapshot().run?.error));
+  assert.deepEqual([...world.users.T.made].sort(), ['m1', 'm2', 't1']);
+  assert.ok(!world.users.A.signed.has('new1'), 'nothing new signed');
+});
+
+test('Kart Fabrikası: Hazırlık with only target bench players makes them at once', async () => {
+  const { world, svc } = setup({ T: { funds: 100000, bench: [cheap('t1', 30), cheap('t2', 30)], lists: [[]] }, A: { funds: 5000, lists: [[]] } },
+    { saved: { made: 0, holds: {}, targetHold: [], config: { targetId: 'T', sideIds: ['A'], maxPrice: 70, goal: 100, parallel: 2 } } });
+  svc.addPicks({ T: [{ id: 't1' }, { id: 't2' }] }, 'T');
+  const t0 = Date.now();
+  await svc.start({ targetId: 'T', sideIds: [], maxPrice: 70, goal: 100, parallel: 2 }, { finishOnly: true });
+  await svc.done;
+  assert.equal(svc.snapshot().made, 2);
+  assert.ok(Date.now() - t0 < 20000);
+});
