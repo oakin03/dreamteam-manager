@@ -123,7 +123,7 @@ class TkTransferService {
 
   // TK / APK (and the listings) of many sides, read anonymously on READ_SOCKETS sockets. A side that
   // fails is tried once more at the end; still failing → logged and left out (not in the result).
-  async _readSides(ids, { listings = false } = {}, signal) {
+  async _readSides(ids, { listings = false, roster = false } = {}, signal) {
     const out = new Map();
     let todo = [...ids];
     for (let pass = 1; pass <= 2 && todo.length; pass++) {
@@ -133,7 +133,13 @@ class TkTransferService {
         const c = { conn: gs, userId: await this._userIdOf(id), signal };
         const bal = await this._balance(c);
         if (!Number.isFinite(bal.tk)) throw new Error('TK could not be read.');
-        out.set(id, { bal, listings: listings ? await this._listings(c) : null });
+        const rows = listings ? await this._listings(c) : null;
+        let team = null;
+        if (roster) {
+          team = await gs.ack('getTeamOptimized', { userId: c.userId }, { signal, timeoutMs: 20000 });
+          if (!team?.players) throw new Error('The roster could not be read.');
+        }
+        out.set(id, { bal, listings: rows, roster: team });
       }, { limit: READ_SOCKETS, onError: (id, error) => failed.set(id, error) });
       if (signal?.aborted) throw abortError();
       todo = [...failed.keys()];
@@ -247,6 +253,7 @@ class TkTransferService {
     const main = await this._conn(conns, config.mainId, signal);
     const blocked = new Set();          // sides with nothing usable right now
     const balances = new Map();         // side → TK; only the side used in a round is read again
+    const info = new Map();             // side → anonymous listings + roster (read with the TK)
     let lastSide = null;
     for (let round = 0; round < MAX_ROUNDS; round++) {
       if (this.run.transferred >= config.targetTk) return { reason: 'target' };
@@ -263,11 +270,14 @@ class TkTransferService {
       // the others' TK does not change. Buying stays in order.
       const want = config.sideIds.filter(id => !blocked.has(id) && (!balances.has(id) || id === lastSide));
       if (want.length) {
-        const read = await this._readSides(want, {}, signal);
+        // listings and roster too, so a side with nothing to move is skipped WITHOUT signing in
+        // (2026-12-06: the sides were signed in one by one only to find no usable listing)
+        const read = await this._readSides(want, { listings: true, roster: true }, signal);
         for (const id of want) {
           const x = read.get(id);
-          if (!x) { blocked.add(id); balances.delete(id); continue; }
+          if (!x) { blocked.add(id); balances.delete(id); info.delete(id); continue; }
           balances.set(id, x.bal.tk);
+          info.set(id, x);
           this._row(id, { funds: x.bal.tk, apk: x.bal.apk });
         }
       }
@@ -277,6 +287,19 @@ class TkTransferService {
       let apkShort = false;
       for (const side of sides) {
         this._step('reading', { side: this._name(side.id) });
+        // what the anonymous read shows first: nothing to move → left out, no sign-in
+        const pre = !side.c && info.get(side.id);
+        if (pre) {
+          const preRoster = R.rosterOf(pre.roster);
+          const room0 = Math.min(ROUND_MAX, mainFree, R.ROSTER_MAX - preRoster.total);
+          const can = pickListings(pre.listings || [], { minSalary: config.minSalary, maxApk: config.maxApk, mainOwned: mainRoster.ids, sideOwned: preRoster.ids, count: room0, sideFunds: side.tk });
+          if (!can.length) {
+            const any = (pre.listings || []).some(t => t.status === 'LISTED' && t.currency === 'APK' && t.price <= config.maxApk && t.value >= config.minSalary && !mainRoster.ids.has(t.playerId) && !preRoster.ids.has(t.playerId));
+            this._row(side.id, { status: 'idle', note: any ? (room0 <= 0 ? 'roomFull' : 'noTk') : 'noListings' });
+            blocked.add(side.id);
+            continue;
+          }
+        }
         // only the side being used signs in
         if (!side.c) {
           side.c = await this._conn(conns, side.id, signal).catch(error => {
