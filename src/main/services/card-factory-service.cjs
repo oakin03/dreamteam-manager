@@ -28,6 +28,7 @@ const MAKE_RETRY_MS = [5000, 10000, 20000, 40000, 60000]; // a refused Make (no 
 const PARALLEL_MAX = 20;
 const PARALLEL_DEFAULT = 10;
 const TURN_GAP_MS = 10 * 60 * 1000;   // an exhausted account looks again at the latest after this
+const FINISH_STALL_MS = 10 * 60 * 1000; // a finish that moves nothing for this long stops with a warning
 const FRIEND_SEEN_MS = 10 * 60 * 1000; // a friend's board read empty is read again after this
 const ACCEPT_WAIT_MS = 7000;
 const ACCEPT_TRIES = 3;
@@ -77,12 +78,13 @@ class CardFactoryService {
 
   _sideHeld() { return Object.values(this.data.holds || {}).reduce((n, l) => n + l.length, 0); }
   // made + on the target waiting for Make + on sides waiting for a trade
-  _reserved() { return (this.data.made || 0) + (this.data.targetHold || []).length + this._sideHeld(); }
+  _reserved() { return (this.data.made || 0) + (this.data.targetHold || []).length + this._sideHeld() + (this._signing || 0); }
   _goal() { return this.data.run?.config?.goal || this.data.config?.goal || 0; }
 
   snapshot() {
     const d = this.data;
     const run = d.run ? JSON.parse(JSON.stringify(d.run)) : null;
+    if (run) run.finishing = Boolean(this.controller && this.finishing);
     if (run) {
       const started = Date.parse(run.startedAt);
       const hours = run.status === 'running' && started ? (this.now() - started) / 3600000 : null;
@@ -133,11 +135,18 @@ class CardFactoryService {
   }
 
   // fresh: the count starts again at 0 (a new goal); else it goes on from what was made
-  async start(raw = {}, { fresh = false } = {}) {
+  // finishOnly (user 2026-12-06, "Yarım kalanları tamamla"): only the players already signed are
+  // traded to the target and made cards; nothing new is signed, no TK check for the rest of the goal
+  async start(raw = {}, { fresh = false, finishOnly = false } = {}) {
     if (this.controller) throw new Error('Kart Fabrikası is already running.');
     const cfg = this._normalize({ ...(this.data.config || {}), ...raw });
+    if (finishOnly) {
+      for (const [id, l] of Object.entries(this.data.holds || {})) if (l.length && !this._accounts().some(a => a.id === id)) delete this.data.holds[id];
+      cfg.sideIds = Object.entries(this.data.holds || {}).filter(([id, l]) => l.length && id !== cfg.targetId).map(([id]) => id);
+      if (!this._toFinish()) throw new Error('Nothing to finish: no started player is waiting.');
+    }
     if (!cfg.targetId) throw new Error('Choose the target account.');
-    if (!cfg.sideIds.length) throw new Error('Choose at least one side account.');
+    if (!cfg.sideIds.length && !finishOnly) throw new Error('Choose at least one side account.');
     if (!(cfg.maxPrice >= 1)) throw new Error('Enter the max price.');
     if (!(cfg.goal >= 1)) throw new Error('Enter how many players.');
     const holding = Object.entries(this.data.holds || {}).filter(([id, l]) => l.length && id !== cfg.targetId && !cfg.sideIds.includes(id) && this._accounts().some(a => a.id === id)).map(([id]) => id);
@@ -148,8 +157,8 @@ class CardFactoryService {
     for (const [id, l] of Object.entries(this.data.holds || {})) if (l.length && !this._accounts().some(a => a.id === id)) delete this.data.holds[id];
     const busy = [cfg.targetId, ...cfg.sideIds].filter(id => this.usedElsewhere(id));
     if (busy.length) throw new Error(`Auto Trade is using: ${busy.map(id => this._name(id)).join(', ')}`);
-    if (!fresh && (this.data.made || 0) >= cfg.goal) throw new Error(`The goal (${cfg.goal}) is already reached: ${this.data.made} made.`);
-    const tk = await this.tkCheck(cfg, { fresh });
+    if (!fresh && !finishOnly && (this.data.made || 0) >= cfg.goal) throw new Error(`The goal (${cfg.goal}) is already reached: ${this.data.made} made.`);
+    const tk = finishOnly ? { ok: true } : await this.tkCheck(cfg, { fresh });
     if (!tk.ok) {
       this._log('error', 'tkShort', { funds: tk.funds ?? '?', need: tk.need, covers: tk.covers }, `Not started · the target has ${tk.funds ?? '?'} TK, the rest needs up to ${tk.need} TK (enough for ~${tk.covers} players)`, cfg.targetId);
       return { ...this.snapshot(), tkShort: tk };
@@ -159,13 +168,21 @@ class CardFactoryService {
     this.data.config = cfg;
     const accounts = {};
     for (const id of [cfg.targetId, ...cfg.sideIds]) accounts[id] = { id, name: this._name(id), role: id === cfg.targetId ? 'target' : 'side', signed: 0, traded: 0, spent: 0, status: 'waiting', readyAt: null, note: null };
-    this.data.run = { id: crypto.randomUUID(), status: 'running', startedAt: new Date(this.now()).toISOString(), finishedAt: null, config: cfg, madeAtStart: this.data.made || 0, accounts, message: null, error: null, password: crypto.randomBytes(4).toString('hex') };
-    this._log('info', 'start', { goal: cfg.goal, made: this.data.made || 0, sides: cfg.sideIds.length, price: cfg.maxPrice, parallel: cfg.parallel }, `Kart Fabrikası started · ${this.data.made || 0}/${cfg.goal} · ${cfg.sideIds.length} side(s), ${cfg.parallel} at once · max ${cfg.maxPrice} TK`, cfg.targetId);
+    this.finishing = finishOnly;
+    this._progressAt = this.now();
+    this.data.run = { id: crypto.randomUUID(), status: 'running', finishOnly, startedAt: new Date(this.now()).toISOString(), finishedAt: null, config: cfg, madeAtStart: this.data.made || 0, accounts, message: null, error: null, password: crypto.randomBytes(4).toString('hex') };
+    if (finishOnly) this._log('info', 'finishStart', { sides: this._sideHeld(), target: (this.data.targetHold || []).length }, `Kart Fabrikası finishes the started players · ${this._sideHeld()} on side accounts, ${(this.data.targetHold || []).length} on the target`, cfg.targetId);
+    else this._log('info', 'start', { goal: cfg.goal, made: this.data.made || 0, sides: cfg.sideIds.length, price: cfg.maxPrice, parallel: cfg.parallel }, `Kart Fabrikası started · ${this.data.made || 0}/${cfg.goal} · ${cfg.sideIds.length} side(s), ${cfg.parallel} at once · max ${cfg.maxPrice} TK`, cfg.targetId);
     this._save();
     this.controller = new AbortController();
     const signal = this.controller.signal;
     this.done = this._run(signal)
-      .then(() => { this.data.run.status = 'done'; this._log('success', 'done', { made: this.data.made, goal: cfg.goal }, `Kart Fabrikası finished · ${this.data.made}/${cfg.goal} cards`, cfg.targetId); })
+      .then(() => {
+        if ((this.data.made || 0) >= cfg.goal) { this.data.run.status = 'done'; this._log('success', 'done', { made: this.data.made, goal: cfg.goal }, `Kart Fabrikası finished · ${this.data.made}/${cfg.goal} cards`, cfg.targetId); return; }
+        // a Stop (or the finish button) that finished every started player
+        this.data.run.status = 'stopped';
+        this._log('success', 'finished', { made: this.data.made, left: this._toFinish() }, `Kart Fabrikası stopped after finishing the started players · ${this.data.made} made`, cfg.targetId);
+      })
       .catch(error => {
         if (error?.name === 'AbortError') { this.data.run.status = 'stopped'; this._log('warning', 'stopped', { made: this.data.made }, `Kart Fabrikası stopped · ${this.data.made} made`); return; }
         this.data.run.status = 'error';
@@ -177,12 +194,24 @@ class CardFactoryService {
         this.data.run.finishedAt = new Date(this.now()).toISOString();
         (this.data.history ||= []).push({ at: this.data.run.finishedAt, status: this.data.run.status, made: this.data.made, madeThisRun: (this.data.made || 0) - (this.data.run.madeAtStart || 0) });
         this.controller = null;
+        this.finishing = false;
         this._save();
       });
     return this.snapshot();
   }
 
-  stop() { this.controller?.abort(); return this.snapshot(); }
+  // Stop (user 2026-12-06): nothing new is signed, the started players are traded and made cards,
+  // then it stops by itself. A second Stop, `force` (another task needs the accounts) or the app
+  // closing stops at once; what is still held stays for the next run / the finish button.
+  stop({ force = false } = {}) {
+    if (!this.controller) return this.snapshot();
+    if (force || this.finishing) { this.controller.abort(); return this.snapshot(); }
+    this.finishing = true;
+    this._progressAt = this.now();
+    this._log('info', 'finishing', { sides: this._sideHeld(), target: (this.data.targetHold || []).length }, `Stopping · the started players are finished first (${this._sideHeld()} on side accounts, ${(this.data.targetHold || []).length} on the target)`, this.data.run?.config?.targetId);
+    this.onChanged();
+    return this.snapshot();
+  }
   async shutdown() { this.controller?.abort(); await this.done?.catch(() => {}); }
   // Sıfırla (user 2026-12-04): the count and the last run's result (status, per-account table) go;
   // the settings, the history and the players still held (they are ours, the next run trades and
@@ -222,7 +251,7 @@ class CardFactoryService {
     const ids = [cfg.targetId, ...cfg.sideIds];
     const busy = new Set();
     const readyAt = new Map(ids.map(id => [id, 0]));
-    const finished = () => (this.data.made || 0) >= cfg.goal;
+    const finished = () => this.finishing ? !this._toFinish() : (this.data.made || 0) >= cfg.goal;
     // sides that still hold players from an earlier run go first
     const order = () => [...ids].sort((a, b) => ((this.data.holds[b] || []).length - (this.data.holds[a] || []).length) || (readyAt.get(a) - readyAt.get(b)));
     const worker = async () => {
@@ -230,12 +259,14 @@ class CardFactoryService {
         if (signal.aborted) throw abortError();
         if (this.gameHealth?.isDown()) await this.gameHealth.waitUp(signal);
         const now = this.now();
+        if (this.finishing && now - (this._progressAt || now) > FINISH_STALL_MS) throw new FactoryStop(`Finishing moved nothing for 10 minutes · ${this._toFinish()} player(s) are still waiting`, 'cf.finishStalled', { left: this._toFinish() });
         let id;
         if (!this._canSign()) {
           // every missing card is already signed: the holders trade, then the last Make
-          id = order().find(x => x !== cfg.targetId && !busy.has(x) && (this.data.holds[x] || []).length);
+          id = order().find(x => x !== cfg.targetId && !busy.has(x) && (this.data.holds[x] || []).length && readyAt.get(x) <= now);
           if (!id) {
             if (!busy.size) { await this.targetLock.run(() => this._convert(signal, { all: true })); if (finished()) break; }
+            if (this.finishing && !busy.size && !this._sideHeld() && !(this.data.targetHold || []).length) break;
             await sleep(2000, signal);
             continue;
           }
@@ -267,7 +298,9 @@ class CardFactoryService {
   }
 
   _step(step, params = {}) { if (this.data.run) { this.data.run.step = step; this.data.run.stepParams = params; this.onChanged(); } }
-  _canSign() { return this._reserved() < this._goal(); }
+  // finishing (Stop / "finish the started players"): nothing new is signed
+  _canSign() { return !this.finishing && this._reserved() < this._goal(); }
+  _toFinish() { return this._sideHeld() + (this.data.targetHold || []).length; }
 
   // Signs the cheap players of one board into `id`'s roster. `signOne(agent)` does the signing
   // (own board or a friend's); `room()` makes room (trade / convert) when the roster is full.
@@ -294,12 +327,16 @@ class CardFactoryService {
           funds = await conn.funds().catch(() => funds);
         }
         if (Number.isFinite(funds) && funds < price) return 'noFunds';
-        const r = await signOne(a).catch(error => { if (error?.name === 'AbortError') throw error; return { success: false, message: error.message }; });
+        // the place in the goal is taken before the signing: 15 sides checking at once went past it
+        if (!this._canSign()) return 'goal';
+        this._signing = (this._signing || 0) + 1;
+        const r = await signOne(a).catch(error => { if (error?.name === 'AbortError') throw error; return { success: false, message: error.message }; }).finally(() => { this._signing -= 1; });
         if (r?.success && isTarget) this.data.targetHold.push(r.revealedPlayer?.id || a.id);
         return r;
       };
       const r = isTarget ? await this.targetLock.run(step) : await step();
       if (r === 'skip') continue;
+      if (r === 'goal') return { signed, goal: true };
       if (r === 'full') return { signed, full: true };
       if (r === 'noFunds') return { signed, noFunds: true };
       if (!r?.success) {
@@ -395,7 +432,10 @@ class CardFactoryService {
       const conn = this.conns.get(id);
       const roster = R.rosterOf(await conn.roster());
       this.data.holds[id] = (this.data.holds[id] || []).filter(p => roster.ids.has(p.id));
-      if ((this.data.holds[id] || []).length) await this._toTarget(id, signal);
+      // a trade of 5 when it can (user 2026-12-06): players left from before wait at the start of the
+      // turn for what this turn signs; whatever it holds when the turn ends goes (fewer than 5 only
+      // when it found no more). Stop / the last players of the goal: at once.
+      if ((this.data.holds[id] || []).length >= TRADE_MAX || !this._canSign()) await this._toTarget(id, signal);
       const room = () => this._toTarget(id, signal);
       this._row(id, { status: 'scouting' });
       const own = await this._ownBoard(id, room, signal);
@@ -419,7 +459,8 @@ class CardFactoryService {
     const room = async () => (await this._convert(signal, { all: true })) > 0;
     const own = await this._ownBoard(id, room, signal);
     if (!own.goal && !own.full && !own.noFunds) await this._friendBoards(id, room, signal);
-    await this.targetLock.run(() => this._convert(signal, { whenFull: true }));
+    // the target found fewer than 6 itself: those are made cards now, the trades go on into an empty bench
+    await this.targetLock.run(() => this._convert(signal, { all: true }));
     this._row(id, { status: 'open', lastAt: new Date(this.now()).toISOString() });
     const cd = Number(own.cooldown);
     return cd > this.now() ? Math.min(TURN_GAP_MS, cd - this.now() + 2000) : TURN_GAP_MS;
@@ -467,6 +508,7 @@ class CardFactoryService {
     this._makeFails = 0;
     const n = Number(r.count) || list.length;
     this.data.made = (this.data.made || 0) + n;
+    this._progressAt = this.now();
     this.data.targetHold = this.data.targetHold.filter(pid => !list.includes(pid));
     this._log('success', 'made', { count: n, made: this.data.made, goal: this._goal() }, `${n} card(s) made · ${this.data.made}/${this._goal()}`, id);
     this._row(id, { status: 'open' });
@@ -509,6 +551,11 @@ class CardFactoryService {
           }
           tgt = R.rosterOf(await target.roster());
         }
+        // a full trade (5) when the side has it: the target's factory bench is made cards first when
+        // it leaves less room (user 2026-12-06: 2-3 player trades while ~40 players waited on sides)
+        if (ROSTER_MAX - tgt.total < Math.min(TRADE_MAX, held.length) && (this.data.targetHold || []).length) {
+          if ((await this._convert(signal, { all: true })) > 0) tgt = R.rosterOf(await target.roster());
+        }
         const roomLeft = ROSTER_MAX - tgt.total;
         let give = held.slice(0, Math.min(TRADE_MAX, roomLeft));
         const funds = await target.funds().catch(() => null);
@@ -533,11 +580,14 @@ class CardFactoryService {
         this.data.targetHold.push(...give.map(p => p.id));
         const tk = give.reduce((n, p) => n + p.salary, 0);
         moved += give.length;
+        this._progressAt = this.now();
         const row = this.data.run.accounts[sideId];
         this._row(sideId, { traded: (row?.traded || 0) + give.length });
         this._log('success', 'traded', { count: give.length, tk }, `${give.length} player(s) to the target · ${tk} TK`, sideId);
         this._save();
-        await this._convert(signal, { whenFull: true });
+        // 5 received by trade (user 2026-12-06): made cards at once, so the next trade has its 5 places
+        if ((this.data.targetHold || []).length >= TRADE_MAX) await this._convert(signal, { all: true });
+        else await this._convert(signal, { whenFull: true });
       }
       return moved > 0;
     });
@@ -646,7 +696,8 @@ class CardFactoryMulti {
     const ids = cfg?.targetIds?.length ? cfg.targetIds : [...this.children.keys()];
     const targets = ids.filter(t => this.children.has(t)).map(t => ({ targetId: t, ...this.children.get(t).snapshot() }));
     const first = targets[0] || { made: 0, onTarget: 0, onSides: 0, run: null, history: [] };
-    return { ...first, running: this.isRunning(), config: cfg, targets, endAt: this.isRunning() ? this._end.endAt : null };
+    const toFinish = [...this.children.values()].reduce((n, c) => n + c._toFinish(), 0);
+    return { ...first, running: this.isRunning(), finishing: [...this.children.values()].some(c => c.controller && c.finishing), toFinish, config: cfg, targets, endAt: this.isRunning() ? this._end.endAt : null };
   }
   saveConfig(patch = {}) {
     this.all.config = this._normalize({ ...(this.all.config || {}), ...patch });
@@ -691,8 +742,24 @@ class CardFactoryMulti {
     armEnd();
     return { ...this.snapshot(), ...(short && !this.isRunning() ? { tkShort: short } : {}) };
   }
-  // keepEnd: another task steps the run aside and starts it again; the end moment stays
-  stop({ keepEnd = false } = {}) { if (!keepEnd) this._end.clear(); for (const c of this.children.values()) c.stop(); return this.snapshot(); }
+  // keepEnd: another task steps the run aside and starts it again (at once, the end moment stays);
+  // otherwise Stop finishes the started players first (a second Stop / force: at once)
+  stop({ keepEnd = false, force = false } = {}) { if (!keepEnd) this._end.clear(); for (const c of this.children.values()) c.stop({ force: force || keepEnd }); return this.snapshot(); }
+  // "Yarım kalanları tamamla": every target holding started players finishes them
+  async finish() {
+    if (this.isRunning()) throw new Error('Kart Fabrikası is already running.');
+    const cfg = this.all.config || {};
+    const ids = [...new Set([...(cfg.targetIds || []), ...Object.keys(this.all.byTarget || {})])].filter(t => t && t !== '_' && this._accounts().some(a => a.id === t));
+    let started = 0;
+    for (const tid of ids) {
+      const c = this._child(tid);
+      if (!c._toFinish()) continue;
+      try { await c.start({ ...cfg, targetId: tid, sideIds: [] }, { finishOnly: true }); started++; }
+      catch (error) { c._log('error', 'failed', { error: error.message }, `Kart Fabrikası not started: ${error.message}`, tid); }
+    }
+    if (!started) throw new Error('Nothing to finish: no started player is waiting.');
+    return this.snapshot();
+  }
   // Bitiş saati (user 2026-12-03): changed while running it re-arms the timer, empty cancels it
   setEndTime(value) {
     const t = normalizeTime(value);

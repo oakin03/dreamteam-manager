@@ -323,7 +323,8 @@ contextBridge.exposeInMainWorld('dreamteam', {
     config: (patch) => ipcRenderer.invoke('card-factory:config', patch),
     tkCheck: (patch) => ipcRenderer.invoke('card-factory:tk-check', patch),
     start: (config, fresh) => ipcRenderer.invoke('card-factory:start', { config, fresh }),
-    stop: () => ipcRenderer.invoke('card-factory:stop'),
+    stop: (force) => ipcRenderer.invoke('card-factory:stop', { force: Boolean(force) }),
+    finish: () => ipcRenderer.invoke('card-factory:finish'),
     setEndTime: (time) => ipcRenderer.invoke('card-factory:set-end', time),
     resetCount: () => ipcRenderer.invoke('card-factory:reset-count')
   },

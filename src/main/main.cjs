@@ -1799,7 +1799,8 @@ function registerIpc() {
     if (!tk.ok) return { ...cardFactory.snapshot(), tkShort: tk };
     return cardFactory.start(cfg, { fresh: Boolean(fresh) });
   });
-  ipcMain.handle('card-factory:stop', async () => cardFactory.stop());
+  ipcMain.handle('card-factory:stop', async (_event, { force } = {}) => cardFactory.stop({ force: Boolean(force) }));
+  ipcMain.handle('card-factory:finish', async () => cardFactory.finish());
   ipcMain.handle('card-factory:set-end', async (_event, time) => cardFactory.setEndTime(time));
   ipcMain.handle('card-factory:reset-count', async () => cardFactory.resetCount());
   ipcMain.handle('auto-trade:clear-prepare', async () => autoTrade.clearPrepare());

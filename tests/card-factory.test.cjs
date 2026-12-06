@@ -228,3 +228,51 @@ test('Kart Fabrikası: the target reads the boards of its friends and holds no l
   assert.equal(svc.snapshot().made, 3);
   assert.ok(world.users.T.made.includes('f1') && world.users.T.made.includes('f2'), 'signed off the friend by the target: ' + world.users.T.made);
 });
+
+// user 2026-12-06: Stop finishes the started players (traded + made, counted), nothing new is signed
+test('Kart Fabrikası: Stop finishes the started players first, then stops', async () => {
+  const list = Array.from({ length: 30 }, (_, i) => cheap('s' + i, 30));
+  const { world, svc, logs } = setup({
+    T: { funds: 100000, lists: [[]] },
+    A: { funds: 5000, lists: [list.slice(0, 10), list.slice(10, 20)], attempts: 1 },
+    B: { funds: 5000, lists: [list.slice(20)] }
+  });
+  const add = svc.activity.add;
+  let asked = false;
+  svc.activity.add = e => { add(e); if (!asked && logs.filter(l => l.code === 'cf.signed').length >= 3) { asked = true; svc.stop(); } };
+  await svc.start({ targetId: 'T', sideIds: ['A', 'B'], maxPrice: 70, goal: 1000, parallel: 2 });
+  await svc.done;
+  const snap = svc.snapshot();
+  assert.equal(snap.run.status, 'stopped', JSON.stringify(snap.run.error));
+  const signed = logs.filter(l => l.code === 'cf.signed').length;
+  assert.equal(snap.made, signed, 'every signed player became a card');
+  assert.equal(world.users.T.made.length, signed);
+  assert.equal(snap.onSides + snap.onTarget, 0, 'nothing left half done');
+  assert.ok(logs.some(l => l.code === 'cf.finishing') && logs.some(l => l.code === 'cf.finished'));
+});
+
+test('Kart Fabrikası: "finish the started players" trades and makes only what is held, signs nothing new', async () => {
+  const held = [cheap('h1', 30), cheap('h2', 30), cheap('h3', 30)];
+  const { world, svc } = setup({
+    T: { funds: 100000, lists: [[]] },
+    A: { funds: 5000, bench: held, lists: [[cheap('new1', 30)]] }
+  }, { saved: { made: 10, holds: { A: held.map(p => ({ id: p.id, name: p.id, salary: 30 })) }, targetHold: [], config: { targetId: 'T', sideIds: [], maxPrice: 70, goal: 10, parallel: 2 } } });
+  await svc.start({ targetId: 'T', sideIds: [], maxPrice: 70, goal: 10, parallel: 2 }, { finishOnly: true });
+  await svc.done;
+  assert.equal(svc.snapshot().made, 13, '10 + the 3 held');
+  assert.deepEqual([...world.users.T.made].sort(), ['h1', 'h2', 'h3']);
+  assert.ok(!world.users.A.signed.has('new1'), 'nothing new signed');
+});
+
+test('Kart Fabrikası: many sides at once never sign past the goal', async () => {
+  const sides = 'ABCDEF'.split('');
+  const { world, svc } = setup({
+    T: { funds: 100000, lists: [[]] },
+    ...Object.fromEntries(sides.map(s => [s, { funds: 5000, lists: [[1, 2, 3, 4, 5].map(i => cheap(s + i, 30))] }]))
+  });
+  await svc.start({ targetId: 'T', sideIds: sides, maxPrice: 70, goal: 7, parallel: 6 });
+  await svc.done;
+  const signedTotal = sides.reduce((n, s) => n + world.users[s].signed.size, 0);
+  assert.equal(svc.snapshot().made, 7);
+  assert.equal(signedTotal, 7, 'exactly the goal was signed');
+});
