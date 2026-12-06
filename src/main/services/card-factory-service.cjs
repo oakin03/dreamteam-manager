@@ -8,7 +8,7 @@ const { windowRefusal } = require('./friend-network.cjs');
 // from side accounts, and every one of them becomes a star card there. Nothing else: no
 // Satılabilir, no Stok, no card roles.
 // - Every account of the run scouts: its own board (free callbacks only, never Callback items),
-//   its friends' boards, and, when it has room left, boards of our other accounts it befriends.
+//   its friends' boards. No new friendships (user 2026-12-06).
 // - Sides sign into their own roster; a full roster (or a finished turn) trades to the target,
 //   one trade room at a time on the target. The target signs into its own roster too.
 // - The target turns the factory players into cards a full bench at a time. The game's rule (live
@@ -29,9 +29,6 @@ const PARALLEL_MAX = 20;
 const PARALLEL_DEFAULT = 10;
 const TURN_GAP_MS = 10 * 60 * 1000;   // an exhausted account looks again at the latest after this
 const FRIEND_SEEN_MS = 10 * 60 * 1000; // a friend's board read empty is read again after this
-const BEFRIEND_PER_TURN = 2;
-const FRIEND_LIMIT = 49;               // one friend place stays free
-const OUR_BOARDS_TTL_MS = 60 * 1000;
 const ACCEPT_WAIT_MS = 7000;
 const ACCEPT_TRIES = 3;
 const MAX_TRADE_ROUNDS = 12;
@@ -378,45 +375,9 @@ class CardFactoryService {
       const res = await work(u, friends.names?.get(u) || '?');
       if (res.goal || res.full || res.noFunds || res.blocked) return res;
     }
-    // room left: our accounts outside the run with cheap players on their board become friends
-    if ((friends.ids.size || 0) >= FRIEND_LIMIT) return {};
-    const ours = await this._ourBoards();
-    let added = 0;
-    for (const [u, b] of ours) {
-      if (added >= BEFRIEND_PER_TURN || !this._canSign()) break;
-      if (u === me || runUsers.has(u) || friends.ids.has(u)) continue;
-      if ((seen.get(u) || 0) > this.now() || (this._befriending ||= new Set()).has(u)) continue;
-      if (!b.agents.some(a => !a.isSigned && Number(a.baseSalary) > 0 && Number(a.baseSalary) <= this.data.run.config.maxPrice)) continue;
-      this._befriending.add(u);
-      try { await this.friendNet._befriend(b.accId, id, signal); } catch (error) { if (error?.name === 'AbortError') throw error; continue; } finally { this._befriending.delete(u); }
-      added += 1;
-      this._log('info', 'befriended', { name: this._name(b.accId) }, `${this._name(b.accId)} added as a friend to reach its Scout`, id);
-      const res = await work(u, this._name(b.accId));
-      if (res.goal || res.full || res.noFunds || res.blocked) return res;
-    }
+    // no new friendships (user 2026-12-06): the Kartc accounts are friends of our accounts already, and
+    // befriending filled the friend lists of our other accounts (Scout Avcısı / Auto Trade need them)
     return {};
-  }
-
-  // our accounts outside the run: their own boards, read without signing in (40 at a time)
-  async _ourBoards() {
-    const c = this._ourCache;
-    if (c && this.now() - c.at < OUR_BOARDS_TTL_MS) return c.boards;
-    const run = new Set([this.data.run.config.targetId, ...this.data.run.config.sideIds]);
-    const accs = this._accounts().filter(a => !run.has(a.id)).map(a => [a.id, this._userId(a.id)]).filter(([, u]) => u);
-    const boards = new Map();
-    const gs = await GameSocket.open({ createSocket: this.createSocket });
-    try {
-      let i = 0;
-      await Promise.all(Array.from({ length: Math.min(40, accs.length) }, async () => {
-        for (let k; (k = i++) < accs.length;) {
-          const [accId, u] = accs[k];
-          const r = await gs.ack('getFreeAgent', { userId: u }, { timeoutMs: 15000 }).catch(() => null);
-          if (r?.freeAgents?.length) boards.set(u, { accId, agents: r.freeAgents });
-        }
-      }));
-    } finally { try { gs.close(); } catch {} }
-    this._ourCache = { at: this.now(), boards };
-    return boards;
   }
 
   _dayKey() { return new Date(this.now() + 8 * 3600 * 1000).toISOString().slice(0, 10); }

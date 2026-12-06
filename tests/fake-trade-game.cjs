@@ -25,6 +25,8 @@ function createWorld(users) {
     const uid = p?.userId || s.userId;
     const u = world.users[uid];
     const needAuth = ['market:buyPlayer', 'market:settleTicket', 'signFreeAgent', 'CallBackFreeAgent', 'starcard:makeStarCards', 'market:sellPlayer', 'createTradeRoom', 'joinTradeRoom', 'selectTradePlayers', 'acceptTrade', 'confirmTrade', 'firePlayer'];
+    // option slowAuthMs: a signed-in write is answered late (a busy game), so two services' registrations overlap
+    if (world.options.slowAuthMs && needAuth.includes(event) && !p.__late) { setTimeout(() => handle(s, event, { ...p, __late: true }, reply, push), world.options.slowAuthMs); return; }
     if (needAuth.includes(event) && !s.userId) return reply({ success: false, message: 'Authentication required' });
     switch (event) {
       // ---- friends (plain connection: the payload's userId is the account) ----
@@ -72,9 +74,13 @@ function createWorld(users) {
         (world.friendSigns ||= []).push([uid, p.friendId, a.id]);
         return reply({ success: true, message: `Signed ${a.name} off ${owner.name}'s board.`, salaryCut: false });
       }
-      case 'register': s.userId = p.userId; return push('registrationSuccess');
+      case 'register': {
+        // like the game (option kicks): a new registration signs the account's older registered sockets out
+        if (world.options.kicks) for (const o of world.sockets) if (o !== s && !o.closed && o.userId === p.userId) { o.userId = null; (world.kicked ||= []).push(p.userId); o._push('duplicateLogin', { message: 'Signed in elsewhere' }); }
+        s.userId = p.userId; return push('registrationSuccess');
+      }
       case 'getTeamOptimized': return reply({ userId: uid, players: { starters: u.starters, bench: u.bench } });
-      case 'getUserBasicInfo': return push('userBasicInfo', { success: true, funds: u.funds, autoPKTickets: u.apk });
+      case 'getUserBasicInfo': return push('userBasicInfo', { success: true, id: uid, funds: u.funds, autoPKTickets: u.apk });
       case 'getFreeAgent': {
         const list = u.lists[0] || [];
         // a secret (game 2026-11) shows only its price until it is signed

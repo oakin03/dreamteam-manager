@@ -211,7 +211,7 @@ test('Kart Fabrikası: Makes are not held to 8 a minute; a refused Make is tried
   assert.equal(snap.run.status, 'done', JSON.stringify(snap.run.error));
   assert.equal(snap.made, 80);
   assert.ok((world.makeCalls || []).length > 8, 'more than 8 Makes: ' + (world.makeCalls || []).length);
-  assert.ok(Date.now() - t0 < 30000, 'no minute-long Make waits');
+  assert.ok(Date.now() - t0 < 55000, 'no minute-long Make waits (8 a minute would take over a minute here)');
   assert.ok(!logs.some(l => l.code === 'cf.targetFull'), 'not stopped');
 });
 

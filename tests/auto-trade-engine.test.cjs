@@ -31,7 +31,7 @@ function setup(users, opts = {}) {
   const engine = new AutoTradeEngine({
     friendNet, pauseAccount: opts.pauseAccount, onSpenderListed: opts.onSpenderListed, store, credentials: { encryptSecret: s => `enc:${s}`, decryptSecret: s => String(s).replace(/^enc:/, '') },
     activity: { add: e => logs.push(e) }, onChanged() {}, onAttention: (k, t) => attention.push(k), onCycleEnd: async () => { scans.push(Date.now()); if (opts.scanFails) throw new Error('scan failed'); }, onScout: (id, reply) => scoutUpdates.push({ id, signed: (reply.freeAgents || []).filter(a => a.isSigned).map(a => a.id) }),
-    sessions: { get: async a => ({ userId: a.id, cookieHeader: 'c' }) }, createSocket, timing: { stepMs: 0 }
+    sessions: { get: async a => ({ userId: a.id, cookieHeader: 'c' }) }, createSocket, timing: { stepMs: 0, makeGapMs: 0, makeRetryMs: [10, 20] }
   });
   return { world, engine, logs, attention, mem, scoutUpdates, scans };
 }
@@ -1091,20 +1091,21 @@ test('Hazırlık: one Make for a full bench instead of one per trade; accounts w
   assert.deepEqual(engine.prepAccounts({ accountIds: ['M', ...sides, 'Z'], benchDecisions }).sort(), ['M', ...sides].sort());
 });
 
-test('Make calls stay under the game limit: at most 8 in a minute, then a wait (no 2-minute refusal)', async () => {
+test('Make calls are 5.3 s apart (the game refuses a Make for 5 s after the last one)', async () => {
   const { engine } = setup({ M: { funds: 1, lists: [[]] }, A: { funds: 1, lists: [[]] } }, { accounts: ['M', 'A'] });
   let now = 0;
   engine.now = () => now;
-  for (let i = 0; i < 8; i++) await engine._makeSlot(null);
+  engine.timing.makeGapMs = 5300;
+  await engine._makeSlot(null);
   const ctrl = new AbortController();
   let state = 'waiting';
   const p = engine._makeSlot(ctrl.signal).then(() => { state = 'went'; }, e => { state = e.name; });
   await new Promise(r => setTimeout(r, 30));
-  assert.equal(state, 'waiting', 'the 9th in the same minute waits');
+  assert.equal(state, 'waiting', 'the next one waits for the gap');
   ctrl.abort();
   await p;
   assert.equal(state, 'AbortError');
-  now = 60000; // a minute later the old ones are out of the window
+  now = 5300;
   await engine._makeSlot(null);
 });
 
@@ -1121,4 +1122,20 @@ test('a friend board outside its 10-minute window is left alone and read again e
   assert.ok(!logs.some(l => l.code === 'at2.signFailed'), 'no refusal was provoked');
   const wake = engine._boardSeen.get('uF') || [...engine._boardSeen.entries()].find(([u]) => /F/.test(u))?.[1];
   assert.ok(wake > Date.now() + 14 * 60e3 && wake < Date.now() + 16 * 60e3, 'the board is read again when the window opens');
+});
+
+// user 2026-12-06: a refused Make does not stop the run; it is tried again a little later
+test('a refused Make is tried again and the run goes on', async () => {
+  const cards = ['c1', 'c2', 'c3'].map(id => player(id, 400));
+  const { world, engine, logs } = setup({
+    M: { funds: 90000, lists: [[]], friends: ['G'] },
+    G: { funds: 1, name: 'Gamma', lists: [cards], friends: ['M'] },
+    A: { funds: 90000, lists: [[]], friends: [] }
+  }, { accounts: ['M', 'A'], roles: Object.fromEntries(cards.map(p => [p.id, 'card'])), friends: true });
+  world.options.makeFailsTimes = 2;
+  await engine.start({ accountIds: ['M', 'A'], mainToSideRoleIds: ['sellable', 'stok'], sideToMainRoleIds: ['card'], maxPrice: 100 });
+  const run = await finish(engine);
+  assert.equal(run.status, 'done', JSON.stringify(run.error));
+  assert.equal(logs.filter(l => l.code === 'at2.makeRetry').length, 2);
+  assert.ok(cards.every(p => world.users.M.made.includes(p.id)), 'made after the retries: ' + world.users.M.made);
 });

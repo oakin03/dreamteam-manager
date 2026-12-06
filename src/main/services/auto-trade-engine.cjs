@@ -66,7 +66,10 @@ const STOP_GRACE_MS = 10000;
 // what frees salary on an account: listed, traded, fired, made into cards, handed to a spender
 const ROSTER_CODES = new Set(['at2.listed', 'at2.listDone', 'at2.traded', 'at2.fired', 'at2.converted', 'at2.toSpender', 'at2.unload']);
 const STOP_DETACH_MS = 5000;
-const MAKE_PER_MIN = 8; // the game refuses Make for 2 minutes after ~10 in a minute
+// The game refuses a Make for 5 s after the last one ("Please wait N seconds"); ~20 calls into that
+// wait lock Make for 120 s (live test 2026-12-06). Makes go 5.3 s apart; a refused one is tried again.
+const MAKE_GAP_MS = 5300;
+const MAKE_RETRY_MS = [5000, 10000, 20000, 40000, 60000];
 const PREFLIGHT_PARALLEL = WIDE; // every account at once (user 2026-11-11)
 const ACCEPT_TRIES = 3;
 
@@ -99,7 +102,7 @@ class AutoTradeEngine {
     this.onFinished = null;           // (state) → after the run ended (main.cjs: Synthesis)     // async () → the Cards page scan of the main account
     this.createSocket = createSocket;
     this.now = now;
-    this.timing = { stepMs: 350, ...timing };
+    this.timing = { stepMs: 350, makeGapMs: MAKE_GAP_MS, makeRetryMs: MAKE_RETRY_MS, ...timing };
     this.conns = new Map();
     this.controller = null;
     this._end = new EndTimer({ now: () => this.now(), onFire: () => this._endReached() }); // Bitiş saati
@@ -2262,10 +2265,10 @@ this._log('info', 'at2.leftovers', { count: spenders, cheap, kept, seconds: Math
   }
 
   // Main's bench players headed for cards → Make. Returns true when something was converted.
-  // `whenFull` (after a trade): only when main's roster has at most one free place left. The game
-  // allows about 10 Make calls a minute and then refuses them for 2 minutes (seen 2026-11-24:
-  // every 10 one-player Makes a 122 s stop, 25 of a 38-minute Hazırlık); one Make for a full bench
-  // instead of one per trade stays far below that.
+  // `whenFull` (after a trade): only when main's roster has at most one free place left. One Make
+  // for a full bench; Makes 5.3 s apart (the game's 5 s wait). A refused Make is tried again after
+  // 5 / 10 / 20 / 40 / 60 s (a "please wait N" is waited exactly in the client); only when every try
+  // failed does the run stop for the user.
   async _convertMain(signal, { whenFull = false } = {}) {
     const id = this.state.config.mainId;
     const conn = this.conns.get(id) || await this._open(id, signal);
@@ -2286,8 +2289,15 @@ this._log('info', 'at2.leftovers', { count: spenders, cheap, kept, seconds: Math
     for (const p of list) acc.players[p.id].status = 'converting';
     this._step('converting', { count: list.length }, id);
     this._save();
-    await this._makeSlot(signal);
-    const r = await conn.makeCards(list.map(p => p.id));
+    let r = null;
+    const waits = this.timing.makeRetryMs;
+    for (let attempt = 0; ; attempt++) {
+      await this._makeSlot(signal);
+      r = await conn.makeCards(list.map(p => p.id)).catch(error => { if (error?.name === 'AbortError') throw error; return { success: false, message: error.message }; });
+      if (r?.success || attempt >= waits.length) break;
+      this._log('warning', 'at2.makeRetry', { error: r?.message || r?.error || '' }, `Make refused, tried again: ${r?.message || r?.error || 'no answer'}`, id);
+      await sleep(waits[attempt], signal);
+    }
     if (!r?.success) {
       for (const p of list) acc.players[p.id].status = 'toConvert';
       throw new UserFixError(`Make failed: ${r?.message || r?.error || 'no answer'}`, 'at2.makeFailed', { error: r?.message || r?.error || '' });
@@ -2307,16 +2317,12 @@ this._log('info', 'at2.leftovers', { count: spenders, cheap, kept, seconds: Math
     return true;
   }
 
-  // At most MAKE_PER_MIN Make calls in any 60 s: a few seconds' wait here instead of the game's
-  // 2-minute refusal.
+  // Two Make calls at least MAKE_GAP_MS apart: never asked into the game's 5 s wait (asking into it
+  // again and again is what locks Make for 2 minutes).
   async _makeSlot(signal) {
-    const times = (this._makeTimes ||= []);
-    for (;;) {
-      const now = this.now();
-      while (times.length && now - times[0] >= 60000) times.shift();
-      if (times.length < MAKE_PER_MIN) { times.push(now); return; }
-      await sleep(times[0] + 60000 - now + 250, signal);
-    }
+    const left = (this._lastMakeAt || 0) + this.timing.makeGapMs - this.now();
+    if (left > 0) await sleep(left, signal);
+    this._lastMakeAt = this.now();
   }
 
   // Main is full of players for sides: hand them to the highest-TK sides (no scouting
