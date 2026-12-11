@@ -29,12 +29,13 @@ const TEXT = {
     grade: 'Rating', value: 'Değer', salary: 'Maaş', base: 'Base', price: 'Fiyat', payout: 'Toplanan',
     noSales: 'Toplanan satış olmadı.', noTransfers: 'Aktarım yok.',
     src: { scout: 'Main Scout', friend: 'Arkadaş Scout\'u', spender: 'Harcayıcı' },
-    skip: { belowMin: 'en az {min} gerekli ({have})', rosterFull: 'kadro dolu', noBalance: 'bakiye okunamadı' },
+    skip: { overLimit: 'limit doldu ({have} kaldı)', belowMin: 'en az {min} gerekli ({have})', rosterFull: 'kadro dolu', noBalance: 'bakiye okunamadı' },
     st: { queued: 'Sırada', login: 'Giriş', ready: 'Hazır', claiming: 'Satışlar toplanıyor', notEligible: 'Uygun değil', buying: 'Satın alıyor', done: 'Bitti', error: 'Hata' },
     tr: { planned: 'Planlandı', listing: 'Listeleniyor', listed: 'Listelendi', buying: 'Alınıyor', bought: 'Alındı', claimed: 'Tamam', noPlayer: 'Oyuncu bulunamadı', listFailed: 'Listelenemedi', buyFailed: 'Alınamadı', claimFailed: 'Toplanamadı' },
     step: { starting: 'Başlıyor', claiming: 'Satışlar toplanıyor ve bakiyeler okunuyor ({n} hesap)', finding: '{side} için oyuncu bulunuyor ve listeleniyor ({currency}, {n}/{of})', trading: '{spender} → main takası ({n} oyuncu)', helpers: '{n} hesap ucuz oyuncu arıyor ({left} hesap sırada)', cardMoved: 'Yan hesaptaki oyuncular main\'e dönüyor ve karta çevriliyor ({side}, {n}/{of})', scanning: 'Ucuz oyuncu aranıyor · {where}', buying: 'Hesaplar ilanlarını aynı anda alıyor ({n})', mainClaim: 'Main satışları topluyor' },
     reason: { done: 'Bitti', partial: 'Eksiklerle bitti', nothingEligible: 'Uygun hesap yoktu', noPlayers: 'Oyuncu bulunamadı', stopped: 'Durduruldu', error: 'Hata' },
     calc: 'Hesaplama', calcBtn: 'Hesapla', calcBusy: 'Okunuyor…', calcLive: 'Canlı okundu: {time} · bekleyen satışlar dahil', calcApp: 'Uygulamadaki bakiyelere göre (bekleyen satışlar için “Hesapla”)',
+    limitApk: 'Main\'e geçecek APK (limit)', limitTix: 'Main\'e geçecek TIX (limit)', limitAll: 'boş = hepsi', limitHint: 'İsteğe bağlı. Kesintilerden sonra main\'e tam bu kadar geçer (tam tutmazsa en yakın üst sayı): en çok bakiyesi olan hesaplar tamamını verir, sonuncusu yalnızca eksik kalanı verir, gerisi aktarıma girmez. Boşsa bütün bakiye aktarılır.', calcOver: 'limit doldu',
     calcLine: '{c}: {n}/{of} hesap uygun · gönderilecek {sent} · kesinti {fee} · main\'e geçecek ≈ {net}', calcMain: 'Main\'in bekleyen satışları: +{net} {c}', calcTotal: 'Main\'de olacak ≈ {total} {c} (şu an {now})',
     calcHint: 'Her uygun hesap bütün bakiyesini (önce kendi bekleyen satışları toplanır) tek ilanla gönderir; oyun her satıştan max(3, %5) keser. Kadrosu dolu olan hesap aktarımda atlanır, burada sayılır.',
     calcDetail: 'Hesap ayrıntısı', calcBal: 'Bakiye', calcPending: 'Bekleyen satış', calcSend: 'Gönderilecek', calcNet: 'Main\'e', calcNo: 'uygun değil',
@@ -71,12 +72,13 @@ const TEXT = {
     grade: 'Rating', value: 'Value', salary: 'Salary', base: 'Base', price: 'Price', payout: 'Claimed',
     noSales: 'No sales were claimed.', noTransfers: 'No transfers.',
     src: { scout: 'Main Scout', friend: 'Friend\'s Scout', spender: 'Spender' },
-    skip: { belowMin: 'needs at least {min} ({have})', rosterFull: 'roster full', noBalance: 'balance not read' },
+    skip: { overLimit: 'limit reached ({have} kept)', belowMin: 'needs at least {min} ({have})', rosterFull: 'roster full', noBalance: 'balance not read' },
     st: { queued: 'Queued', login: 'Signing in', ready: 'Ready', claiming: 'Claiming sales', notEligible: 'Not eligible', buying: 'Buying', done: 'Done', error: 'Error' },
     tr: { planned: 'Planned', listing: 'Listing', listed: 'Listed', buying: 'Buying', bought: 'Bought', claimed: 'Done', noPlayer: 'No player found', listFailed: 'Not listed', buyFailed: 'Not bought', claimFailed: 'Not claimed' },
     step: { starting: 'Starting', claiming: 'Claiming sales and reading balances ({n} accounts)', finding: 'Finding and listing a player for {side} ({currency}, {n}/{of})', trading: '{spender} → main trade ({n} players)', helpers: '{n} account(s) are looking for cheap players ({left} more in line)', cardMoved: 'Players on the sides are coming back to main and become cards ({side}, {n}/{of})', scanning: 'Looking for a cheap player · {where}', buying: 'The accounts buy their listings at the same time ({n})', mainClaim: 'Main claims the sales' },
     reason: { done: 'Finished', partial: 'Finished with gaps', nothingEligible: 'No eligible account', noPlayers: 'No player found', stopped: 'Stopped', error: 'Error' },
     calc: 'Calculation', calcBtn: 'Calculate', calcBusy: 'Reading…', calcLive: 'Read live: {time} · pending sales included', calcApp: 'From the balances in the app (press “Calculate” for pending sales)',
+    limitApk: 'APK main gets (limit)', limitTix: 'TIX main gets (limit)', limitAll: 'empty = all', limitHint: 'Optional. Main gets exactly this much after the fees (when it cannot be exact, the smallest amount over it): the accounts with the most give all of it, the last one only what is still missing, the rest are left out. Empty moves the whole balance.', calcOver: 'limit reached',
     calcLine: '{c}: {n}/{of} account(s) eligible · to send {sent} · fee {fee} · to main ≈ {net}', calcMain: 'Main\'s pending sales: +{net} {c}', calcTotal: 'Main will have ≈ {total} {c} (now {now})',
     calcHint: 'Every eligible account sends its whole balance (its own pending sales are claimed first) in one listing; the game keeps max(3, 5%) of each sale. An account with a full roster is skipped by the transfer but counted here.',
     calcDetail: 'Per account', calcBal: 'Balance', calcPending: 'Pending sales', calcSend: 'To send', calcNet: 'To main', calcNo: 'not eligible',
@@ -99,6 +101,11 @@ const isInt = v => String(v).trim() !== '' && Number.isInteger(Number(v)) && Num
 const TONE = { planned: 'muted', listing: 'warn', listed: 'info', buying: 'warn', bought: 'info', claimed: 'ok', noPlayer: 'bad', listFailed: 'bad', buyFailed: 'bad', claimFailed: 'bad' };
 // the market's fee: max(3, 5 % rounded up) (every fee of the past transfers fits)
 const feeOf = p => Math.max(3, Math.ceil(Number(p) * 0.05));
+// limit (user 2026-12-11), as the service plans it: highest balances first, whole; the last one
+// only what is still missing so main gets exactly the limit after the fees (else just over it)
+const netOf = p => Math.max(0, p - feeOf(p));
+const priceFor = want => { let p = want + 3; while (netOf(p) < want) p++; while (p > 1 && netOf(p - 1) >= want) p--; return p; };
+const limitPick = (balances, limit) => { let left = limit; return balances.map(b => { if (left <= 0) return 0; if (netOf(b) <= left) { left -= netOf(b); return b; } const p = Math.min(b, priceFor(left)); left -= netOf(p); return p; }); };
 const fmtPct = v => (v == null ? '—' : `${v > 0 ? '+' : ''}${v}%`);
 
 export default function ApkTransferTab({ state, t, toast, tabs }) {
@@ -121,18 +128,20 @@ export default function ApkTransferTab({ state, t, toast, tabs }) {
   const [maxTk, setMaxTk] = useState(String(saved.maxTk ?? 50));
   const [useSpenders, setUseSpenders] = useState(saved.useSpenders !== false);
   const [cardMoved, setCardMoved] = useState(saved.cardMoved === true);
+  const [limitApk, setLimitApk] = useState(saved.limitApk ? String(saved.limitApk) : '');
+  const [limitTix, setLimitTix] = useState(saved.limitTix ? String(saved.limitTix) : '');
   const running = Boolean(ap.running);
   const stat = id => prof.accounts?.[id] || {};
   const chosen = ids.filter(id => accounts.some(a => a.id === id));
   // main chosen → it receives; otherwise the user picks one of the chosen accounts
   const recv = chosen.includes(realMain) ? realMain : (chosen.includes(receiver) ? receiver : '');
   const sideIds = chosen.filter(id => id !== recv);
-  const config = () => ({ mainId: recv, sideIds, mode, minApk: Number(minApk), minTix: Number(minTix), maxTk: Number(maxTk), useSpenders, cardMoved });
+  const config = () => ({ mainId: recv, sideIds, mode, minApk: Number(minApk), minTix: Number(minTix), maxTk: Number(maxTk), useSpenders, cardMoved, limitApk: Number(limitApk) || 0, limitTix: Number(limitTix) || 0 });
   // remember the values as they change
-  useEffect(() => { if (running) return; const h = setTimeout(() => { api.apk?.saveConfig?.(config()).catch?.(() => {}); }, 600); return () => clearTimeout(h); }, [ids, receiver, mode, minApk, minTix, maxTk, useSpenders, cardMoved]);
+  useEffect(() => { if (running) return; const h = setTimeout(() => { api.apk?.saveConfig?.(config()).catch?.(() => {}); }, 600); return () => clearTimeout(h); }, [ids, receiver, mode, minApk, minTix, maxTk, useSpenders, cardMoved, limitApk, limitTix]);
   const curs = mode === 'both' ? ['APK', 'TIX'] : [mode];
   const eligibleNow = sideIds.filter(id => curs.some(c => Number(stat(id)[c === 'APK' ? 'apk' : 'tix']) >= Number(c === 'APK' ? minApk : minTix))).length;
-  const errors = [!recv && x.errReceiver, !sideIds.length && x.errSides, !(isInt(minApk) && isInt(minTix) && isInt(maxTk)) && x.errNum].filter(Boolean);
+  const errors = [!recv && x.errReceiver, !sideIds.length && x.errSides, !(isInt(minApk) && isInt(minTix) && isInt(maxTk) && (limitApk === '' || isInt(limitApk)) && (limitTix === '' || isInt(limitTix))) && x.errNum].filter(Boolean);
   const start = async () => { try { await api.apk.start(config()); } catch (e) { toast(e.message, 'error'); } };
   const allOn = accounts.length > 0 && accounts.every(a => chosen.includes(a.id));
   const shown = running ? ap.run : ap.lastReport;
@@ -156,14 +165,19 @@ export default function ApkTransferTab({ state, t, toast, tabs }) {
       const total = bal + pending;
       const ok = total >= min && total > 0;
       const fee = ok ? feeOf(total) : 0;
-      return { id, bal, pending, total, ok, fee, net: ok ? total - fee : 0 };
+      return { id, bal, pending, total, ok, fee, net: ok ? total - fee : 0, send: ok ? total : 0 };
     });
+    const limit = Number(c === 'APK' ? limitApk : limitTix) || 0;
+    if (limit) {
+      const order = rows.filter(r => r.ok).sort((a, b) => b.total - a.total);
+      limitPick(order.map(r => r.total), limit).forEach((p, i) => { const r = order[i]; Object.assign(r, p > 0 ? { send: p, partial: p < r.total, fee: feeOf(p), net: netOf(p) } : { ok: false, overLimit: true, send: 0, fee: 0, net: 0 }); });
+    }
     const ok = rows.filter(x => x.ok);
     const mainPending = recv ? pendingOf(recv) : 0;
     const mainNow = recv ? (live(recv) ? live(recv)[key] : Number(stat(recv)[key]) || 0) : 0;
     const net = ok.reduce((q, x) => q + x.net, 0);
-    return { c, rows, n: ok.length, of: rows.length, sent: ok.reduce((q, x) => q + x.total, 0), fee: ok.reduce((q, x) => q + x.fee, 0), net, mainPending, mainNow, total: mainNow + mainPending + net };
-  }), [curs.join(), sideIds.join(), recv, minApk, minTix, scan, prof]);
+    return { c, rows, n: ok.length, of: rows.length, sent: ok.reduce((q, x) => q + x.send, 0), limit, fee: ok.reduce((q, x) => q + x.fee, 0), net, mainPending, mainNow, total: mainNow + mainPending + net };
+  }), [curs.join(), sideIds.join(), recv, minApk, minTix, limitApk, limitTix, scan, prof]);
   const nameOf = id => accounts.find(a => a.id === id)?.name || id;
 
   return <div className="page tk-page">
@@ -178,6 +192,8 @@ export default function ApkTransferTab({ state, t, toast, tabs }) {
       <div className="tk-fields">
         <label><span>{x.mode}</span><span className="currency-toggle apk-mode">{['APK', 'TIX', 'both'].map(m => <button type="button" key={m} disabled={running} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>{x[`mode${m}`]}</button>)}</span></label>
         {curs.includes('APK') && <label><span>{x.minApk}</span><input type="number" min="1" step="1" disabled={running} value={minApk} onChange={e => setMinApk(e.target.value)} /><small>{x.minApkHint}</small></label>}
+        {curs.includes('APK') && <label><span>{x.limitApk}</span><input type="number" min="1" step="1" placeholder={x.limitAll} disabled={running} value={limitApk} onChange={e => setLimitApk(e.target.value)} /><small>{x.limitHint}</small></label>}
+        {curs.includes('TIX') && <label><span>{x.limitTix}</span><input type="number" min="1" step="1" placeholder={x.limitAll} disabled={running} value={limitTix} onChange={e => setLimitTix(e.target.value)} /><small>{x.limitHint}</small></label>}
         {curs.includes('TIX') && <label><span>{x.minTix}</span><input type="number" min="1" step="1" disabled={running} value={minTix} onChange={e => setMinTix(e.target.value)} /><small>{x.minTixHint}</small></label>}
         <label><span>{x.maxTk}</span><input type="number" min="1" max="2500" step="1" disabled={running} value={maxTk} onChange={e => setMaxTk(e.target.value)} /><small>{x.maxTkHint}</small></label>
       </div>
@@ -200,7 +216,7 @@ export default function ApkTransferTab({ state, t, toast, tabs }) {
         <small className="muted-text">{x.calcHint}</small>
         <details><summary>{x.calcDetail}</summary>
           <SortTable><thead><tr><th>{x.account}</th>{est.map(e => <th key={e.c}>{e.c} · {x.calcBal} / {x.calcPending} → {x.calcSend} ({x.calcNet})</th>)}</tr></thead>
-            <tbody>{grpCalc(sideIds.map(id => ({ id, name: nameOf(id) })), ({ id }) => <tr key={id}><td><b>{nameOf(id)}</b></td>{est.map(e => { const row = e.rows.find(q => q.id === id); return <td key={e.c} className={row.ok ? 'num' : 'num muted-text'}>{num(row.bal)}{row.pending ? ` + ${num(row.pending)}` : ''} → {row.ok ? <>{num(row.total)} (<span className="good-text">{num(row.net)}</span>)</> : x.calcNo}</td>; })}</tr>, groupRowOf(1 + est.length, g => est.map(e => { const rs = g.map(a => e.rows.find(q => q.id === a.id)).filter(r => r?.ok); return <td key={e.c} className="num">{rs.length ? <span className="good-text">{num(rs.reduce((n, r) => n + (Number(r.net) || 0), 0))}</span> : '—'}</td>; })))}</tbody></SortTable>
+            <tbody>{grpCalc(sideIds.map(id => ({ id, name: nameOf(id) })), ({ id }) => <tr key={id}><td><b>{nameOf(id)}</b></td>{est.map(e => { const row = e.rows.find(q => q.id === id); return <td key={e.c} className={row.ok ? 'num' : 'num muted-text'}>{num(row.bal)}{row.pending ? ` + ${num(row.pending)}` : ''} → {row.ok ? <>{num(row.send)}{row.partial ? ` / ${num(row.total)}` : ''} (<span className="good-text">{num(row.net)}</span>)</> : row.overLimit ? x.calcOver : x.calcNo}</td>; })}</tr>, groupRowOf(1 + est.length, g => est.map(e => { const rs = g.map(a => e.rows.find(q => q.id === a.id)).filter(r => r?.ok); return <td key={e.c} className="num">{rs.length ? <span className="good-text">{num(rs.reduce((n, r) => n + (Number(r.net) || 0), 0))}</span> : '—'}</td>; })))}</tbody></SortTable>
         </details>
       </div>}
       {errors.length > 0 && !running && <div className="tk-errors">{errors.map(e => <span key={e}>{e}</span>)}</div>}

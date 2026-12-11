@@ -53,7 +53,10 @@ function normalizeConfig(raw = {}) {
     minTix: Math.max(1, int(raw.minTix, 100)),
     maxTk: Math.min(2500, Math.max(1, int(raw.maxTk, 50))),
     useSpenders: raw.useSpenders !== false,   // name kept for saved settings: now "all other accounts help"
-    cardMoved: raw.cardMoved === true
+    cardMoved: raw.cardMoved === true,
+    // optional limit (user 2026-12-11): what main should GET after the fees; 0 / empty = everything
+    limitApk: Math.max(0, int(raw.limitApk, 0)),
+    limitTix: Math.max(0, int(raw.limitTix, 0))
   };
 }
 const currenciesOf = mode => (mode === 'both' ? ['APK', 'TIX'] : [mode]);
@@ -77,7 +80,44 @@ function planTransfers(sides, config) {
     const room = Math.max(0, R.ROSTER_MAX - (Number(s.rosterTotal) || 0));
     for (const t of mine.slice(room)) { out.splice(out.indexOf(t), 1); skipped.push({ sideId: s.id, currency: t.currency, reason: 'rosterFull' }); }
   }
+  // a limit: the sides with the most go first with their whole balance, the last one only what is
+  // still missing (it keeps the rest); main gets exactly the limit after the fees, else the
+  // smallest amount over it (the fee steps by whole numbers)
+  for (const cur of currenciesOf(config.mode)) {
+    const limit = cur === 'APK' ? config.limitApk : config.limitTix;
+    if (!limit) continue;
+    const mine = out.filter(t => t.currency === cur).sort((a, b) => b.price - a.price);
+    const kept = limitPick(mine.map(t => t.price), limit);
+    mine.forEach((t, i) => {
+      if (kept[i] > 0) { if (kept[i] < t.price) Object.assign(t, { partial: true, balance: t.price, price: kept[i] }); return; }
+      out.splice(out.indexOf(t), 1);
+      skipped.push({ sideId: t.sideId, currency: cur, reason: 'overLimit', have: t.price, limit });
+    });
+  }
   return { transfers: out, skipped };
+}
+
+// The market keeps max(3, 5 % rounded up) of a sale (every fee of the past transfers fits).
+const marketFee = price => Math.max(3, Math.ceil(Number(price) * 0.05));
+const netOf = price => Math.max(0, price - marketFee(price));
+// the smallest price whose sale brings at least `want` after the fee
+function priceFor(want) {
+  let p = want + 3;
+  while (netOf(p) < want) p++;
+  while (p > 1 && netOf(p - 1) >= want) p--;
+  return p;
+}
+// balances (highest first) → the price each one lists at for `limit` net (0 = not used)
+function limitPick(balances, limit) {
+  const out = [];
+  let left = limit;
+  for (const b of balances) {
+    if (left <= 0) { out.push(0); continue; }
+    if (netOf(b) <= left) { out.push(b); left -= netOf(b); continue; }
+    const p = Math.min(b, priceFor(left));
+    out.push(p); left -= netOf(p);
+  }
+  return out;
 }
 
 class ApkTransferService {
@@ -747,7 +787,5 @@ class ApkTransferService {
   }
 }
 
-// The market keeps max(3, 5 % rounded up) of a sale (every fee of the past transfers fits).
-const marketFee = price => Math.max(3, Math.ceil(Number(price) * 0.05));
 
-module.exports = { ApkTransferService, normalizeConfig, planTransfers, marketFee };
+module.exports = { ApkTransferService, normalizeConfig, planTransfers, marketFee, limitPick, netOf };

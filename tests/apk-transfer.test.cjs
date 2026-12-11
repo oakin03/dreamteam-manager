@@ -133,3 +133,22 @@ test('APK transfer: a side buys as soon as its listing is up, main lists on mean
   const reads = idx('market:getMyPlayerListings').filter(i => i < buys[buys.length - 1]).length;
   assert.ok(reads <= 12 * 3 + 4, `main's listings read ${reads} times for 12 transfers`);
 });
+
+test('limit: main gets exactly the limit after the fees; the richest sides give all, the last only what is missing, the rest are left out', () => {
+  const { planTransfers, normalizeConfig, netOf } = require('../src/main/services/apk-transfer-service.cjs');
+  const sides = [{ id: 's1', apk: 500, rosterTotal: 5 }, { id: 's2', apk: 1000, rosterTotal: 5 }, { id: 's3', apk: 900, rosterTotal: 5 }, { id: 's4', apk: 800, rosterTotal: 5 }, { id: 's5', apk: 700, rosterTotal: 5 }, { id: 's6', apk: 300, rosterTotal: 5 }];
+  const { transfers, skipped } = planTransfers(sides, normalizeConfig({ mode: 'APK', minApk: 100, limitApk: 3250 }));
+  assert.equal(transfers.reduce((n, t) => n + netOf(t.price), 0), 3250, 'exactly the limit after the fees');
+  assert.deepEqual(transfers.map(t => t.sideId).sort(), ['s1', 's2', 's3', 's4', 's5']);
+  const part = transfers.find(t => t.partial);
+  assert.equal(part?.sideId, 's1', 'the last one gives only what is missing (950+855+760+665 = 3230, +20 net)');
+  assert.equal(part.price, 23);
+  assert.deepEqual(skipped.map(s => [s.sideId, s.reason]), [['s6', 'overLimit']]);
+  // no limit: every side, whole balance
+  const all = planTransfers(sides, normalizeConfig({ mode: 'APK', minApk: 100 }));
+  assert.equal(all.transfers.length, 6);
+  assert.ok(all.transfers.every(t => !t.partial));
+  // not enough on the sides: everything goes
+  const short = planTransfers(sides, normalizeConfig({ mode: 'APK', minApk: 100, limitApk: 99999 }));
+  assert.equal(short.transfers.length, 6);
+});
