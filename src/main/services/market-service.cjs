@@ -116,9 +116,14 @@ const countBy = (rows, status) => rows.filter(row => row.status === status).leng
 // rule text "Unsold listings expire daily at 12:05 AM"; it was 16:10 here, which turned a listing made between
 // 19:05 and 19:10 into "stock" the next day, user 2026-11-17).
 const DAY_MS = 24 * 60 * 60 * 1000;
-const SELL_RETRIES = [1500, 3000, 5000, 8000, 12000];
+// "Item is currently being processed by another operation": the game works on one player (the
+// same player on many accounts) one operation at a time, a short while each. Every account tries at
+// once; a busy answer waits a short RANDOM time (so the accounts do not hit the game together again)
+// and tries again, for up to about a minute (user 2026-12-11: one account at a time made 25
+// accounts listing the same player wait for each other, 7/25 after minutes).
+const BUSY_TRIES = 40;
+const busyWait = attempt => 300 + Math.floor(Math.random() * Math.min(2500, 600 + attempt * 150));
 // the same player on every account is one item for the game (see relistPlayers)
-const playerKey = row => String(row?.name || row?.playerId || '').trim().toLowerCase();
 const BUSY_RE = /being processed|another operation|try again|please wait/i;
 // "onSale" = still listed; "recent" = expired at the last 19:10 (it was on
 // sale yesterday); "stock" = expired earlier and left as stock.
@@ -520,27 +525,21 @@ class MarketService {
     for (const item of wanted.values()) this._setRelistRow(item.row.ticketId, { state: 'queued' });
     this.onChanged?.();
 
+    const order = new Map([...byAccount.keys()].map((id, i) => [id, i]));
     await this._runJob('relist', [...byAccount.keys()], async (account, signal, holder) => {
       const conn = await this._connect(account, signal, holder);
       const list = byAccount.get(account.id);
       let done = 0;
-      // The game handles one player (the same player on many accounts) one operation at a time:
-      // the others get "Item is currently being processed by another operation" (user 2026-12-10:
-      // every account began its list with Nikola Jokić at the same moment and they waited for each
-      // other, retry after retry, some to the end). So the same player is relisted by one account at a
-      // time; an account whose next player is busy takes another of its own players meanwhile.
-      const pending = [...list];
-      while (pending.length) {
+      // Every account works at the same time. The game handles one player (the same player on many
+      // accounts) one operation at a time and answers the others "being processed" (2026-12-10: all
+      // began with Nikola Jokić): each account starts its list at another place, so they do not all
+      // ask for the same player together, and a busy answer is tried again after a short random wait.
+      const shift = order.get(account.id) % Math.max(1, list.length);
+      const pending = [...list.slice(shift), ...list.slice(0, shift)];
+      for (const item of pending) {
         if (signal.aborted) throw abortError();
-        const i = pending.findIndex(it => !this._playerBusy.has(playerKey(it.row)));
-        if (i < 0) { await this._playerFree(signal); continue; }
-        const [item] = pending.splice(i, 1);
-        const key = playerKey(item.row);
-        this._playerBusy.add(key);
-        try {
-          this.set(account.id, { step: 'relisting', stepParams: { name: item.row.name, done, total: list.length } });
-          await this._relistOne(account, conn, item, signal);
-        } finally { this._playerBusy.delete(key); this._wakePlayers(); }
+        this.set(account.id, { step: 'relisting', stepParams: { name: item.row.name, done, total: list.length } });
+        await this._relistOne(account, conn, item, signal);
         done++;
       }
       // Show the new listings (and their prices) right away.
@@ -571,19 +570,17 @@ class MarketService {
     return this.snapshot();
   }
 
-  // the same player relisted by one account at a time (see relistPlayers)
-  get _playerBusy() { return (this.__playerBusy ||= new Set()); }
-  _playerFree(signal) {
-    return new Promise((resolve, reject) => {
-      if (signal?.aborted) { reject(abortError()); return; }
-      const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); resolve(); };
-      const onAbort = () => { clearTimeout(timer); reject(abortError()); };
-      const timer = setTimeout(done, 2000);
-      signal?.addEventListener('abort', onAbort, { once: true });
-      (this._playerWaiters ||= []).push(done);
-    });
+  // a write answered "being processed by another operation" is tried again after a short random wait
+  async _busyRetry(row, send, signal) {
+    let r = null;
+    for (let attempt = 0; attempt < BUSY_TRIES; attempt++) {
+      r = await send();
+      if (r?.success || !BUSY_RE.test(String(r?.message || r?.error || ''))) return r;
+      this._setRelistRow(row.ticketId, { message: `retry ${attempt + 1}` });
+      await sleep(busyWait(attempt), signal);
+    }
+    return r;
   }
-  _wakePlayers() { const w = this._playerWaiters || []; this._playerWaiters = []; for (const f of w) f(); }
 
   // Take listings off the market (back to the roster); with `fire`, then fire those players
   // (the game's FIRE, ack { success, error }). The page asks the user before a fire.
@@ -651,7 +648,7 @@ class MarketService {
     const { row, price, paymentMode, currency } = item;
     if (signal.aborted) throw abortError();
     this._setRelistRow(row.ticketId, { state: 'removing' });
-    let removed = await this._write(conn, 'market:cancelPlayerListing', { userId: conn.userId, ticketId: row.ticketId }, 'cancelResult', null);
+    let removed = await this._busyRetry(row, () => this._write(conn, 'market:cancelPlayerListing', { userId: conn.userId, ticketId: row.ticketId }, 'cancelResult', null), signal);
     // "Already own this player": park the roster copy, take the listing back, list it at
     // the new price, then bring the original back (equipment, skill, lineup).
     let swap = null;
@@ -690,13 +687,7 @@ class MarketService {
     const playerId = removed.playerId || row.playerId;
     // Right after the cancel the game can still be busy with the player ("Item is currently being
     // processed by another operation", 150+ times on 2026-11-14..17): wait and try again.
-    let listed = null;
-    for (let attempt = 0; attempt < SELL_RETRIES.length + 1; attempt++) {
-      listed = await this._write(conn, 'market:sellPlayer', { userId: conn.userId, playerId, price, paymentMode }, 'market:sellResult', null);
-      if (listed?.success || !BUSY_RE.test(String(listed?.message || listed?.error || '')) || attempt === SELL_RETRIES.length) break;
-      this._setRelistRow(row.ticketId, { state: 'listing', message: `retry ${attempt + 1}` });
-      await sleep(SELL_RETRIES[attempt], null);
-    }
+    const listed = await this._busyRetry(row, () => this._write(conn, 'market:sellPlayer', { userId: conn.userId, playerId, price, paymentMode }, 'market:sellResult', null), null);
     if (listed?.success) {
       this._setRelistRow(row.ticketId, { state: 'listed', message: null });
       this.log(account, 'success', `${row.name} listed again · ${price} ${currency}.`, 'mk.relisted', { name: row.name, price, currency });

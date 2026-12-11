@@ -416,28 +416,35 @@ test('claim signs in and registers only the accounts that have a sold listing', 
   assert.equal(snap.accounts.a1.lastClaim.balance.apk, 5, 'balance still read for an account with nothing sold');
 });
 
-// user 2026-12-10: every account began its relist with the same player at once and the game kept
-// answering "being processed by another operation": the same player goes one account at a time
-test('relist: the same player is relisted by one account at a time, the others take their other players meanwhile', async () => {
+// user 2026-12-11: one account at a time per player made 25 accounts listing the same player wait for
+// each other. Every account works at once; each starts its list at another place; a "being
+// processed" answer is tried again after a short random wait.
+test('relist: every account at the same time, lists start at different players, "being processed" is retried', async () => {
   const accounts = ['a1', 'a2', 'a3', 'a4'].map(id => ({ id, name: id }));
   const s = new MarketService({ store: { getAccounts: () => accounts }, activity: { add: () => {} }, onChanged: () => {}, sessions: { get: async () => ({ userId: USER }) }, createSocket: () => null, checkCooldown: false });
-  s._connect = async () => ({ userId: USER });
   for (const a of accounts) for (const n of ['Jokic', 'Other ' + a.id]) {
     const id = a.id + n;
     s.relist.rows[id] = { ticketId: id, accountId: a.id, name: n, playerId: 'p-' + n };
   }
-  const active = new Map(); let worst = 0; const order = [];
-  s._relistOne = async (account, conn, item) => {
-    const k = item.row.name;
-    active.set(k, (active.get(k) || 0) + 1); worst = Math.max(worst, active.get('Jokic') || 0);
-    order.push(account.id + ':' + k);
-    await new Promise(r => setTimeout(r, 30));
-    active.set(k, active.get(k) - 1);
-    s._setRelistRow(item.row.ticketId, { state: 'listed' });
+  // the game: one operation per player at a time, 40 ms each
+  const busy = new Set(); let running = 0; let most = 0; const first = []; let refused = 0;
+  const op = async name => {
+    if (busy.has(name)) { refused++; return { success: false, message: 'Item is currently being processed by another operation.' }; }
+    busy.add(name); running++; most = Math.max(most, running);
+    await new Promise(r => setTimeout(r, 40));
+    busy.delete(name); running--;
+    return { success: true, playerId: 'p-' + name };
   };
+  s._connect = async () => ({ userId: USER, socket: {} });
+  s._write = async (conn, event, payload) => op(event === 'market:cancelPlayerListing' ? payload.ticketId.replace(/^a\d/, '') : payload.playerId.replace(/^p-/, ''));
+  const orig = s._relistOne.bind(s);
+  s._relistOne = async (account, conn, item, signal) => { if (!first.some(f => f.startsWith(account.id))) first.push(account.id + ':' + item.row.name); return orig(account, conn, item, signal); };
   s._scanListings = async () => {};
-  await s.relistPlayers(Object.keys(s.relist.rows).map(ticketId => ({ ticketId, price: 20, currency: 'APK' })));
-  assert.equal(worst, 1, 'never two accounts on the same player at once');
-  assert.equal(order.length, 8);
-  assert.ok(order.slice(0, 4).filter(x => x.includes('Other')).length >= 3, 'the waiting accounts took their other player first');
+  const t0 = Date.now();
+  const snap = await s.relistPlayers(Object.keys(s.relist.rows).map(ticketId => ({ ticketId, price: 20, currency: 'APK' })));
+  assert.equal(snap.relist.report.listed, 8, JSON.stringify(snap.relist.report));
+  assert.equal(first.length, 4);
+  assert.equal(first.filter(f => f.endsWith('Jokic')).length, 2, 'half the accounts start with their other player');
+  assert.ok(most >= 3, 'several accounts work at the same moment');
+  assert.ok(Date.now() - t0 < 8000);
 });
