@@ -27,11 +27,13 @@ class TradeGameAccount {
     this.signal = signal;
   }
 
-  static async open({ account, sessions, createSocket, signal }) {
+  // `owner`: the service signing in, as the sign-in-elsewhere / ping-pong lines name it (user
+  // 2026-12-11: Kart Fabrikası, Auto Buy, transfers… were all named "Auto Trade")
+  static async open({ account, sessions, createSocket, signal, owner = 'Auto Trade' }) {
     const session = await sessions.get(account, { owner: 'auto-trade' });
     const conn = await GameSocket.open({ createSocket, cookie: session.cookieHeader, signal });
     try {
-      await conn.register(session.userId, { signal, owner: 'Auto Trade' });
+      await conn.register(session.userId, { signal, owner });
     } catch (error) { conn.close(); throw error; }
     return new TradeGameAccount({ account, userId: session.userId, conn, signal, createSocket });
   }

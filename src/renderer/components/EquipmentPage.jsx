@@ -1,6 +1,6 @@
 import useDismiss from './useDismiss';
 import SkillsTab from './SkillsTab';
-import { MaterialBatch, ManyPanel, RosterTab, SkillPlan, DismantleBatch, levelOf } from './EquipmentBulk';
+import { MaterialBatch, ManyPanel, RosterTab, SkillPlan, DismantleBatch, OutfitBatch, StarterEnhanceBatch, levelOf } from './EquipmentBulk';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import SortTable from './SortTable';
 import { filOf } from '../i18n-fil';
@@ -33,7 +33,7 @@ const TEXT = {
   tr: {
     batchAccounts: 'Hesaplar ({n})', batchAll: 'Tümünü seç', batchNone: 'Seçimi temizle', batchHint: '{n} set seçili · seçilen hesapların hepsinde aynı anda yapılır', batchRegister: 'Seçilenleri kaydet ({n})', batchPrepare: 'Seçilenleri hazırla ve kaydet ({n})', batchProgress: '{done}/{total} · {account}', batchResult: 'Toplu işlem sonucu', batchRes: { registered: 'kaydedildi', completed: 'set tamamlandı', already: 'zaten tamam', skipped: 'atlandı', short: 'malzeme eksik', error: 'hata', stopped: 'durduruldu' }, title: 'Ekipman', subtitle: 'Çanta, materyaller, güçlendirme ve koleksiyonlar',
     pickAccount: 'Hesap seç', scan: 'Tara', close: 'Kapat', stop: 'Durdur', noAccount: 'Başlamak için sağ üstten bir hesap seç.',
-    tabGear: 'Ekipmanlar', tabMaterials: 'Materyaller', tabConvert: 'Convert', tabCraft: 'Craft', tabEnchant: 'Enchant', tabEnhance: 'Enhance', tabRefine: 'Refine', tabSkills: 'Yetenekler', tabDismantle: 'Dismantle', tabRoster: 'Kadro', tabCollections: 'Koleksiyonlar',
+    tabGear: 'Ekipmanlar', tabMaterials: 'Materyaller', tabConvert: 'Convert', tabCraft: 'Craft', tabEnchant: 'Enchant', tabEnhance: 'Enhance', tabRefine: 'Refine', tabSkills: 'Yetenekler', tabDismantle: 'Dismantle', tabOutfit: 'İlk 5 donat', tabRoster: 'Kadro', tabCollections: 'Koleksiyonlar',
     name: 'Ad', rarity: 'Nadirlik', type: 'Tür', level: '+', refine: 'Refine', enchant: 'Enchant', equippedBy: 'Kuşanan', inBag: 'Çantada', all: 'Hepsi', equipped: 'Kuşanılı', notEquipped: 'Kuşanılmamış',
     fabric: 'Fabric', stone: 'Refine Stone', ore: 'Refine Ore', scroll: 'Scroll of Enhancement', other: 'Diğer materyaller',
     convertHint: '5 Fabric → 1 Refine Stone (aynı nadirlik)', conversions: 'Dönüşüm adedi', willUse: '{fabric} Fabric harcanır, {stone} Refine Stone gelir', convert: 'Dönüştür', max: 'En fazla',
@@ -42,16 +42,16 @@ const TEXT = {
     enchantHint: 'Sadece Epic, Legendary ve Mythic ekipman. Her deneme 1 Scroll of Enhancement harcar; değerler rastgele değişir.', noRecipes: 'Bu tür ve nadirlikte tarif yok.', doEnchant: 'Enchant', lastEnchant: 'Son sonuç: %{pct} · ATK {off} · DEF {def}',
     enhanceHint: 'Her deneme ekipmanın nadirliğindeki Refine Stone\'u harcar: +1..+12 için 1, +13..+15 için 10, +16..+20 için 15 taş (en çok +20). Başarısız deneme seviyeyi düşürmez, taşı yine harcar.', reportTitle: 'Son basma raporu', reportLine: '+{from} → +{level} · {tries} deneme · {fails} başarısız', reportNoStone: '{rarity} Refine Stone bitti; basma burada durdu. Taş ekleyince kaldığın yerden devam edebilirsin.', reportOk: 'Hedef seviyeye ulaşıldı.', eventRewards: 'Etkinlik ödülü alınan basma: {count}',
     refineHint: 'Refine Ore harcar. Yüksek seviyelerde başarısız olursa seviye düşebilir.', nextRefine: 'Sonraki: Refine {level} · başarı %{rate} · {cost} Ore · düşme şansı %{down}', doRefine: 'Refine',
-    setsDone: 'Tamamlanan', setsOpen: 'Devam eden', setsReady: 'Teslime hazır', search: 'Ara', bonus: 'Bonus', status: 'Durum', register: 'Teslim et', prepare: 'Hazırla',
+    setsDone: 'Tamamlanan', setsOpen: 'Devam eden', setsReady: 'Teslime hazır', pickPlus: 'En fazla +', pickRarity: 'En fazla kalite', pickAny: 'seç', pickRun: 'Bunların tümünü seç ({n})', pickHint: 'Bütün parçaları seçtiğin kalite ve + sınırının içinde kalan tamamlanmamış setleri seçer (ör. +12 ve Rare: Common, Uncommon ve Rare setler; içinde +13 ya da Epic parça olan set seçilmez). İkisi de seçilmeden çalışmaz.', search: 'Ara', bonus: 'Bonus', status: 'Durum', register: 'Teslim et', prepare: 'Hazırla',
     complete: 'Tamamlandı', ready: '{count} parça teslime hazır', open: '{done}/{total} teslim edildi',
     pieceHint: 'Tıkla: sadece bu parçayı hazırla ve teslim et', planTitle: '{name} hazırlanacak', planCraft: 'Üretilecek', planEnhance: 'Basılacak', planMaterials: 'Harcanacak materyal', planShort: 'Yetersiz', planMissing: 'Tarifi yok', planRun: 'Başlat', planNothing: 'Üretim veya basma gerekmiyor, doğrudan teslim edilecek.', cancel: 'Vazgeç',
     planWarn: 'Teslim edilen ekipmanlar çantadan silinir. Kuşanılmış ekipmanlar kullanılmaz.',
-    scannedAt: 'Son tarama {time}', jobs: { equip: 'Ekipman takılıyor / çıkarılıyor', scan: 'Taranıyor', convert: 'Dönüştürülüyor', craft: 'Üretiliyor', enchant: 'Enchant', enhance: 'Basılıyor', refine: 'Refine', register: 'Teslim ediliyor', prepare: 'Set hazırlanıyor' }
+    scannedAt: 'Son tarama {time}', jobs: { equip: 'Ekipman takılıyor / çıkarılıyor', scan: 'Taranıyor', convert: 'Dönüştürülüyor', craft: 'Üretiliyor', enchant: 'Enchant', enhance: 'Basılıyor', refine: 'Refine', register: 'Teslim ediliyor', prepare: 'Set hazırlanıyor', outfit: 'İlk 5 donatılıyor' }
   },
   en: {
     batchAccounts: 'Accounts ({n})', batchAll: 'Select all', batchNone: 'Clear selection', batchHint: '{n} set(s) selected · done on every chosen account at the same time', batchRegister: 'Register selected ({n})', batchPrepare: 'Prepare and register selected ({n})', batchProgress: '{done}/{total} · {account}', batchResult: 'Batch result', batchRes: { registered: 'registered', completed: 'set completed', already: 'already complete', skipped: 'skipped', short: 'materials short', error: 'error', stopped: 'stopped' }, title: 'Equipment', subtitle: 'Bag, materials, strengthening and collections',
     pickAccount: 'Select account', scan: 'Scan', close: 'Close', stop: 'Stop', noAccount: 'Pick an account at the top right to start.',
-    tabGear: 'Equipment', tabMaterials: 'Materials', tabConvert: 'Convert', tabCraft: 'Craft', tabEnchant: 'Enchant', tabEnhance: 'Enhance', tabRefine: 'Refine', tabSkills: 'Skills', tabDismantle: 'Dismantle', tabRoster: 'Roster', tabCollections: 'Collections',
+    tabGear: 'Equipment', tabMaterials: 'Materials', tabConvert: 'Convert', tabCraft: 'Craft', tabEnchant: 'Enchant', tabEnhance: 'Enhance', tabRefine: 'Refine', tabSkills: 'Skills', tabDismantle: 'Dismantle', tabOutfit: 'Outfit first five', tabRoster: 'Roster', tabCollections: 'Collections',
     name: 'Name', rarity: 'Rarity', type: 'Type', level: '+', refine: 'Refine', enchant: 'Enchant', equippedBy: 'Equipped by', inBag: 'In bag', all: 'All', equipped: 'Equipped', notEquipped: 'Not equipped',
     fabric: 'Fabric', stone: 'Refine Stone', ore: 'Refine Ore', scroll: 'Scroll of Enhancement', other: 'Other materials',
     convertHint: '5 Fabric → 1 Refine Stone (same rarity)', conversions: 'Conversions', willUse: 'Uses {fabric} Fabric, gives {stone} Refine Stone', convert: 'Convert', max: 'Max',
@@ -60,11 +60,11 @@ const TEXT = {
     enchantHint: 'Epic, Legendary and Mythic gear only. Each try uses 1 Scroll of Enhancement; the values change randomly.', noRecipes: 'No recipes for this type and rarity.', doEnchant: 'Enchant', lastEnchant: 'Last result: {pct}% · ATK {off} · DEF {def}',
     enhanceHint: 'Each try uses Refine Stones of the item\'s rarity: 1 for +1..+12, 10 for +13..+15, 15 for +16..+20 (max +20). A failed try keeps the level and still costs the stones.', reportTitle: 'Last enhance report', reportLine: '+{from} → +{level} · {tries} tries · {fails} failed', reportNoStone: '{rarity} Refine Stone ran out; enhancing stopped here. Add stones to continue from this level.', reportOk: 'Target level reached.', eventRewards: 'Tries with an event reward: {count}',
     refineHint: 'Uses Refine Ore. At high levels a failure can lower the level.', nextRefine: 'Next: Refine {level} · {rate}% success · {cost} Ore · {down}% downgrade', doRefine: 'Refine',
-    setsDone: 'Completed', setsOpen: 'In progress', setsReady: 'Ready to register', search: 'Search', bonus: 'Bonus', status: 'Status', register: 'Register', prepare: 'Prepare',
+    setsDone: 'Completed', setsOpen: 'In progress', setsReady: 'Ready to register', pickPlus: 'Max +', pickRarity: 'Max quality', pickAny: 'choose', pickRun: 'Select all of these ({n})', pickHint: 'Selects the unfinished sets whose every piece is within the chosen quality and + limit (e.g. +12 and Rare: Common, Uncommon and Rare sets; a set with a +13 or an Epic piece is not selected). Works only when both are chosen.', search: 'Search', bonus: 'Bonus', status: 'Status', register: 'Register', prepare: 'Prepare',
     complete: 'Completed', ready: '{count} piece(s) ready', open: '{done}/{total} registered',
     pieceHint: 'Click: prepare and register only this piece', planTitle: 'Prepare {name}', planCraft: 'Craft', planEnhance: 'Enhance', planMaterials: 'Materials used', planShort: 'Not enough', planMissing: 'No recipe', planRun: 'Start', planNothing: 'Nothing to craft or enhance; it will be registered directly.', cancel: 'Cancel',
     planWarn: 'Registered equipment leaves the bag. Equipped gear is never used.',
-    scannedAt: 'Last scan {time}', jobs: { equip: 'Putting gear on / off', scan: 'Scanning', convert: 'Converting', craft: 'Crafting', enchant: 'Enchanting', enhance: 'Enhancing', refine: 'Refining', register: 'Registering', prepare: 'Preparing set' }
+    scannedAt: 'Last scan {time}', jobs: { equip: 'Putting gear on / off', scan: 'Scanning', convert: 'Converting', craft: 'Crafting', enchant: 'Enchanting', enhance: 'Enhancing', refine: 'Refining', register: 'Registering', prepare: 'Preparing set', outfit: 'Outfitting the first five' }
   },
   get fil() { return filOf(this.en); }
 };
@@ -126,7 +126,7 @@ export default function EquipmentPage({ state, t, toast, msgText }) {
   const pick = id => run(() => api.equipment.open(id));
   const statusText = eq.job ? `${x.jobs[eq.job] || eq.job}${eq.step ? ` · ${msgText(t, `eqstep.${eq.step}`, eq.stepParams || {}, '')}` : ''}` : eq.error ? eq.error : eq.scannedAt ? fill(x.scannedAt, { time: new Date(eq.scannedAt).toLocaleTimeString() }) : '';
 
-  const tabs = [['gear', x.tabGear], ['roster', x.tabRoster], ['materials', x.tabMaterials], ['convert', x.tabConvert], ['craft', x.tabCraft], ['enchant', x.tabEnchant], ['enhance', x.tabEnhance], ['refine', x.tabRefine], ['collections', x.tabCollections], ['dismantle', x.tabDismantle], ['skills', x.tabSkills]];
+  const tabs = [['gear', x.tabGear], ['roster', x.tabRoster], ['materials', x.tabMaterials], ['convert', x.tabConvert], ['craft', x.tabCraft], ['enchant', x.tabEnchant], ['enhance', x.tabEnhance], ['refine', x.tabRefine], ['collections', x.tabCollections], ['dismantle', x.tabDismantle], ['outfit', x.tabOutfit], ['skills', x.tabSkills]];
   return <div className="page equipment-page">
     <div className="page-title"><div><h1>{x.title}</h1><span className="subtitle">{x.subtitle}</span></div>
       <div className="toolbar">
@@ -142,7 +142,9 @@ export default function EquipmentPage({ state, t, toast, msgText }) {
       {tab === 'skills' && <SkillPlan state={state} t={t} toast={toast} />}
       {tab === 'skills' && <SkillsTab accountId={eq.accountId} accounts={state.accounts || []} t={t} toast={toast} />}
       {tab === 'dismantle' && <DismantleBatch state={state} t={t} toast={toast} accountId={eq.accountId} batch={eq.batch} busy={busy} gear={eq.gear || []} />}
-      {!m || tab === 'skills' || tab === 'dismantle' ? null : <>
+      {tab === 'outfit' && <OutfitBatch state={state} t={t} toast={toast} accountId={eq.accountId} batch={eq.batch} busy={busy} />}
+      {tab === 'enhance' && <StarterEnhanceBatch state={state} t={t} toast={toast} accountId={eq.accountId} batch={eq.batch} busy={busy} />}
+      {!m || tab === 'skills' || tab === 'dismantle' || tab === 'outfit' ? null : <>
         {tab === 'roster' && <RosterTab roster={eq.roster || []} gear={gear} t={t} busy={busy} toast={toast} />}
         {tab === 'gear' && <GearTab gear={gear} x={x} onSelect={id => { setSelected(id); }} selected={selected} />}
         {tab === 'materials' && <MaterialsTab m={m} x={x} />}
@@ -319,6 +321,14 @@ function CollectionsTab({ sets, x, busy, run, accounts, accountId, batch }) {
   const openPlan = (id, slot = null) => run(async () => setPlan({ id, ...(await window.dreamteam.equipment.plan(id, slot)) }));
   const allOn = rows.length > 0 && rows.filter(s => !s.completed).every(s => picked.has(s.id));
   const n = picked.size;
+  // bulk pick (user 2026-12-11): every unfinished set whose pieces all stay within a quality and a
+  // + limit (a mixed Rare/Epic set is out with Rare; one +13 piece puts it out with +12)
+  const [maxPlus, setMaxPlus] = useState('');
+  const [maxRarity, setMaxRarity] = useState('');
+  const plusN = maxPlus === '' ? NaN : Math.floor(Number(maxPlus));
+  const pickOk = Number.isFinite(plusN) && plusN >= 0 && RARITIES.includes(maxRarity);
+  const fits = st => !st.completed && st.items.length > 0 && st.items.every(i => RARITIES.indexOf(i.rarity) >= 0 && RARITIES.indexOf(i.rarity) <= RARITIES.indexOf(maxRarity) && (Number(i.minLevel) || 0) <= plusN);
+  const fitting = pickOk ? rows.filter(fits) : [];
   return <>
     <div className="panel eq-batch">
       <div className="eq-batch-accounts" ref={accRef}>
@@ -340,6 +350,9 @@ function CollectionsTab({ sets, x, busy, run, accounts, accountId, batch }) {
       <select value={filter} onChange={e => setFilter(e.target.value)}><option value="">{x.all} ({sets.length})</option><option value="open">{x.setsOpen}</option><option value="done">{x.setsDone} ({sets.filter(s => s.completed).length})</option><option value="ready">{x.setsReady}</option></select>
       <input placeholder={x.search} value={search} onChange={e => setSearch(e.target.value)} />
       <span className="eq-count">{rows.length}</span>
+      <label title={x.pickHint}>{x.pickPlus} <input className="eq-small" type="number" min="0" max="20" value={maxPlus} onChange={e => setMaxPlus(e.target.value)} placeholder={x.pickAny} /></label>
+      <select title={x.pickHint} value={maxRarity} onChange={e => setMaxRarity(e.target.value)}><option value="">{x.pickRarity}</option>{RARITIES.map(r => <option key={r} value={r}>{RARITY_EMOJI[r]} {r.charAt(0) + r.slice(1).toLowerCase()}</option>)}</select>
+      <button className="btn ghost" title={x.pickHint} disabled={!pickOk || !fitting.length || batchRunning} onClick={() => setPicked(p => new Set([...p, ...fitting.map(st => st.id)]))}>{fill(x.pickRun, { n: fitting.length })}</button>
     </div>
     <div className="panel table-panel"><SortTable><thead><tr><th className="select-col"><input type="checkbox" checked={allOn} onChange={() => setPicked(allOn ? new Set() : new Set(rows.filter(s => !s.completed).map(s => s.id)))} aria-label={x.batchAll} /></th><th>{x.name}</th><th>{x.bonus}</th><th>{x.tabGear}</th><th>{x.status}</th><th></th></tr></thead>
       <tbody>{rows.map(s => <tr key={s.id}>

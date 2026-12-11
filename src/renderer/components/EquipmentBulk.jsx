@@ -35,6 +35,13 @@ const TEXT = {
     choice: '{n}. seçenek', noSkill: '—', planRun: 'Seçili hesaplarda uygula ({n})', planSave: 'Planı kaydet', saved: 'Plan kaydedildi', only30: 'Sadece 30. seviye ve üstü hesaplar listelenir.',
     autoRes: { queued: 'sırada', running: 'çalışıyor', done: 'tamam', error: 'hata', lowLevel: '30. seviye altı', noPlayers: 'oyuncu yok', stopped: 'durduruldu' },
     player: 'Oyuncu', pos: 'Mevki', skill: 'Yetenek', got: '{hit}/{total} oyuncu seçtiğin yetenekte · {shuffles} shuffle · {changes} değişiklik',
+    outTitle: 'İlk 5\'i donat', outHint: 'Seçili hesapların hepsinde aynı anda: ilk 5\'in her ekipman yuvası için (5 yuva × 5 oyuncu = 25 parça) seçtiğin kalitede ya da daha üstünde parça yoksa o kalitede üretilir, sonra en iyi ekipmanlar ilk 5\'e kuşanılır. Takılı ya da çantada duran aynı veya üst kalitedeki parçalar sayılır, onlar için üretim yapılmaz. Kalite sırası: Mythic > Exclusive > Legendary > Epic > Rare > Uncommon > Common.',
+    outRarity: 'Kalite', outRun: 'Üret ve kuşan ({n} hesap)', outAsk: 'Seçili {n} hesapta ilk 5 için eksik {r} ekipmanlar üretilip kuşanılacak (malzeme harcanır). Devam edilsin mi?', outYes: 'Evet, başlat',
+    outBaseWarn: '{r} üretmek için aynı yuvanın +12 olan {b} parçası gerekir (oyun bunu tüketir). Hesapta yoksa:', outBaseMake: '{b} üret ve +12\'ye bas ({s} taşı harcanır)', outBaseReady: 'Sadece hazır +12 olanları kullan', outWorn: 'Oyunculara takılı +12 parçaları da kullan (önce oyuncudan çıkarılır)',
+    outRes: { done: 'tamam', error: 'hata', stopped: 'durduruldu', skipped: 'atlandı' }, outRow: '{c} üretildi · {e} kuşanıldı', outShort: 'eksik: {s}', outNoPlayers: 'ilk 5 yok',
+    howOutfit: ['Kuşanma sırası en yüksek Price\'lı oyuncudan en düşüğe doğrudur; X oyuncu her zaman en üsttedir.', 'Exclusive ekipmanı yalnızca kendi oyuncusu giyebilir: oyuncusu ilk 5\'teyse önce ona takılır, değilse sayılmaz.', 'Yedeklerde takılı olan ya da ilk 5\'te daha düşük bir parçanın yerine geçecek ekipmanlar yeniden dağıtılır (önce eski yerinden çıkarılır).', 'Malzemesi yetmeyen yuva yarım kalır; sonuçta "eksik" olarak görünür. İş bitince Aktivite\'ye tek özet satırı düşer.'],
+    seTitle: 'İlk 5\'in ekipmanlarını toplu bas', seHint: 'Seçili hesapların hepsinde aynı anda, ilk 5\'te takılı olan ve seçtiğin kalitede ya da üstündeki bütün ekipmanlar hedef seviyeye basılır. Önce en kaliteli (Exclusive, aynı kalitedeki Legendary\'den önce), sonra seviyesi yüksek olanlar. Bir kalitenin taşı biterse o kalite durur, seçtiğin alt sınırın üstündeki diğer kaliteler devam eder.',
+    seMin: 'En düşük kalite', seTarget: 'Hedef +', seRun: 'Bas ({n} hesap)', seAsk: 'Seçili {n} hesapta ilk 5\'te takılı {r} ve üstü ekipmanlar +{p}\'ye basılacak (Refine Stone harcanır). Devam edilsin mi?', seRow: '{a}/{p} parça +{t}', seStone: 'taş bitti: {s}',
     disTitle: 'Toplu dismantle', disHint: 'Seçili hesapların hepsinde aynı anda, çantadaki (takılı olmayan) ekipmanlardan İKİ sınırın da altında kalanlar parçalanır. Örnek: +7 ve Epic seçilirse en fazla +6 ve en fazla Rare olanlar gider; +8 Rare ya da +5 Epic kalır. Takılı ekipmana dokunulmaz.',
     disPlus: '+ sınırı (bu ve üstü kalır)', disRarity: 'Nadirlik sınırı (bu ve üstü kalır)', disWhat: 'Parçalanacak: en fazla +{p} ve en fazla {r}', disRun: 'Dismantle ({n} hesap)', disAsk: 'Seçili {n} hesapta en fazla +{p} ve en fazla {r} olan, takılı olmayan bütün ekipmanlar parçalanacak. Bu işlem geri alınamaz. Emin misin?', disYes: 'Evet, parçala',
     disPreview: 'Açık hesapta ({acc}) bu ayarla {n} parça gider', disRes: { dismantled: 'parçalandı', nothing: 'parçalanacak yok', error: 'hata', stopped: 'durduruldu', skipped: 'atlandı' }
@@ -56,6 +63,13 @@ const TEXT = {
     choice: 'Choice {n}', noSkill: '—', planRun: 'Apply on the chosen accounts ({n})', planSave: 'Save plan', saved: 'Plan saved', only30: 'Only accounts at level 30 and above are listed.',
     autoRes: { queued: 'queued', running: 'running', done: 'done', error: 'error', lowLevel: 'below level 30', noPlayers: 'no players', stopped: 'stopped' },
     player: 'Player', pos: 'Position', skill: 'Skill', got: '{hit}/{total} player(s) on a chosen skill · {shuffles} shuffle(s) · {changes} change(s)',
+    outTitle: 'Outfit the first five', outHint: 'On every chosen account at the same time: for each gear slot of the first five (5 slots × 5 players = 25 pieces) with no piece at the chosen quality or better, one is crafted at that quality, then the best gear is put on the first five. Pieces worn or in the bag at that quality or better count and are not crafted again. Quality order: Mythic > Exclusive > Legendary > Epic > Rare > Uncommon > Common.',
+    outRarity: 'Quality', outRun: 'Craft and put on ({n} accounts)', outAsk: 'On the {n} chosen account(s) the missing {r} gear for the first five will be crafted and put on (materials are used). Go on?', outYes: 'Yes, start',
+    outBaseWarn: 'Crafting {r} needs a {b} piece of the same slot at +12 (the game uses it up). When the account has none:', outBaseMake: 'Craft {b} and enhance it to +12 (uses {s} stones)', outBaseReady: 'Only use ready +12 pieces', outWorn: 'Also use +12 pieces players wear (taken off the player first)',
+    outRes: { done: 'done', error: 'error', stopped: 'stopped', skipped: 'skipped' }, outRow: '{c} crafted · {e} put on', outShort: 'short: {s}', outNoPlayers: 'no first five',
+    howOutfit: ['Gear goes on from the highest Price player down; an X player is always first.', 'Only its own player can wear an exclusive piece: when he is in the first five it goes on him first, otherwise it does not count.', 'Gear a bench player wears, or that beats a lower piece in the first five, is moved (taken off its old place first).', 'A slot without enough materials stays short and shows as "short" in the result. One summary line goes to Activity at the end.'],
+    seTitle: 'Enhance the first five\'s gear in bulk', seHint: 'On every chosen account at the same time, every piece the first five wear at the chosen quality or better is enhanced up to the target. The best quality first (Exclusive before the Legendary of its rarity), then the higher levels. When a quality runs out of stones it stops; the other qualities above the chosen minimum go on.',
+    seMin: 'Lowest quality', seTarget: 'Target +', seRun: 'Enhance ({n} accounts)', seAsk: 'On the {n} chosen account(s) the {r}-and-up gear the first five wear will be enhanced to +{p} (Refine Stones are used). Go on?', seRow: '{a}/{p} piece(s) at +{t}', seStone: 'stones ran out: {s}',
     disTitle: 'Bulk dismantle', disHint: 'On every chosen account at the same time, the bag pieces (not worn) below BOTH limits are dismantled. Example: with +7 and Epic, pieces up to +6 and up to Rare go; a +8 Rare or a +5 Epic stays. Worn gear is never touched.',
     disPlus: '+ limit (this and above stay)', disRarity: 'Rarity limit (this and above stay)', disWhat: 'Dismantled: up to +{p} and up to {r}', disRun: 'Dismantle ({n} account(s))', disAsk: 'On the {n} chosen account(s) every piece not worn, up to +{p} and up to {r}, will be dismantled. This cannot be undone. Are you sure?', disYes: 'Yes, dismantle',
     disPreview: 'On the open account ({acc}) this setting takes {n} piece(s)', disRes: { dismantled: 'dismantled', nothing: 'nothing to dismantle', error: 'error', stopped: 'stopped', skipped: 'skipped' }
@@ -233,5 +247,69 @@ export function DismantleBatch({ state, t, toast, accountId, batch, busy, gear =
     {okLimits && <p className="muted-text">{fill(x.disWhat, { p: p - 1, r: cap(below) })}{openName ? ` · ${fill(x.disPreview, { acc: openName, n: preview })}` : ''}</p>}
     {ask && <div className="panel eq-confirm"><span className="bad-text">{fill(x.disAsk, { n: ids.length, p: p - 1, r: cap(below) })}</span><button className="btn ghost" onClick={() => setAsk(false)}>{x.cancel}</button><button className="btn danger" onClick={run}>{x.disYes}</button></div>}
     {mine && batch.results?.length > 0 && <div className="eq-batch-result"><b>{x.result}</b><div>{batch.results.map((r, i) => <span key={i} className={`eq-batch-row ${r.result === 'dismantled' ? 'ok' : r.result === 'error' ? 'bad' : ''}`}>{r.account}: {x.disRes[r.result] || r.result}{r.detail ? ` (${r.detail})` : ''}</span>)}</div></div>}
+  </div>;
+}
+
+// First five (user 2026-12-11): craft the missing gear at a quality and put the best on the first
+// five, on many accounts at once.
+const BASE_OF = { LEGENDARY: ['All-Star', 'EPIC'], MYTHIC: ["Legend's", 'LEGENDARY'] };
+export function OutfitBatch({ state, t, toast, accountId, batch, busy }) {
+  const x = useX(t);
+  const accounts = state.accounts || [];
+  const [ids, setIds] = useState(() => (accountId ? [accountId] : []));
+  const [rarity, setRarity] = useState('EPIC');
+  const [base, setBase] = useState('make');
+  const [worn, setWorn] = useState(false);
+  const [ask, setAsk] = useState(false);
+  const running = Boolean(batch?.running);
+  const mine = batch?.mode === 'outfit';
+  const b = BASE_OF[rarity];
+  const run = () => { setAsk(false); api.equipment.outfit({ accountIds: ids, rarity, base, worn }).catch(e => toast(e.message, 'error')); };
+  return <div className="panel eq-form">
+    <b>{x.outTitle}</b>
+    <p className="eq-hint">{x.outHint}</p>
+    <div className="eq-row">
+      <AccountPicker accounts={accounts} ids={ids} setIds={setIds} x={x} storeKey="eq-outfit" disabled={running} />
+      <label><span>{x.outRarity}</span><select value={rarity} disabled={running} onChange={e => setRarity(e.target.value)}>{[...RARITIES].reverse().map(r => <option key={r} value={r}>{RARITY_EMOJI[r]} {cap(r)}</option>)}</select></label>
+      {running ? <><span className="pill warn"><i />{fill(x.progress, { done: batch.done, total: batch.total, account: batch.account || '' })}</span><button className="btn danger-soft" onClick={() => api.equipment.batchStop()}>{x.stop}</button></>
+        : <button className="btn primary" disabled={busy || !ids.length} onClick={() => setAsk(true)}>{fill(x.outRun, { n: ids.length })}</button>}
+    </div>
+    {b && <div className="eq-row">
+      <span className="warn-text">⚠ {fill(x.outBaseWarn, { r: cap(rarity), b: b[0] })}</span>
+      <label className="check-row"><input type="radio" checked={base === 'make'} disabled={running} onChange={() => setBase('make')} />{fill(x.outBaseMake, { b: b[0], s: cap(b[1]) })}</label>
+      <label className="check-row"><input type="radio" checked={base === 'ready'} disabled={running} onChange={() => setBase('ready')} />{x.outBaseReady}</label>
+      <label className="check-row"><input type="checkbox" checked={worn} disabled={running} onChange={e => setWorn(e.target.checked)} />{x.outWorn}</label>
+    </div>}
+    {ask && <div className="panel eq-confirm"><span>{fill(x.outAsk, { n: ids.length, r: cap(rarity) })}</span><button className="btn ghost" onClick={() => setAsk(false)}>{x.cancel}</button><button className="btn primary" onClick={run}>{x.outYes}</button></div>}
+    {mine && batch.results?.length > 0 && <div className="eq-batch-result"><b>{x.result}</b><div>{batch.results.map((r, i) => <span key={i} className={`eq-batch-row ${r.result === 'done' && !r.short?.length && !r.failed ? 'ok' : r.result === 'error' ? 'bad' : ''}`}>{r.account}: {r.result === 'done' ? (r.noPlayers ? x.outNoPlayers : fill(x.outRow, { c: r.crafted || 0, e: r.equipped || 0 })) : (x.outRes[r.result] || r.result)}{r.short?.length ? ` · ${fill(x.outShort, { s: r.short.join('; ') })}` : ''}{r.detail ? ` (${r.detail})` : ''}{r.error ? ` (${r.error})` : ''}</span>)}</div></div>}
+    <details className="pvp-how"><summary>{t.lang === 'tr' ? 'Nasıl çalışır?' : 'How does it work?'}</summary><ul>{x.howOutfit.map(l => <li key={l}>{l}</li>)}</ul></details>
+  </div>;
+}
+
+// Enhance what the first five wear at a quality and up, on many accounts at once.
+export function StarterEnhanceBatch({ state, t, toast, accountId, batch, busy }) {
+  const x = useX(t);
+  const accounts = state.accounts || [];
+  const [ids, setIds] = useState(() => (accountId ? [accountId] : []));
+  const [rarity, setRarity] = useState('LEGENDARY');
+  const [target, setTarget] = useState('7');
+  const [ask, setAsk] = useState(false);
+  const running = Boolean(batch?.running);
+  const mine = batch?.mode === 'starEnhance';
+  const p = Math.floor(Number(target));
+  const ok = p >= 1 && p <= 20;
+  const run = () => { setAsk(false); api.equipment.starterEnhance({ accountIds: ids, rarity, target: p }).catch(e => toast(e.message, 'error')); };
+  return <div className="panel eq-form">
+    <b>{x.seTitle}</b>
+    <p className="eq-hint">{x.seHint}</p>
+    <div className="eq-row">
+      <AccountPicker accounts={accounts} ids={ids} setIds={setIds} x={x} storeKey="eq-star-enhance" disabled={running} />
+      <label><span>{x.seMin}</span><select value={rarity} disabled={running} onChange={e => setRarity(e.target.value)}>{[...RARITIES].reverse().map(r => <option key={r} value={r}>{RARITY_EMOJI[r]} {cap(r)}</option>)}</select></label>
+      <label><span>{x.seTarget}</span><input type="number" min="1" max="20" value={target} disabled={running} onChange={e => setTarget(e.target.value)} /></label>
+      {running ? <><span className="pill warn"><i />{fill(x.progress, { done: batch.done, total: batch.total, account: batch.account || '' })}</span><button className="btn danger-soft" onClick={() => api.equipment.batchStop()}>{x.stop}</button></>
+        : <button className="btn primary" disabled={busy || !ids.length || !ok} onClick={() => setAsk(true)}>{fill(x.seRun, { n: ids.length })}</button>}
+    </div>
+    {ask && <div className="panel eq-confirm"><span>{fill(x.seAsk, { n: ids.length, r: cap(rarity), p })}</span><button className="btn ghost" onClick={() => setAsk(false)}>{x.cancel}</button><button className="btn primary" onClick={run}>{x.outYes}</button></div>}
+    {mine && batch.results?.length > 0 && <div className="eq-batch-result"><b>{x.result}</b><div>{batch.results.map((r, i) => <span key={i} className={`eq-batch-row ${r.result === 'done' && !r.stoneOut?.length && r.reached === r.pieces ? 'ok' : r.result === 'error' ? 'bad' : ''}`}>{r.account}: {r.result === 'done' ? fill(x.seRow, { a: r.reached || 0, p: r.pieces || 0, t: p }) : (x.outRes[r.result] || r.result)}{r.stoneOut?.length ? ` · ${fill(x.seStone, { s: r.stoneOut.join(', ') })}` : ''}{r.detail ? ` (${r.detail})` : ''}</span>)}</div></div>}
   </div>;
 }

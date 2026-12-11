@@ -284,7 +284,8 @@ contextBridge.exposeInMainWorld('dreamteam', {
     read: (accountIds) => ipcRenderer.invoke('bag:read', { accountIds }),
     use: (accountIds, itemId) => ipcRenderer.invoke('bag:use', { accountIds, itemId }),
     status: (accountId) => ipcRenderer.invoke('bag:status', { accountId }),
-    openCards: (accountIds, itemIds, count) => ipcRenderer.invoke('bag:open-cards', { accountIds, itemIds, count })
+    openCards: (accountIds, itemIds, count) => ipcRenderer.invoke('bag:open-cards', { accountIds, itemIds, count }),
+    useFunds: (accountIds, itemIds, count) => ipcRenderer.invoke('bag:use-funds', { accountIds, itemIds, count })
   },
   players: {
     refresh: () => ipcRenderer.invoke('players:refresh'),
@@ -364,6 +365,8 @@ contextBridge.exposeInMainWorld('dreamteam', {
     batchStop: () => ipcRenderer.invoke('equipment:batch-stop'),
     materials: (opts) => ipcRenderer.invoke('equipment:materials', opts),
     dismantle: (opts) => ipcRenderer.invoke('equipment:dismantle', opts),
+    outfit: (opts) => ipcRenderer.invoke('equipment:outfit', opts),
+    starterEnhance: (opts) => ipcRenderer.invoke('equipment:starter-enhance', opts),
     many: (opts) => ipcRenderer.invoke('equipment:many', opts),
     equip: (playerId, inventoryId) => ipcRenderer.invoke('equipment:equip', { playerId, inventoryId }),
     unequip: (playerId, slot) => ipcRenderer.invoke('equipment:unequip', { playerId, slot }),

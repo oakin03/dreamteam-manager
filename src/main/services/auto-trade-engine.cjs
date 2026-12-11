@@ -322,7 +322,8 @@ class AutoTradeEngine {
   // Price a Harcayıcı lists player p at. "Discounted": signed at the 5% discount (kept on the
   // row when we signed it; otherwise its locked salary is clearly under its value).
   _listPrice(p, accId) {
-    const kind = this._isStok(p) ? 'stok' : 'sellable';
+    // `p.stok`: the role the caller already knows (a drafted row); otherwise the role list
+    const kind = (p.stok ?? this._isStok(p)) ? 'stok' : 'sellable';
     const own = this.pricing.players[p.id] || {};
     const row = this.state?.accounts?.[accId]?.players?.[p.id];
     const salary = R.salaryOf(p), value = Number(p.baseSalary) || 0;

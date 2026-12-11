@@ -176,3 +176,17 @@ test('auto draft: market hand-ons run side by side, each to its own Harcayıcı;
   assert.ok(to.every(t => !t[2].includes(t[1])), 'a Harcayıcı never takes two at once');
   assert.equal(mostCards, 1, 'cards one at a time');
 });
+
+test('auto draft: a role player every account in the room already has brings an account that does not have him', async () => {
+  const { s, joins } = liveService({ scout: 25, l1: 22, l2: 23 }, { playerRoles: { se: 'sellable' } });
+  const has = ids => ({ total: 6, ids: new Set(ids), at: Date.now() });
+  s.rosterCache.set('scout', has(['se']));
+  s.rosterCache.set('l1', has(['se']));
+  s.rosterCache.set('l2', has([]));
+  s._roster = async id => s.rosterCache.get(id);
+  s.draft.rooms.set(5, { players: [pl('se', 500), pl('c1', 40)], users: [{}], started: false });
+  s.run.rooms[5] = { slot: 5, scout: 'scout', ours: ['scout'], extrasDone: false };
+  await s._syncRooms();
+  await settle(3000);
+  assert.deepEqual(joins.map(j => j[1]), ['l2'], 'l1 has him too, so l2 joins');
+});

@@ -49,6 +49,11 @@ function matchOpened(got, before, after) {
   }
   return out;
 }
+// Funds Exchange props (user 2026-12-11): "Senior Funds Exchange" (Battle Pass; the shop says
+// 1 000 TK each; live 2026-12-11: in every account, itemId cmr8zuk0i0000okhxsknijpft, type PROPS);
+// other kinds may come elsewhere, so every "… Funds Exchange" counts. Used with the bag's
+// useInventoryItem like the others; the TK the account got is its funds after minus before.
+const isFunds = name => /funds?\s*exchange/i.test(String(name || ''));
 const isXp = name => /x2 ?exp|2x ?exp|double ?(exp|xp)/i.test(String(name || ''));
 // "X2 EXP(1DAY)" -> 1, "7DAYS X2 EXP" -> 7
 const daysOf = name => Number(String(name || '').match(/(\d+)\s*DAYS?/i)?.[1]) || 1;
@@ -59,6 +64,7 @@ class BagService {
   constructor({ store, activity, sessions, onChanged, createSocket, gameHealth = null, now = () => Date.now(), parallel = WIDE, onCardPlayers = null }) {
     Object.assign(this, { store, activity, sessions, createSocket, gameHealth, now, parallel, onCardPlayers });
     this.opening = {}; // accountId -> { running, done, total, error }
+    this.exchanging = {}; // accountId -> { running, done, total, error, gained } (Funds Exchange)
     this.onChanged = onChanged || (() => {});
     this.bags = {};      // accountId -> { items: [{ inventoryId, itemId, name, days, quantity }], readAt, error }
     this.busy = new Set();
@@ -81,7 +87,7 @@ class BagService {
     const now = this.now();
     const boosts = {};
     for (const [id, b] of Object.entries(this._boosts())) if (b?.endsAt && Date.parse(b.endsAt) > now) boosts[id] = b;
-    return { bags: JSON.parse(JSON.stringify(this.bags)), boosts, busy: [...this.busy], reading: this.reading, opening: JSON.parse(JSON.stringify(this.opening)) };
+    return { bags: JSON.parse(JSON.stringify(this.bags)), boosts, busy: [...this.busy], reading: this.reading, opening: JSON.parse(JSON.stringify(this.opening)), exchanging: JSON.parse(JSON.stringify(this.exchanging)) };
   }
 
   // Every account's X2 EXP props, a few connections at a time, no sign-in.
@@ -109,7 +115,9 @@ class BagService {
       .map(x => ({ inventoryId: x.id, itemId: x.itemId || x.item?.id, name: x.item.name, days: daysOf(x.item.name), quantity: Number(x.quantity) || 0 }));
     const cards = list.filter(x => isCard(x?.item?.name) && Number(x.quantity) > 0)
       .map(x => ({ inventoryId: x.id, itemId: x.itemId || x.item?.id, name: x.item.name, quantity: Number(x.quantity) || 0 }));
-    this.bags[id] = { items, cards, readAt: new Date(this.now()).toISOString(), error: null };
+    const funds = list.filter(x => isFunds(x?.item?.name) && Number(x.quantity) > 0)
+      .map(x => ({ inventoryId: x.id, itemId: x.itemId || x.item?.id, name: x.item.name, quantity: Number(x.quantity) || 0 }));
+    this.bags[id] = { items, cards, funds, readAt: new Date(this.now()).toISOString(), error: null };
   }
 
   // A connection that may write: another service's registered one when live, else the cookie;
@@ -299,6 +307,100 @@ class BagService {
       this.busy.delete(id); this.onChanged();
     }
   }
+
+  async _funds(userId) {
+    const gs = await GameSocket.open({ createSocket: this.createSocket });
+    try {
+      const r = await gs.call('getUserBasicInfo', { userId }, 'userBasicInfo', { timeoutMs: READ_TIMEOUT_MS });
+      const n = Number(r?.funds);
+      return Number.isFinite(n) ? n : null;
+    } finally { try { gs.close(); } catch {} }
+  }
+
+  // One use of a bag item on a writing connection: register only when the game asks for it, and
+  // when it says wait, wait that long and send again.
+  async _useItem(c, item) {
+    const send = () => c.gs.call('useInventoryItem', { userId: c.userId, inventoryId: item.inventoryId, itemId: item.itemId }, 'useInventoryItemResult', { timeoutMs: READ_TIMEOUT_MS });
+    let r = await send().catch(e => ({ success: false, message: e.message }));
+    if (!r?.success && c.own && !c.registered && AUTH.test(String(r?.message || r?.error || ''))) {
+      await c.gs.register(c.userId, { owner: 'Çanta' });
+      c.registered = true;
+      r = await send().catch(e => ({ success: false, message: e.message }));
+    }
+    for (let t = 0; t < WAIT_TRIES && !r?.success && waitMsOf(r?.message || r?.error); t++) {
+      await new Promise(res => setTimeout(res, waitMsOf(r?.message || r?.error)));
+      r = await send().catch(e => ({ success: false, message: e.message }));
+    }
+    return r;
+  }
+
+  // Uses the Funds Exchange items on every chosen account at once (user 2026-12-11). itemIds: the
+  // kinds to use (all when empty); count: at most this many per account (all when empty). One
+  // summary line at the end (items, accounts, TK); a refused account stops, the others go on.
+  async useFunds({ accountIds, itemIds = [], count = null } = {}) {
+    const out = {};
+    const ids = [...new Set(accountIds || [])].filter(id => this._account(id));
+    if (!ids.length) return { results: out, ...this.snapshot() };
+    const max = Number(count) > 0 ? Number(count) : Infinity;
+    await eachAtOnce(ids, async id => {
+      try { out[id] = await this._fundsOne(id, itemIds || [], max); }
+      catch (error) {
+        out[id] = { ok: false, error: error.message, used: 0 };
+        this.exchanging[id] = { ...(this.exchanging[id] || {}), running: false, error: error.message };
+        this._log(id, 'error', 'fundsFailed', { error: error.message }, `Funds Exchange could not be used: ${error.message}`);
+        this.onChanged();
+      }
+    }, this.parallel);
+    const res = Object.values(out);
+    const used = res.reduce((n, r) => n + (r.used || 0), 0);
+    const gained = res.reduce((n, r) => n + (r.gained || 0), 0);
+    const accs = res.filter(r => r.used > 0).length;
+    const stopped = res.filter(r => r.error).length;
+    this._log(null, stopped && !used ? 'warning' : 'success', stopped ? 'fundsDoneStopped' : 'fundsDone', { used, accounts: accs, gained, stopped },
+      `Funds Exchange: ${used} item(s) used on ${accs} account(s) · +${gained} TK${stopped ? ` · ${stopped} account(s) stopped` : ''}`);
+    return { results: out, used, gained, ...this.snapshot() };
+  }
+
+  async _fundsOne(id, kinds, max) {
+    const account = this._account(id);
+    if (this.busy.has(id)) throw new Error('This account is busy, try again in a moment.');
+    this.busy.add(id); this.onChanged();
+    let c = null;
+    let used = 0;
+    try {
+      const anon = await GameSocket.open({ createSocket: this.createSocket });
+      try { await this._readOne(anon, id); } finally { try { anon.close(); } catch {} }
+      const items = (this.bags[id]?.funds || []).filter(x => !kinds.length || kinds.includes(x.itemId));
+      const queue = [];
+      for (const it of items) for (let i = 0; i < it.quantity && queue.length < max; i++) queue.push(it);
+      if (!queue.length) return { ok: true, used: 0, total: 0, gained: 0, error: null };
+      this.exchanging[id] = { running: true, done: 0, total: queue.length, error: null, gained: 0, at: new Date(this.now()).toISOString() };
+      this.onChanged();
+      const userId = this._userId(id);
+      const before = await this._funds(userId).catch(() => null);
+      c = await this._conn(account);
+      let error = null;
+      for (const item of queue) {
+        const r = await this._useItem(c, item);
+        if (!r?.success) { error = r?.message || r?.error || 'The game refused it.'; break; }
+        used++;
+        this.exchanging[id] = { ...this.exchanging[id], done: used };
+        this.onChanged();
+        if (used < queue.length) await new Promise(res => setTimeout(res, OPEN_GAP_MS));
+      }
+      const after = used ? await this._funds(userId).catch(() => null) : before;
+      const gained = before != null && after != null ? Math.max(0, after - before) : 0;
+      this.exchanging[id] = { ...this.exchanging[id], running: false, done: used, error, gained };
+      if (error) this._log(id, 'error', 'fundsStopped', { done: used, total: queue.length, error }, `Funds Exchange stopped at ${used}/${queue.length}: ${error}`);
+      const anon2 = await GameSocket.open({ createSocket: this.createSocket });
+      try { await this._readOne(anon2, id); } finally { try { anon2.close(); } catch {} }
+      return { ok: !error || used > 0, used, total: queue.length, gained, error };
+    } finally {
+      if (c?.own) { try { c.gs.close(); } catch {} }
+      if (this.exchanging[id]) this.exchanging[id].running = false;
+      this.busy.delete(id); this.onChanged();
+    }
+  }
 }
 
 // A player from the roster (or the open answer) as a row of the Random Card list.
@@ -311,4 +413,4 @@ function rosterRow(p, item, now) {
   };
 }
 
-module.exports = { BagService, isXp, isCard, daysOf, remainingMs, rosterRow, matchOpened, waitMsOf };
+module.exports = { BagService, isXp, isCard, isFunds, daysOf, remainingMs, rosterRow, matchOpened, waitMsOf };

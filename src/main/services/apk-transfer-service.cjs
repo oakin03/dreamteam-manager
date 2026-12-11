@@ -190,7 +190,7 @@ class ApkTransferService {
   async _conn(conns, id, signal) {
     if (conns.has(id)) return conns.get(id);
     if (this.run.accounts[id]) this._row(id, { status: 'login' });
-    const c = await TradeGameAccount.open({ account: this._account(id), sessions: this.sessions, createSocket: this.createSocket, signal });
+    const c = await TradeGameAccount.open({ owner: 'APK Transfer', account: this._account(id), sessions: this.sessions, createSocket: this.createSocket, signal });
     conns.set(id, c);
     if (this.run.accounts[id]) this._row(id, { status: 'ready' });
     return c;
@@ -212,10 +212,30 @@ class ApkTransferService {
       if (b && this.run.accounts[id]) this._row(id, { [field]: b });
     });
   }
-  async _listings(c) {
+  // One side buys one listing that main has just listed (the ticket was checked right then: main's,
+  // the planned player, the planned price)
+  async _buyOne(config, conns, t, signal) {
+    if (!conns.has(t.sideId)) await this._pause([t.sideId]);
+    let c;
+    try { c = await this._conn(conns, t.sideId, signal); } catch (error) {
+      if (error?.name === 'AbortError') throw error;
+      Object.assign(t, { status: 'buyFailed', error: error.message });
+      this._row(t.sideId, { status: 'error', note: error.message });
+      this._log(t.sideId, 'warning', 'loginFailed', { error: error.message }, `Could not be read: ${error.message}`);
+      return;
+    }
+    this._row(t.sideId, { status: 'buying' });
+    t.status = 'buying'; this.onChanged();
+    const r = await this._write(c, 'market:buyPlayer', { userId: c.userId, ticketId: t.ticketId }, 'market:buyResult').catch(error => ({ success: false, message: error.message }));
+    Object.assign(t, r?.success ? { status: 'bought', error: null } : { status: 'buyFailed', error: String(r?.message || r?.error || 'refused') });
+    if (!r?.success) this._log(t.sideId, 'warning', 'buyFailed', { name: t.player, price: t.price, currency: t.currency, error: t.error }, `${t.player} could not be bought (${t.price} ${t.currency}): ${t.error}`);
+    if (!this.run.transfers.some(x => x.sideId === t.sideId && ['planned', 'listing', 'listed', 'buying'].includes(x.status))) this._row(t.sideId, { status: 'done' });
+    this.onChanged();
+  }
+  async _listings(c, { firstOnly = false } = {}) {
     const page = n => c.conn.call('market:getMyPlayerListings', { userId: c.userId, page: n, search: '', basePlayersOnly: false }, 'market:myPlayerListingsData', { signal: c.signal, timeoutMs: 20000 });
     const first = await page(1);
-    const pages = pageCount(first);
+    const pages = firstOnly ? 1 : pageCount(first);
     const tickets = [...(first?.tickets || [])];
     for (let n = 2; n <= pages; n++) tickets.push(...((await page(n))?.tickets || []));
     const seen = new Set();
@@ -340,6 +360,17 @@ class ApkTransferService {
     if (!transfers.length) return { reason: 'nothingEligible' };
     // 3. a cheap player of main listed for each transfer
     const finder = this._finder(config, conns, main, signal);
+    // user 2026-12-10: the side buys its listing the moment main has listed it (main goes on
+    // listing meanwhile); one side's buys go one after the other on its own connection
+    const sideChains = new Map();
+    const inflight = [];
+    const buyNow = t => {
+      const p = (sideChains.get(t.sideId) || Promise.resolve())
+        .then(() => this._buyOne(config, conns, t, signal))
+        .catch(error => { if (error?.name !== 'AbortError') { Object.assign(t, { status: 'buyFailed', error: error.message }); this.onChanged(); } });
+      sideChains.set(t.sideId, p);
+      inflight.push(p);
+    };
     for (const t of this.run.transfers) {
       if (signal.aborted) throw abortError();
       this._step('finding', { side: t.sideName, currency: t.currency, n: this.run.transfers.indexOf(t) + 1, of: this.run.transfers.length });
@@ -357,18 +388,36 @@ class ApkTransferService {
       this.onChanged();
       const r = await main.sell(p.id, t.price, t.currency).catch(error => ({ success: false, message: error.message }));
       if (!r?.success) { Object.assign(t, { status: 'listFailed', error: String(r?.message || 'refused') }); this._log(config.mainId, 'warning', 'listFailed', { name: p.name, price: t.price, currency: t.currency, error: t.error }, `${p.name} could not be listed at ${t.price} ${t.currency}: ${t.error}`); continue; }
-      const ticket = (await this._listings(main).catch(() => [])).find(x => (x.playerId || x.player?.id) === p.id && x.status === 'LISTED' && Number(x.price) === t.price && x.paymentMode === CURRENCIES[t.currency].mode);
+      const mine = x => (x.playerId || x.player?.id) === p.id && x.status === 'LISTED' && Number(x.price) === t.price && x.paymentMode === CURRENCIES[t.currency].mode;
+      // the first page first (one call), every page only when it is not there
+      const ticket = (await this._listings(main, { firstOnly: true }).catch(() => [])).find(mine) || (await this._listings(main).catch(() => [])).find(mine);
       Object.assign(t, { ticketId: ticket?.id || null, status: ticket ? 'listed' : 'listFailed', error: ticket ? null : 'The listing was not found after listing.' });
       this.onChanged();
+      if (ticket) buyNow(t);
       await sleep(this.timing.gapMs, signal);
     }
-    // 4. every side buys its own listing, all at the same time
+    // 4. the buys started while listing are waited for; a listing left unbought (none normally) is
+    // bought below, every side at the same time
+    if (inflight.length) { this._step('buying', { n: inflight.length }); await Promise.all(inflight); }
+    if (signal.aborted) throw abortError();
     const ready = this.run.transfers.filter(t => t.status === 'listed');
-    if (!ready.length) return { reason: 'noPlayers' };
-    this._step('buying', { n: ready.length });
+    if (!ready.length && !this.run.transfers.some(t => t.status === 'bought')) return { reason: 'noPlayers' };
+    if (ready.length) this._step('buying', { n: ready.length });
     const bySide = new Map();
     for (const t of ready) { if (!bySide.has(t.sideId)) bySide.set(t.sideId, []); bySide.get(t.sideId).push(t); }
     await this._pause([...bySide.keys()].filter(id => !conns.has(id)));
+    // The seller check reads main's listings ONCE and every side checks against that copy (user
+    // 2026-12-06: each side read every page of main's listings itself, and main's socket serves one
+    // request at a time: 172 sides waited over an hour). Only main lists, so the copy stays right;
+    // a ticket missing from it is read again at most every 30 s, shared by all who wait for it.
+    let snap = null, snapAt = 0, snapP = null;
+    const listingsOf = async (fresh = false) => {
+      if (snap && !(fresh && this.now() - snapAt > 30000)) return snap;
+      snapP ||= this._listings(main).then(l => { snap = new Map(l.map(x => [x.id, x])); snapAt = this.now(); }).finally(() => { snapP = null; });
+      await snapP;
+      return snap;
+    };
+    await listingsOf().catch(() => {});
     await eachAtOnce([...bySide.entries()], async ([sideId, list]) => {
       let c;
       try { c = await this._conn(conns, sideId, signal); } catch (error) {
@@ -381,7 +430,9 @@ class ApkTransferService {
       this._row(sideId, { status: 'buying' });
       for (const t of list) {
         // the seller check: the listing must still be main's, the planned player, at the planned price
-        const ok = (await this._listings(main).catch(() => [])).find(x => x.id === t.ticketId && x.status === 'LISTED' && (x.playerId || x.player?.id) === t.playerId && Number(x.price) === t.price);
+        const fits = x => x && x.status === 'LISTED' && (x.playerId || x.player?.id) === t.playerId && Number(x.price) === t.price;
+        let ok = fits((await listingsOf().catch(() => null))?.get(t.ticketId));
+        if (!ok) ok = fits((await listingsOf(true).catch(() => null))?.get(t.ticketId));
         if (!ok) { Object.assign(t, { status: 'buyFailed', error: 'The listing is no longer there.' }); continue; }
         t.status = 'buying'; this.onChanged();
         const r = await this._write(c, 'market:buyPlayer', { userId: c.userId, ticketId: t.ticketId }, 'market:buyResult').catch(error => ({ success: false, message: error.message }));
@@ -448,8 +499,11 @@ class ApkTransferService {
     // every other account may help (spenders first, then accounts that are not sides, then the
     // sides); Auto Trade's own accounts are left alone
     const rank = a => (a.role === 'spender' ? 0 : sideSet.has(a.id) ? 2 : 1);
+    // an account that buys in this transfer is not a helper (user 2026-12-10: the sides buy while
+    // main lists, a helper signs and trades at the same time)
+    const buyers = new Set(this.run.transfers.map(t => t.sideId));
     const spenderQueue = this.store.getAccounts()
-      .filter(a => a.id !== config.mainId && !this.isBusy(a.id) && this.run.accounts[a.id]?.status !== 'error')
+      .filter(a => a.id !== config.mainId && !buyers.has(a.id) && !this.isBusy(a.id) && this.run.accounts[a.id]?.status !== 'error')
       .map((a, i) => ({ id: a.id, k: rank(a) * 1e6 + i })).sort((x, y) => x.k - y.k).map(x => x.id);
     const fromScout = async () => {
       const fa = await main.freeAgents().catch(() => null);

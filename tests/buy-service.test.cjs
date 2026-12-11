@@ -25,6 +25,10 @@ function fakeGame({ users, listings }) {
       calls.push({ event, payload: p });
       if (event === 'starcard:makeStarCards' && st.makeFails > 0) { st.makeFails--; return setTimeout(() => cb(null, { success: false, message: 'Please wait 1 second before trying again.' }), 1); }
       if (event === 'updatePlayerPositions') { const u = st.users[s.registered]; u.slots = Object.fromEntries(p.starters.map(x => [x.playerId, x.slot])); (st.lineups ||= []).push(p); }
+      // the already-owned room-maker comes from the Scout (u.scout) and is fired again
+      if (event === 'getFreeAgent') { const u = st.users[s.registered]; return setTimeout(() => cb(null, { freeAgents: (u.scout || []).filter(a => !u.owned.includes(a.id)) }), 1); }
+      if (event === 'signFreeAgent') { const u = st.users[s.registered]; u.owned.push(p.playerId); (st.signedFill ||= []).push(p.playerId); }
+      if (event === 'firePlayer') { const u = st.users[s.registered]; u.owned = u.owned.filter(x => x !== p.playerId); (st.firedFill ||= []).push(p.playerId); }
       setTimeout(() => cb(null, { success: true }), 1);
     } });
     const emitLocal = EventEmitter.prototype.emit.bind(s);
@@ -168,9 +172,9 @@ test('Auto Buy: buys only matching listings, follows account priority, parks at 
   assert.ok(logs.some(l => l.code === 'ab.start'));
 }, { timeout: 10000 });
 
-test('Auto Buy: already owned and no own listing to make room → the next account; with a listing the workaround buys it', async () => {
+test('Auto Buy: already owned and no Scout player to make room → the next account; with one the workaround buys it', async () => {
   const game = fakeGame({
-    users: { 'u-a': { apk: 100, tix: 0, owned: ['p1', 'p2'] }, 'u-b': { apk: 100, tix: 0, owned: ['p2'] } },
+    users: { 'u-a': { apk: 100, tix: 0, owned: ['p1', 'p2'] }, 'u-b': { apk: 100, tix: 0, owned: ['p2'], scout: [{ id: 'sc-b', name: 'Scout Filler', baseSalary: 10 }] } },
     listings: [L('t1', 'p1', 'Jay Huff', 20, 40), L('t2', 'p2', 'Ryan Dunn', 20, 40)]
   });
   const warned = [];
@@ -182,15 +186,13 @@ test('Auto Buy: already owned and no own listing to make room → the next accou
   await new Promise(r => setTimeout(r, 3500)); // two scans
   svc.stopAuto();
   await svc.done;
-  // Trophy3: 5 players, owns Jay Huff, no listing to take back → passes it on.
+  // Trophy3: 5 players, owns Jay Huff, no Scout player to make room → passes it on.
   assert.equal(game.st.listings.find(l => l.id === 't1').status, 'SOLD', 'Trophy3 owns Jay Huff → Trophy4 bought him');
-  // Trophy4 owns Ryan Dunn, but now has its parked Jay Huff listing: it takes that back
-  // to make room, parks its Ryan Dunn, buys, and lists Jay Huff again at the old price.
+  // Trophy4 owns Ryan Dunn: a Scout player makes room, its Ryan Dunn is parked, it buys, the
+  // original comes back and the Scout player is fired again.
   assert.equal(game.st.listings.find(l => l.id === 't2').status, 'SOLD');
-  assert.equal(game.st.users['u-b'].apk, 60);
   assert.ok(game.st.users['u-b'].owned.includes('p2'), 'the original Ryan Dunn is back in the roster');
-  const listed = game.st.my.filter(t => t.status === 'LISTED' && t.userId === 'u-b').map(t => [t.playerId, t.price]).sort();
-  assert.deepEqual(listed, [['p1', PARK_PRICE], ['p2', PARK_PRICE]], 'Jay Huff relisted at its old price, the bought Ryan Dunn parked');
+  assert.ok(!game.st.users['u-b'].owned.includes('sc-b'), 'the Scout room-maker was fired again');
   assert.ok(logs.some(l => l.code === 'os.restored'));
   assert.equal(svc.snapshot().auto.status, 'stopped', 'scanning went on until stopped');
 }, { timeout: 15000 });
@@ -259,7 +261,7 @@ test('quantity: unlimited by default, a number needs to be ≥ 1; Auto Buy stops
 
 test('already owned: equipment, skill and lineup are put back exactly; a stock listing is relisted at 9,999,999 TIX', async () => {
   const { OwnedSwap, pickFiller } = require('../src/main/services/owned-swap.cjs');
-  const game = fakeGame({ users: { 'u-a': { apk: 500, tix: 0, owned: ['p9', 'p1'], gear: { p1: { jersey: 'inv-j', skill: 'cont-1' } } } }, listings: [L('t1', 'p1', 'Jay Huff', 20, 40)] });
+  const game = fakeGame({ users: { 'u-a': { apk: 500, tix: 0, owned: ['p9', 'p1'], scout: [{ id: 'sc-a', name: 'Scout Filler', baseSalary: 10 }], gear: { p1: { jersey: 'inv-j', skill: 'cont-1' } } } }, listings: [L('t1', 'p1', 'Jay Huff', 20, 40)] });
   // p1 plays SG; a stock listing (expired long ago) is the only one to take back.
   game.st.users['u-a'].slots = { p9: 'PG', p1: 'SG', 'x1-u-a': 'SF', 'x2-u-a': 'PF', 'x3-u-a': 'C' };
   game.st.my.push({ id: 'old', userId: 'u-a', playerId: 'p7', price: 33, paymentMode: 'APK_TICKET', status: 'EXPIRED', createdAt: '2026-01-01T00:00:00Z', player: { id: 'p7', name: 'Old Stock' } });
@@ -273,9 +275,9 @@ test('already owned: equipment, skill and lineup are put back exactly; a stock l
   assert.equal(u.gear.p1.skill, 'cont-1', 'skill on again');
   assert.deepEqual(game.st.dressLog.map(x => x[0]), ['off', 'skillOff', 'on', 'skillOn']);
   assert.equal(u.slots.p1, 'SG', 'back on its old position');
-  const relisted = game.st.my.find(t => t.playerId === 'p7' && t.status === 'LISTED');
-  assert.equal(relisted.price, PARK_PRICE, 'stock goes back at 9,999,999 TIX');
-  assert.equal(relisted.paymentMode, 'TICKET');
+  // the room-maker is a Scout player now (user 2026-12-11): the stock listing is not touched
+  assert.ok(!game.st.my.some(t => t.playerId === 'p7' && t.status === 'LISTED'), 'the old stock listing was not taken back');
+  assert.ok(!u.owned.includes('sc-a'), 'the Scout room-maker was fired again');
   // Filler order: on sale under the cap first, stock over the cap last.
   const now = Date.parse('2026-10-25T10:00:00Z');
   const rows = [

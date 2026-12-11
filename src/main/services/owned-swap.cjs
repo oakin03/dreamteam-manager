@@ -90,10 +90,19 @@ class OwnedSwap {
     }
   }
 
+  // read again on no answer (2026-12: the original was left on the market 8 times because this read
+  // got "No reply" once and the restore gave up)
   async squad() {
-    this.onActivity();
-    const r = await this.gs.call('equipment:getUserPlayerAndInventory', { userId: this.userId }, 'equipment:userPlayerAndInventory', { timeoutMs: TIMEOUT_MS });
-    return Array.isArray(r?.players) ? r.players : [];
+    for (let attempt = 0; ; attempt++) {
+      this.onActivity();
+      try {
+        const r = await this.gs.call('equipment:getUserPlayerAndInventory', { userId: this.userId }, 'equipment:userPlayerAndInventory', { timeoutMs: TIMEOUT_MS });
+        return Array.isArray(r?.players) ? r.players : [];
+      } catch (error) {
+        if (attempt >= 3 || !/no reply|disconnect/i.test(error?.message || '')) throw error;
+        await sleep(2000 * (attempt + 1));
+      }
+    }
   }
   async listings() {
     this.onActivity();
@@ -130,28 +139,15 @@ class OwnedSwap {
       filler: null,
       at: new Date().toISOString()
     };
-    // Only 5 players: the roster may not drop to 4, so one own listing comes back first.
-    // It must be a player NOT in the roster (the game refuses to take back a player the account
-    // already has: Pascal Siakam on Pipelne7, 2026-11-20); a refused one → the next candidate.
+    // Only 5 players: the roster may not drop to 4, so a filler comes in first: a Scout player the
+    // account's TK and salary cap cover, fired again when the original is back (user 2026-12-11; it
+    // was one of the account's own market listings taken back, and the original was sometimes left
+    // out of the roster).
     if (squad.length <= ROSTER_MIN) {
-      const skip = new Set(excludeTickets);
-      const inRoster = new Set(squad.map(p => p.playerId));
-      let own = (await this.listings()).filter(r => r.playerId !== playerId && !skip.has(r.ticketId) && !inRoster.has(r.playerId));
-      const cap = await this.cap();
-      let lastError = null;
-      for (let i = 0; i < FILLER_TRIES && !record.filler; i++) {
-        const filler = pickFiller(own, cap);
-        if (!filler) break;
-        const r = await this.cancel(filler.ticketId);
-        if (r?.success) {
-          record.filler = { playerId: filler.playerId, name: filler.name, price: filler.price, currency: filler.currency, kind: filler.kind };
-          this.log('info', 'os.fillerTaken', { name: filler.name, kind: filler.kind }, `${filler.name} taken back from the market to make room`);
-        } else {
-          lastError = `Listing ${filler.name} could not be taken back: ${r?.message || '?'}`;
-          own = own.filter(x => x.ticketId !== filler.ticketId && x.playerId !== filler.playerId);
-        }
-      }
-      if (!record.filler) return lastError ? { ok: false, reason: 'failed', message: lastError } : { ok: false, reason: 'noListings' };
+      const f = await this._signFiller(squad).catch(error => ({ error: error.message }));
+      if (!f?.playerId) return { ok: false, reason: f?.error ? 'failed' : 'noFiller', message: f?.error || 'No Scout player the account\'s TK and salary cap cover' };
+      record.filler = { playerId: f.playerId, name: f.name, signed: true };
+      this.log('info', 'os.fillerTaken', { name: f.name, kind: 'scout' }, `${f.name} signed from the Scout to make room (fired again afterwards)`);
     }
     const undo = async () => { await this._refill(record).catch(() => {}); };
     if (record.equipment.length) {
@@ -188,10 +184,38 @@ class OwnedSwap {
     }
     return problems;
   }
-  // The withdrawn listing goes back on the market (stock at 9,999,999 TIX).
+  // The cheapest Scout player the account can pay (TK) and fit under its salary cap, not in its roster
+  async _signFiller(squad) {
+    this.onActivity();
+    const fa = await this.gs.ack('getFreeAgent', { userId: this.userId }, { timeoutMs: TIMEOUT_MS }).catch(() => null);
+    const info = await this.gs.call('getUserBasicInfo', { userId: this.userId }, 'userBasicInfo', { timeoutMs: TIMEOUT_MS }).catch(() => null);
+    const funds = Number(info?.funds) || 0, cap = Number(info?.salaryCap) || 0, used = Number(info?.totalSalaryUsed) || 0;
+    const inRoster = new Set(squad.map(p => p.playerId));
+    const cands = (fa?.freeAgents || []).filter(a => {
+      const sal = Number(a.baseSalary) || 0;
+      return !a.isSigned && sal > 0 && sal <= funds && (!cap || used + sal <= cap) && !inRoster.has(a.id);
+    }).sort((a, b) => Number(a.baseSalary) - Number(b.baseSalary));
+    let lastError = null;
+    for (const a of cands.slice(0, FILLER_TRIES)) {
+      this.onActivity();
+      const r = await this.gs.ack('signFreeAgent', { userId: this.userId, playerId: a.id }, { timeoutMs: TIMEOUT_MS }).catch(e => ({ success: false, message: e.message }));
+      if (r?.success) { await sleep(this.gapMs); return { playerId: r.revealedPlayer?.id || a.id, name: r.revealedPlayer?.name || a.visualName || a.name || '?' }; }
+      lastError = r?.message || r?.error || 'refused';
+    }
+    if (lastError) throw new Error(`No Scout player could be signed: ${lastError}`);
+    return null;
+  }
+  // The filler leaves again: a Scout filler is fired; an older run's market filler goes back on the
+  // market (stock at 9,999,999 TIX).
   async _refill(record) {
     if (!record.filler) return null;
     const f = record.filler;
+    if (f.signed) {
+      this.onActivity();
+      const r = await this.gs.ack('firePlayer', { userId: this.userId, playerId: f.playerId }, { timeoutMs: TIMEOUT_MS }).catch(e => ({ success: false, message: e.message }));
+      if (r?.success) { record.filler = null; this.log('info', 'os.fillerFired', { name: f.name }, `${f.name} (the filler) fired`); }
+      return r;
+    }
     const stock = f.kind === 'stock';
     const r = await this.sell(f.playerId, stock ? PARK_PRICE : f.price, stock ? 'TIX' : f.currency);
     if (r?.success) record.filler = null;
@@ -212,8 +236,9 @@ class OwnedSwap {
     problems.push(...await this._dress(record));
     if (record.filler) {
       const name = record.filler.name;
+      const signed = record.filler.signed;
       const r = await this._refill(record);
-      if (!r?.success) problems.push(`${name} could not be listed again: ${r?.message || '?'}`);
+      if (!r?.success) problems.push(`${name} could not be ${signed ? 'fired' : 'listed again'}: ${r?.message || r?.error || '?'}`);
     }
     // Last, once everything else is done (user 2026-11-21): the starting five should be back on
     // their own positions by themselves; read the roster again, fix it if not and check once more.

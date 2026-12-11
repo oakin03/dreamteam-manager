@@ -9,7 +9,8 @@ const { EndTimer, normalizeTime, nextEndAt } = require('./end-time.cjs');
 // per-item entries are only counted; they also feed ONE summary line per 30 min (+ a final one on stop)
 const SUMMARY_MAP = {
   refreshed: 'refreshed', itemUsed: 'itemUsed', bought: 'bought', listed: 'listed', toSide: 'toSide', fired: 'fired', befriended: 'befriended',
-  notBought: { fail: p => p.reason, who: p => p.player },
+  // a plain error shows what it was (75 failures read only "error" in the summaries of 2026-12)
+  notBought: { fail: p => (p.reason === 'error' && p.detail ? String(p.detail).replace(/\d+/g, '#').slice(0, 80) : p.reason), who: p => p.player },
   refreshFailed: { fail: p => p.error || 'refresh refused' },
   toSideFailed: { fail: p => p.error, who: p => p.player },
   ownedFailed: { fail: p => p.error, who: p => p.player },
@@ -597,12 +598,34 @@ class ScoutHunter {
       const opensAt = await this._opensAt(f);
       if (opensAt > this.now()) { this._queueWait(f, buyer, opensAt); return; }
     }
-    this.statCache?.delete(buyer); // its funds and roster change with the signing
-    try { await this._buyAndList(f, buyer, via, ownerAcc, price, { swap }); }
-    catch (error) {
-      if (error.windowClosed) { this._queueWait(f, buyer, this.now() + error.windowClosed + 3000, (f.tries || 0) + 1); return; }
-      throw error;
-    }
+    // One signing at a time per buyer, on a fresh read of its roster and TK (user 2026-12-11: friend
+    // Scout windows opening together all chose Main, each saw room on the same old read and the game
+    // took them all: 4-5 players over a full bench, visible to everyone). Not only Main: any buyer.
+    await this._buyerTurn(buyer, async () => {
+      this.statCache?.delete(buyer);
+      const st = (await this._stats([buyer]).catch(() => null))?.get(buyer);
+      if (!st) { this.seen.delete(key); this._warn(f, 'noBuyer', `${price} TK · unread 1`); return; }
+      if (!swap && (st.total >= 11 || st.ids.has(f.agent.id) || !(st.funds >= price))) {
+        this.seen.delete(key); // another buyer may take it on the next look
+        this._warn(f, 'noBuyer', `${price} TK · ${st.total >= 11 ? 'full 1' : st.ids.has(f.agent.id) ? 'owned 1' : 'TK 1'}`);
+        return;
+      }
+      try { await this._buyAndList(f, buyer, via, ownerAcc, price, { swap }); }
+      catch (error) {
+        if (error.windowClosed) { this._queueWait(f, buyer, this.now() + error.windowClosed + 3000, (f.tries || 0) + 1); return; }
+        throw error;
+      } finally { this.statCache?.delete(buyer); }
+    });
+  }
+  // the signings of one account one after the other
+  _buyerTurn(id, fn) {
+    this._buyerLocks ||= new Map();
+    const prev = this._buyerLocks.get(id) || Promise.resolve();
+    const run = prev.catch(() => {}).then(fn);
+    const tail = run.catch(() => {});
+    this._buyerLocks.set(id, tail);
+    tail.then(() => { if (this._buyerLocks.get(id) === tail) this._buyerLocks.delete(id); });
+    return run;
   }
 
   // ---------- waiting for a friend Scout's window ----------
@@ -806,6 +829,14 @@ class ScoutHunter {
 
   // Side accounts to take Main's player: spenders first, then the other sides; never Main / the
   // second main, a busy account, a full roster or one that has the player already. Fewest players first.
+  // A trade connection of the account: another service's live registered one is borrowed (never
+  // closed here), otherwise a new sign-in
+  async _tradeConn(id) {
+    const userId = this._userId(id);
+    const borrowed = userId ? GameSocket.borrow?.(userId) : null;
+    if (borrowed) { const t = new TradeGameAccount({ account: this._account(id), userId, conn: borrowed, createSocket: this.createSocket }); t.close = () => {}; return t; }
+    return TradeGameAccount.open({ owner: 'Scout Avcısı', account: this._account(id), sessions: this.sessions, createSocket: this.createSocket });
+  }
   async _sideCandidates(mainId, playerId) {
     const prof = this.store.getAccountProfile?.() || {};
     const chosen = this._listersChosen(); // chosen listers only (even Main)
@@ -846,8 +877,15 @@ class ScoutHunter {
     for (const sideId of cands) {
       let m = null, sd = null, roomId = null;
       try {
-        m = await TradeGameAccount.open({ account: this._account(mainId), sessions: this.sessions, createSocket: this.createSocket });
-        sd = await TradeGameAccount.open({ account: this._account(sideId), sessions: this.sessions, createSocket: this.createSocket });
+        // the side is read fresh right before (2026-12: "Trade would exceed max player limit" 7× on a
+        // roster read up to 20 s earlier)
+        this.statCache?.delete(sideId);
+        const st = (await this._stats([sideId]).catch(() => null))?.get(sideId);
+        if (!st || st.total >= 11 || st.ids.has(player.id)) { lastError = new Error(st ? 'the side account is full' : 'the side account could not be read'); continue; }
+        // a live registered connection of the account is used (2026-12: a new sign-in signed the
+        // other services out and their trades failed: "Signed in elsewhere", "No joinedRoomData")
+        m = await this._tradeConn(mainId);
+        sd = await this._tradeConn(sideId);
         const password = String(Math.floor(100000 + Math.random() * 900000));
         roomId = await m.createRoom('Scout', password);
         const hostJoined = m.expect('joinedRoomData', d => d?.roomId === roomId);

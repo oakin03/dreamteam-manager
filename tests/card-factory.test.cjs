@@ -302,3 +302,20 @@ test('Kart Fabrikası: Hazırlık with only target bench players makes them at o
   assert.equal(svc.snapshot().made, 2);
   assert.ok(Date.now() - t0 < 20000);
 });
+
+// 2026-12-08: the target's connection died after a game restart and every side's turn failed until
+// the run was restarted by hand: a lost connection now has the target checked and signed in again
+test('Kart Fabrikası: a dead target connection is signed in again once, a live one is left alone', async () => {
+  const { svc, logs } = setup({ T: { funds: 100000, lists: [[]] }, A: { funds: 5000, lists: [[]] } });
+  svc.data.run = { config: { targetId: 'T', sideIds: ['A'] } };
+  let opened = 0, closed = 0;
+  const dead = { funds: () => Promise.reject(new Error('Signed in elsewhere; the game closed this connection.')), close: () => { closed++; } };
+  svc.conns.set('T', dead);
+  svc._openNow = async id => { opened++; const c = { funds: async () => 1, close() {} }; svc.conns.set(id, c); return c; };
+  await Promise.all([svc._checkTarget(null), svc._checkTarget(null), svc._checkTarget(null)]);
+  assert.equal(closed, 1); assert.equal(opened, 1, 'one sign-in for many failing sides');
+  assert.ok(logs.some(l => l.code === 'cf.targetReopened'));
+  svc._targetCheckedAt = 0;
+  await svc._checkTarget(null);
+  assert.equal(opened, 1, 'a live target is not signed in again');
+});

@@ -108,8 +108,8 @@ class LaborService {
     try {
       const rg = await this.range(playerId);
       if (!rg.ok) throw new Error(rg.count < MIN_MATCHES ? `Not enough matches (${rg.count}/${MIN_MATCHES} in the last 30 days).` : 'The salary is the same in every match, nothing to re-roll.');
-      t = await TradeGameAccount.open({ account: to, sessions: this.sessions, createSocket: this.createSocket });
-      f = fromAccountId === toAccountId ? t : await TradeGameAccount.open({ account: from, sessions: this.sessions, createSocket: this.createSocket });
+      t = await TradeGameAccount.open({ owner: 'Laborer', account: to, sessions: this.sessions, createSocket: this.createSocket });
+      f = fromAccountId === toAccountId ? t : await TradeGameAccount.open({ owner: 'Laborer', account: from, sessions: this.sessions, createSocket: this.createSocket });
       if (ticketId) {
         this._step('unlist');
         const r = await f.conn.call('market:cancelPlayerListing', { userId: f.userId, ticketId }, 'cancelResult', { timeoutMs: 20000 }).catch(error => ({ success: false, message: error.message }));

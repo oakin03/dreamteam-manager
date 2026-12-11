@@ -134,6 +134,8 @@ Kullanıcıya görünen kurallar Rehber'de (`src/renderer/components/guide-tr.js
   - Tekrar Listele tablosu okuma işinin sonunda tek seferde kurulur (eskiden her hesapta bütün satırlar yeniden kuruluyordu). Okuma işinde "aynı anda hesap" en az soket sayısı kadardır.
   - Ölçüm: önce 1146 hesap ≈ 20 s (en kötü 41 s), 1146 oturum + 1146 soket + 1146 register; şimdi 300 hesap / 342 sayfa 3,9 s (40 soket) → 1146 hesap ≈ 12 s, 40 soket, giriş yok.
   - İlan tabloları gruplanmaz.
+  - Aynı oyuncu tek seferde (2026-12-10): oyun aynı oyuncuyu (bütün hesaplarda aynı) aynı anda tek işleme alır, diğerlerine "Item is currently being processed by another operation" der. Hesaplar listeye aynı oyuncuyla (Jokić) aynı anda başlayıp birbirini bekliyor, 30 sn deneyip sona kalıyordu. Tekrar Listele'de bir oyuncu (`playerKey` = ad) aynı anda tek hesapta işlenir (`_playerBusy`); sırası gelmeyen hesap kendi listesindeki başka oyuncuya geçer.
+  - APK/TIX aktarımı (`apk-transfer-service.cjs`, 2026-12-10): alımdan önceki satıcı kontrolü main'in ilanlarını bir kez okur, hesaplar o kopyaya bakar (eksik bilet 30 sn'de bir, ortak okunur). Eskiden her yan hesap main'in bütün ilan sayfalarını kendisi okuyordu; main'in soketi tek istek işlediği için 172 hesap 1 saatten uzun sürdü. Listelemeden sonra yeni ilan önce 1. sayfada aranır.
 - **Trading Hall** (`trading-hall-service.cjs`):
   - `market:getMarketPlayers`: girişsiz okunur, sayfa başı 8 ilan.
   - Satın alma `buy-service.cjs` ile yapılır. Tablodan (`source: 'hall'`) alınan ilan tablodan hemen düşer.
@@ -145,6 +147,8 @@ Kullanıcıya görünen kurallar Rehber'de (`src/renderer/components/guide-tr.js
   - "Hepsini al ve karta çevir": oyunun Buy & Make yolu, `market:buyPlayer {userId, ticketId, makeStarCard: true}`. Yanıtta `madeStarCard` gelir; ilan fiyatı ödenir, oyuncu yerine Lv1 yıldız kartı alınır, kadro değişmez (kadroda zaten olan oyuncu için "already own" takası gerekmez). Yanıt `madeStarCard` bildirmezse eski yol (al, sonra `starcard:makeStarCards`) yedek kalır. Düz Buy aynı kaldı.
 - **Auto Buy** (`buy-service.cjs`): izleme listesi + maaş aralıkları, hesap önceliği. Alınan oyuncu 9.999.999 TIX'e park edilir. Kendi okumalarını yapar, Trading Hall tablosunu güncellemez.
 - **Kadroda var çözümü** (`owned-swap.cjs`): kadrodaki kopyayı 9.999.999 TIX'e park eder, işi yapar, kopyayı geri alır. Ekipman, skill ve diziliş geri yüklenir.
+  - 5 kişilik kadroda yer açan oyuncu (2026-12-11, kullanıcı): Scout'tan TK'nın ve maaş sınırının yettiği en ucuz oyuncu imzalanır (`_signFiller`: `getFreeAgent` + `signFreeAgent`, kadroda olmayan, en fazla 5 deneme), geri yüklemede `firePlayer` ile kovulur. Eskiden hesabın kendi pazar ilanı geri çekiliyordu. Eski kayıtların pazar dolgusu (`signed` yok) hâlâ eski fiyatla geri listelenir.
+  - `squad()` cevapsız kalırsa 3 kez daha okunur (asıl oyuncu 8 kez "No reply to equipment:getUserPlayerAndInventory" yüzünden pazarda kalmıştı).
 - **Auto Trade** (`auto-trade-engine.cjs`, yardımcılar `trade-game-client.cjs`, `trade-rules.cjs`, `friend-network.cjs`):
   - Oyuncu alımı: `getFreeAgent` / `signFreeAgent`, arkadaş Scout'u için `getFriendFreeAgents` / `signFriendFreeAgent`.
   - Takas odaları: `createTradeRoom` / `joinTradeRoom` / `selectTradePlayers` / `confirmTrade`.
@@ -188,7 +192,7 @@ Kullanıcıya görünen kurallar Rehber'de (`src/renderer/components/guide-tr.js
   - Aynı pencere kuralı Auto Trade (`_friendBoards` / `_friendSign`), Kart Fabrikası (`_friendBoards`) ve Sakatlık (`_findReplacement`) için de uygulanır: pencere dışındaki arkadaş panosu atlanır ve pencerenin açılacağı ana kadar tekrar okunmaz. TK/APK aktarımı (`apk-transfer-service.cjs`) henüz bu kuralı uygulamaz.
 - **Draft** (`draft-service.cjs` elle, `auto-draft.cjs` otomatik):
   - Olaylar: `getLiveDraftStatus`, `joinDraftSlot`, `signDraftPlayer`.
-  - Oto Draft: bir Scout odası + N−1 ek oda. Öncelik sırası Stok → Satılabilir → Kart → ucuz; seçimler 2–4 sn içinde yapılır. Dummy'nin kendi yolu var.
+  - Oto Draft: bir Scout odası + N−1 ek oda. Öncelik sırası Stok → Satılabilir → Kart → ucuz; seçimler 2–4 sn içinde yapılır. Dummy'nin kendi yolu var. Draft kadroda olan oyuncuyu hiç almaz (OwnedSwap kullanılmaz): `_syncRooms` önce odadaki hesaplarımızın kadrolarını okur, `_extrasPlan` her rollü oyuncuyu ona sahip olmayan bir hesaba eşler; eşlenemeyenler (`takes`) için `_free` o oyuncuya sahip olmayan hesapları odaya ekler.
   - Rookie odaları (Lv20+) şimdilik atlanır.
 
 ## Kartlar ve ekipman
@@ -198,10 +202,15 @@ Kullanıcıya görünen kurallar Rehber'de (`src/renderer/components/guide-tr.js
   - **Hızlı sentez** (`synthFast`, varsayılan açık, 2026-12-05): canlı ölçüm (ana hesap, 31 sentez) — sunucunun beklemesi her sentezden sonra 5 sn, başarılı ya da başarısız fark etmez (4,8 sn'de "wait 1 second", başarısızlıktan 2,2 sn sonra "wait 3 seconds", 5,8 sn+ hiç). Sonraki sentez önceki gönderimden 6 sn sonra (`FAST_GAP_MS`) gider; sentezi doğrulayan okuma (400 ms sonra, başarısızlıkta da) bir sonraki seçimi yapan okumadır, yani okuma bekleme içinde yapılır. Seviye yalnız taze bir okumayla biter. Sentez başına ~13 sn → ~6 sn; okuma yavaşsa (yük) eski moddan yavaş olmaz. Kapalı: eski yol (önce oku, gönder, sonra oku, 8 sn bekle). Takımlı sentez canlıda 14/14 başarılı (1→2, 2→3, 3→4); No Team 2→3 %75 (başarısızlıkta 1 kart geri).
 - **Aktive et** (`activate-service.cjs`): `starcard:activateCard`.
 - **Ekipman** (`equipment-service.cjs`):
+  - İlk 5 (2026-12-11): `gearScore` = nadirlik×2 (+1 Exclusive). `starters` = `slot`'u olan oyuncular, X önce sonra `baseSalary`. `outfitPlan`: yuva yuva önce Exclusive sahibine (`exclusivePlayerId(2)` / `exclusivePlayerName` ↔ `playerId`/`player.id`/ad), sonra kalan en iyi parça. `outfitNeed` = 5 − (hedef kalite ve üstü alan oyuncu). `_outfit`: yalnız kumaş isteyen tarif toplu (`bulkCraftItems`), Legendary/Mythic tek tek; +12 alt parça `_baseReady` (çanta → istenirse oyuncudan çıkar → `make` ise çantadaki alt kopyayı bas ya da üret+bas). Sonra plan farkı: başkasında takılıysa çıkar, yuva doluysa çıkar, `equipment:equipItem`. Toplu: `batchOutfit` / `batchStarterEnhance` (`_batchEach`, `eachAtOnce` 200). Kayıt: başta/sonda tek satır (`eq.outfitStart/Done`, `eq.starEnhStart/Done`), `_enhanceTo(..., {quiet})`.
+  - `_starterEnhance`: ilk 5'in taktığı, en düşük kalite ve üstü parçalar `gearScore`/level sırasıyla; taşı biten nadirlik (`noStone`) atlanır, diğerleri devam.
+  - Koleksiyonlar toplu seçim (renderer): En fazla + ve En fazla kalite ikisi seçilince, tamamlanmamış ve bütün parçaları (`rarity` ≤ sınır, `minLevel` ≤ +) içinde kalan setler seçime eklenir.
   - Olaylar: `equipment:getUserPlayerAndInventory`, `craft:*`, `refine:*`, `collection:getData`, `dismantle:dismantleMultiple`.
   - Enhance sınırı +20 (`MAX_ENHANCE_LEVEL`). Taş maliyeti ulaşılan seviyeye göre: +1–+12 için 1, +13–+15 için 10, +16–+20 için 15 (`enhanceStoneCost` / `stonesToClimb`; başarısız deneme de harcar). Koleksiyon Hazırla planı ve toplu basma bu tarifeyi kullanır.
 - **Yetenekler** (`skills-service.cjs`): `skills:*`; günde 2 ücretsiz shuffle; Lv30+.
 - **Çanta** (`bag-service.cjs`, `labor-service.cjs`, `injury-guard.cjs`): `getUserInventory` / `useInventoryItem`.
+  - Random Card listesi (`Drafted source="card"`, 2026-12-11): fiyat: önce `isAtBase` → 99 999 TIX; değilse oyuncunun kendi AT fiyatı (`suggest`, `isDefault` değilse); o da yoksa 20 APK. Üst çubuk: Tümünü seç, "Seçilileri pazara at" / "Seçilileri kov" bütün hesaplarda tek seferde (renderer'da 10 hesap aynı anda, `draft.listPlayers` / `draft:fire-players`); fiyatsız oyuncu atlanır.
+  - Funds Exchange sekmesi (2026-12-11): adı `funds exchange` olan her eşya (`isFunds`; canlıda yalnızca "Senior Funds Exchange", Battle Pass'ten, 1 000 TK). `useFunds` seçili hesaplarda aynı anda (`eachAtOnce`), hesap içinde 2,3 sn arayla `_useItem` (kayıt yalnızca oyun isterse, "wait N s" beklenir). Gelen TK = önce/sonra anonim `getUserBasicInfo.funds` farkı (`exchanging[id].gained`). Kayıt: iş sonunda tek `bg.fundsDone` (`fundsDoneStopped`), hatalar hesap başına `bg.fundsStopped` / `bg.fundsFailed`. Canlı kullanım test edilmedi (Pipelne tarayıcılarında oturum yoktu).
   - Anestezi.
   - İlk beşte sakat oyuncu varsa hiçbir maç başlamaz. Uygulama önce sakatı yedekle değiştirmeyi dener.
   - Yeni oyuncuyla değiştirme (`replace`): önce kendi Scout'u; arkadaş Scout'ları yalnızca penceredeyse (`opensAt`) aday olur, aksi halde `inj.friendWindow` kaydı ve yedekle değiştirme.

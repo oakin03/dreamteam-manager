@@ -475,6 +475,14 @@ function autoTradeAttention(kind, text) {
   } catch {}
 }
 
+// A drafted row carries the role Auto Draft gave it (user 2026-12-11: a Stok player the role list knew
+// only by its draft id was listed at the Satılabilir price): Auto Trade's pricing takes that role
+function draftRowStok(row) {
+  if (!row?.role) return undefined;
+  const role = (store.getCardRoles?.() || []).find(r => r.id === row.role);
+  return role ? /^sto(k|ck)/i.test(String(role.name).trim()) : undefined;
+}
+
 // Systems that would clash with Auto Trade on the selected accounts.
 // PVP page: whatever runs on the chosen accounts (Auto Play) is stopped first, so it
 // does not start other matches, and started again when PVP is over.
@@ -535,6 +543,11 @@ async function pauseTasksFor(accountIds, taskName, prefix, { keepSocket = false 
         await engine.startAccount(r.accountId, r.taskId, { visibleBrowser: r.visibleBrowser, forceFresh: false, config: r.config, since });
         activity.add({ level: 'success', accountId: r.accountId, accountName: name(r.accountId), taskName, code: `${prefix}.resumedTask`, params: { task: r.taskName || '' }, message: `${r.taskName} started again` });
       } catch (error) {
+        // another service paused the account while its Auto Play was starting (2026-12-10 19:55: Toplu
+        // Başlat stopped every account, 431 "could not start again: aborted"): the restart is that
+        // service's now (it took the waiting restart over), nothing is lost
+        const taken = pendingAutoPlay.get(r.accountId);
+        if ((error?.name === 'AbortError' || /abort/i.test(error?.message || '')) && taken && taken.token !== token) return;
         activity.add({ level: 'error', accountId: r.accountId, accountName: name(r.accountId), taskName, code: `${prefix}.resumeFailed`, params: { task: r.taskName || '', error: error.message }, message: `${r.taskName} could not start again: ${error.message}` });
       }
     }
@@ -1327,7 +1340,7 @@ function initServices() {
   bag = new BagService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState, onCardPlayers: (id, rows) => draft?.addRows(id, rows) });
   // injured starters: a new player off the Scouts (user 2026-11-24); accounts Auto Trade uses are left alone
   injuryGuard = new InjuryGuard({ store, activity, sessions: gameSessions, onChanged: emitState, friendNet, isBusy: id => Boolean(autoTrade?.usesAccount?.(id)),
-    priceOf: (row, accountId) => { const r = autoTrade?._listPrice?.({ id: row.id, baseSalary: row.value, signedSalary: row.salary ?? row.value }, accountId); return r && !r.fire ? { price: r.price, currency: r.currency } : null; } });
+    priceOf: (row, accountId) => { const r = autoTrade?._listPrice?.({ id: row.id, baseSalary: row.value, signedSalary: row.salary ?? row.value, stok: draftRowStok(row) }, accountId); return r && !r.fire ? { price: r.price, currency: r.currency, isDefault: Boolean(r.isDefault) } : null; } });
   setInjuryGuard(injuryGuard);
   labor = new LaborService({ store, activity, sessions: gameSessions, onChanged: emitState, onLaborPlayers: (id, rows) => draft?.addRows(id, rows) });
   players = new PlayersService({
@@ -1407,7 +1420,7 @@ function initServices() {
     quietFor: id => Boolean(autoDraft?.worksWith?.(id)),
     // Auto Trade's pricing for a drafted player (its Stok / Satılabilir price, the discounted one
     // when it was signed at the 5% cut)
-    priceOf: (row, accountId) => { const r = autoTrade?._listPrice?.({ id: row.id, baseSalary: row.value, signedSalary: row.salary ?? row.value }, accountId); return r && !r.fire ? { price: r.price, currency: r.currency } : null; }
+    priceOf: (row, accountId) => { const r = autoTrade?._listPrice?.({ id: row.id, baseSalary: row.value, signedSalary: row.salary ?? row.value, stok: draftRowStok(row) }, accountId); return r && !r.fire ? { price: r.price, currency: r.currency, isDefault: Boolean(r.isDefault) } : null; }
   });
   // Automatic Draft (user 2026-11-24): accounts Auto Trade works on are left alone; Auto Play over
   // the cap waits for it (capRelief); role directions and the cheap price come from Auto Trade's form
@@ -1734,6 +1747,8 @@ function registerIpc() {
   ipcMain.handle('equipment:batch', async (_event, opts) => equipment.batchCollections(opts || {}));
   ipcMain.handle('equipment:batch-stop', async () => equipment.stopBatch());
   ipcMain.handle('equipment:materials', async (_event, opts) => equipment.batchMaterials(opts || {}));
+  ipcMain.handle('equipment:outfit', async (_event, opts) => equipment.batchOutfit(opts || {}));
+  ipcMain.handle('equipment:starter-enhance', async (_event, opts) => equipment.batchStarterEnhance(opts || {}));
   ipcMain.handle('equipment:dismantle', async (_event, opts) => equipment.batchDismantle(opts || {}));
   ipcMain.handle('equipment:many', async (_event, opts) => equipment.strengthenMany(opts || {}));
   ipcMain.handle('equipment:equip', async (_event, { playerId, inventoryId }) => equipment.equip(playerId, inventoryId));
@@ -1968,6 +1983,7 @@ function registerIpc() {
   ipcMain.handle('bag:read', async (_event, { accountIds } = {}) => bag.read(Array.isArray(accountIds) ? accountIds : null));
   ipcMain.handle('bag:use', async (_event, { accountIds, itemId } = {}) => bag.use(Array.isArray(accountIds) ? accountIds : [], { itemId: itemId || null }));
   ipcMain.handle('bag:open-cards', async (_event, { accountIds, itemIds, count } = {}) => bag.openCards({ accountIds: Array.isArray(accountIds) ? accountIds : [], itemIds: Array.isArray(itemIds) ? itemIds : [], count }));
+  ipcMain.handle('bag:use-funds', async (_event, { accountIds, itemIds, count } = {}) => bag.useFunds({ accountIds: Array.isArray(accountIds) ? accountIds : [], itemIds: Array.isArray(itemIds) ? itemIds : [], count: count || null }));
   ipcMain.handle('bag:status', async (_event, { accountId } = {}) => { await bag.status(accountId); return bag.snapshot(); });
   ipcMain.handle('vp:refresh', async () => valuePredict.refresh());
   ipcMain.handle('injuries:refresh', async () => injuries.refresh());

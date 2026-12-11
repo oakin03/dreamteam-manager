@@ -117,6 +117,8 @@ const countBy = (rows, status) => rows.filter(row => row.status === status).leng
 // 19:05 and 19:10 into "stock" the next day, user 2026-11-17).
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SELL_RETRIES = [1500, 3000, 5000, 8000, 12000];
+// the same player on every account is one item for the game (see relistPlayers)
+const playerKey = row => String(row?.name || row?.playerId || '').trim().toLowerCase();
 const BUSY_RE = /being processed|another operation|try again|please wait/i;
 // "onSale" = still listed; "recent" = expired at the last 19:10 (it was on
 // sale yesterday); "stock" = expired earlier and left as stock.
@@ -522,10 +524,23 @@ class MarketService {
       const conn = await this._connect(account, signal, holder);
       const list = byAccount.get(account.id);
       let done = 0;
-      for (const item of list) {
+      // The game handles one player (the same player on many accounts) one operation at a time:
+      // the others get "Item is currently being processed by another operation" (user 2026-12-10:
+      // every account began its list with Nikola Jokić at the same moment and they waited for each
+      // other, retry after retry, some to the end). So the same player is relisted by one account at a
+      // time; an account whose next player is busy takes another of its own players meanwhile.
+      const pending = [...list];
+      while (pending.length) {
         if (signal.aborted) throw abortError();
-        this.set(account.id, { step: 'relisting', stepParams: { name: item.row.name, done, total: list.length } });
-        await this._relistOne(account, conn, item, signal);
+        const i = pending.findIndex(it => !this._playerBusy.has(playerKey(it.row)));
+        if (i < 0) { await this._playerFree(signal); continue; }
+        const [item] = pending.splice(i, 1);
+        const key = playerKey(item.row);
+        this._playerBusy.add(key);
+        try {
+          this.set(account.id, { step: 'relisting', stepParams: { name: item.row.name, done, total: list.length } });
+          await this._relistOne(account, conn, item, signal);
+        } finally { this._playerBusy.delete(key); this._wakePlayers(); }
         done++;
       }
       // Show the new listings (and their prices) right away.
@@ -555,6 +570,20 @@ class MarketService {
     this.onChanged?.();
     return this.snapshot();
   }
+
+  // the same player relisted by one account at a time (see relistPlayers)
+  get _playerBusy() { return (this.__playerBusy ||= new Set()); }
+  _playerFree(signal) {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) { reject(abortError()); return; }
+      const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); resolve(); };
+      const onAbort = () => { clearTimeout(timer); reject(abortError()); };
+      const timer = setTimeout(done, 2000);
+      signal?.addEventListener('abort', onAbort, { once: true });
+      (this._playerWaiters ||= []).push(done);
+    });
+  }
+  _wakePlayers() { const w = this._playerWaiters || []; this._playerWaiters = []; for (const f of w) f(); }
 
   // Take listings off the market (back to the roster); with `fire`, then fire those players
   // (the game's FIRE, ack { success, error }). The page asks the user before a fire.

@@ -21,7 +21,14 @@ function fakeGame(tickets, opts = {}) {
     const emit = EventEmitter.prototype.emit.bind(s);
     const reply = (event, data) => setTimeout(() => !s.closed && emit(event, data), 1);
     s.registered = false;
-    s.timeout = () => ({ emit: (event, p, cb) => { calls.push({ event, payload: p }); setTimeout(() => cb(null, { success: true }), 1); } });
+    s.timeout = () => ({ emit: (event, p, cb) => {
+      calls.push({ event, payload: p });
+      // the already-owned room-maker: a Scout player, fired again afterwards
+      if (event === 'getFreeAgent') return setTimeout(() => cb(null, { freeAgents: (opts.scout || []).filter(a => !state.roster.has(a.id)) }), 1);
+      if (event === 'signFreeAgent') state.roster.add(p.playerId);
+      if (event === 'firePlayer') state.roster.delete(p.playerId);
+      setTimeout(() => cb(null, { success: true }), 1);
+    } });
     s.emit = (event, payload) => {
       calls.push({ event, payload });
       // Like the game: writes only work on a socket registered as the user.
@@ -263,13 +270,14 @@ test('a socket taken over by another sign-in (no reply) is reconnected and the s
 
 test('relist of an already-owned player: another own listing makes room, the roster copy is parked, the listing relisted, all restored', async () => {
   // dup is in the roster and also listed; "other" is another own listing (on sale) to take back.
-  const game = fakeGame([ticket('e1', 'EXPIRED', { playerId: 'dup' }), ticket('l9', 'LISTED', { playerId: 'other', price: 77 })], { roster: ['dup'] });
+  const game = fakeGame([ticket('e1', 'EXPIRED', { playerId: 'dup' }), ticket('l9', 'LISTED', { playerId: 'other', price: 77 })], { roster: ['dup'], scout: [{ id: 'sc1', name: 'Scout Filler', baseSalary: 10 }] });
   const { s, logs } = service(game);
   await s.loadRelist(['a1']);
   const snap = await s.relistPlayers([{ ticketId: 'e1', price: 55, currency: 'APK' }]);
   assert.equal(snap.relist.lastRun.e1.state, 'listed');
   const live = game.state.tickets.filter(t => t.status === 'LISTED').map(t => [t.playerId, t.price]).sort();
-  assert.deepEqual(live, [['dup', 55], ['other', 77]], 'dup relisted at the new price, the borrowed listing back at its old price');
+  assert.deepEqual(live, [['dup', 55], ['other', 77]], 'dup relisted at the new price, the other listing untouched');
+  assert.ok(!game.state.roster.has('sc1'), 'the Scout room-maker was fired again');
   assert.ok(game.state.roster.has('dup'), 'the original is back in the roster');
   assert.ok(logs.some(l => l.code === 'os.restored'));
 });
@@ -406,4 +414,30 @@ test('claim signs in and registers only the accounts that have a sold listing', 
   assert.equal(snap.accounts.a0.counts.sold, 0);
   assert.equal(snap.accounts.a1.lastClaim.claimed, 0);
   assert.equal(snap.accounts.a1.lastClaim.balance.apk, 5, 'balance still read for an account with nothing sold');
+});
+
+// user 2026-12-10: every account began its relist with the same player at once and the game kept
+// answering "being processed by another operation": the same player goes one account at a time
+test('relist: the same player is relisted by one account at a time, the others take their other players meanwhile', async () => {
+  const accounts = ['a1', 'a2', 'a3', 'a4'].map(id => ({ id, name: id }));
+  const s = new MarketService({ store: { getAccounts: () => accounts }, activity: { add: () => {} }, onChanged: () => {}, sessions: { get: async () => ({ userId: USER }) }, createSocket: () => null, checkCooldown: false });
+  s._connect = async () => ({ userId: USER });
+  for (const a of accounts) for (const n of ['Jokic', 'Other ' + a.id]) {
+    const id = a.id + n;
+    s.relist.rows[id] = { ticketId: id, accountId: a.id, name: n, playerId: 'p-' + n };
+  }
+  const active = new Map(); let worst = 0; const order = [];
+  s._relistOne = async (account, conn, item) => {
+    const k = item.row.name;
+    active.set(k, (active.get(k) || 0) + 1); worst = Math.max(worst, active.get('Jokic') || 0);
+    order.push(account.id + ':' + k);
+    await new Promise(r => setTimeout(r, 30));
+    active.set(k, active.get(k) - 1);
+    s._setRelistRow(item.row.ticketId, { state: 'listed' });
+  };
+  s._scanListings = async () => {};
+  await s.relistPlayers(Object.keys(s.relist.rows).map(ticketId => ({ ticketId, price: 20, currency: 'APK' })));
+  assert.equal(worst, 1, 'never two accounts on the same player at once');
+  assert.equal(order.length, 8);
+  assert.ok(order.slice(0, 4).filter(x => x.includes('Other')).length >= 3, 'the waiting accounts took their other player first');
 });

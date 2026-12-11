@@ -46,6 +46,9 @@ const TALLY_SUFFIX = /\.(pausedTask|resumedTask|servicePaused|serviceResumed)$/;
 // itself and summarized in its round line) and other per-account steps: counted only
 const TALLY_PREFIX = code => code.startsWith('dr.');
 for (const code of ['dw.refused', 'dw.busy', 'dw.failed', 'gu.cancelled', 'tn.registered', 'inj.viewOpened', 'st.updated', 'ac.ok', 'b3.rebuilt', 'qz.already', 'qz.answerFailed', 'qz.relearned', 'qz.claimFailed', 'ots.queued', 'ots.duelStarted', 'ots.duelEnded', 'ots.joinErrorAgain', 'cf.makeRetry']) TALLY_ONLY.add(code);
+// user 2026-12-11: Trading Hall bulk buy wrote one line per player bought / made into a card, Market one
+// line per account claimed: counted only; the run's own summary line (by.bulkDone, run.summary) stays
+for (const code of ['by.bought', 'by.converted', 'by.listed', 'by.parked', 'by.fired', 'mk.claimDone']) TALLY_ONLY.add(code);
 // per-account failures that a service reports as an error / warning line: counted, and summarized in ONE
 // line per wave per service ("77 failed (A, B) · Reason: …", batch-summary.cjs). code -> params key of the reason
 const FAIL_BATCH = {

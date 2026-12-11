@@ -16,6 +16,9 @@ export const DRAFT_TEXT = {
     liveRooms: 'Katıldığın odalar', startsIn: 'Başlamasına {s} sn', started: 'Başladı', round: '{r}. tur', turnOf: 'Sıra: {name} · {s} sn', yourTurn: 'Sıra sende: {name} · {s} sn', waitingTurn: 'Sıranı bekle',
     users: 'Katılımcılar', player: 'Oyuncu', pos: 'Mevki', rating: 'Rating', value: 'Fiyat', salary: 'Maaş', salaryHint: 'Seçmeden önce maaş fiyata eşittir; Lv30+ hesaplarda %5 indirim çıkabilir.', base: 'Base', change: 'Değişim', roles: 'Roller', card: 'Kart', pick: '{name} seçsin', picking: 'Gönderiliyor…', picked: 'Alındı', ended: 'Draft bitti',
     drafted: 'Drafttan alınanlar', draftedHint: 'Fiyat ve para birimi seçip istediklerini pazara koy.', list: 'Seçilileri listele', clear: 'Listeyi temizle', fire: 'Kov', fireAll: 'Tümünü kov', toCard: 'Karta çevir', cardsSel: 'Seçilileri karta çevir', working: 'Çalışıyor…', yes: 'Evet', no: 'Vazgeç', queuedTag: 'Auto Trade bitince', fireQueuedTag: 'Kovulacak · Auto Trade bitince', fireQueuedAT: 'Auto Trade şu an bu hesabı kullanıyor · {n} oyuncu sırada, bitince kendiliğinden kovulacak', handedAT: '{n} oyuncu Auto Trade\'e verildi · main\'e götürüp karta çevirecek', queuedAT: 'Auto Trade şu an bu hesabı ya da main\'i kullanıyor · {n} oyuncu sırada, bitince kendiliğinden karta çevrilecek',
+    bulkAll: 'Tümünü seç', bulkNone: 'Seçimi kaldır', bulkList: 'Seçilileri pazara at ({n})', bulkFire: 'Seçilileri kov ({n})', bulkWorking: 'Yapılıyor {done}/{total} hesap',
+    bulkListAsk: '{n} hesapta {c} oyuncu girilen fiyatlarla pazara konsun mu?', bulkFireAsk: '{n} hesapta {c} oyuncu kovulsun mu? (Takımdan çıkarlar, geri alınmaz.)',
+    bulkListed: '{c} oyuncu pazara kondu', bulkFired: '{c} oyuncu kovuldu', bulkFailed: '{n} hesapta iş yapılamadı', bulkNoPrice: 'Fiyatı girilmemiş {n} oyuncu atlandı',
     confirmFire: '{names} kovulsun mu? (Oyuncu takımdan çıkar, geri alınmaz.)', confirmCards: '{names} ana hesaba ({main}) verilip yıldız kartına çevrilsin mi?', fired: '{n} oyuncu kovuldu', carded: '{n} oyuncu karta çevrildi', noMain: 'Ana hesap seçili değil.', listed: 'Pazarda', none: 'Henüz draftta oyuncu alınmadı.',
     warning: 'Odaya girdikten sonra draft bitene kadar çıkılmaz; oyunda da "ayrılırsan hakkını kaybedersin" yazıyor. Haklar draft tamamen bitince oyundan yeniden okunur.',
     noTeam: 'No Team', stars: '★{s}', cards: '{n} kart', baseBadge: 'Base'
@@ -27,6 +30,9 @@ export const DRAFT_TEXT = {
     liveRooms: 'Your rooms', startsIn: 'Starts in {s}s', started: 'Started', round: 'Round {r}', turnOf: 'Turn: {name} · {s}s', yourTurn: 'Your turn: {name} · {s}s', waitingTurn: 'Wait for your turn',
     users: 'Participants', player: 'Player', pos: 'Pos', rating: 'Rating', value: 'Price', salary: 'Salary', salaryHint: 'Before the pick the salary equals the price; Lv30+ accounts may get a 5% discount.', base: 'Base', change: 'Change', roles: 'Roles', card: 'Card', pick: 'Pick for {name}', picking: 'Sending…', picked: 'Taken', ended: 'Draft ended',
     drafted: 'Drafted players', draftedHint: 'Choose price and currency and list the ones you want.', list: 'List selected', clear: 'Clear list', fire: 'Fire', fireAll: 'Fire all', toCard: 'To cards', cardsSel: 'Selected to cards', working: 'Working…', yes: 'Yes', no: 'Cancel', queuedTag: 'After Auto Trade', fireQueuedTag: 'To be fired · after Auto Trade', fireQueuedAT: 'Auto Trade is using this account right now · {n} player(s) wait and are fired by themselves when it is done', handedAT: '{n} player(s) handed to Auto Trade · it takes them to main and makes cards', queuedAT: 'Auto Trade is using this account or main right now · {n} player(s) wait and become cards by themselves when it is done',
+    bulkAll: 'Select all', bulkNone: 'Clear selection', bulkList: 'List selected ({n})', bulkFire: 'Fire selected ({n})', bulkWorking: 'Working {done}/{total} accounts',
+    bulkListAsk: 'List {c} player(s) on {n} account(s) at the prices entered?', bulkFireAsk: 'Fire {c} player(s) on {n} account(s)? (They leave the team; this cannot be undone.)',
+    bulkListed: '{c} player(s) listed', bulkFired: '{c} player(s) fired', bulkFailed: 'Could not be done on {n} account(s)', bulkNoPrice: '{n} player(s) with no price were skipped',
     confirmFire: 'Fire {names}? (The player leaves the team; this cannot be undone.)', confirmCards: 'Give {names} to the main account ({main}) and turn them into star cards?', fired: '{n} player(s) fired', carded: '{n} player(s) turned into cards', noMain: 'No main account is set.', listed: 'Listed', none: 'No drafted players yet.',
     warning: 'Once in a room you stay until the draft ends; the game warns that leaving loses the attempt. Attempts are read again from the game after the draft fully ends.',
     noTeam: 'No Team', stars: '★{s}', cards: '{n} cards', baseBadge: 'Base'
@@ -106,7 +112,7 @@ const AD_TEXT = {
     live: 'Odalar', noRooms: 'Şu an girilmiş oda yok · uygun oda açılınca burada görünür.', room: 'Oda {slot}', lv: 'Lv {a}–{b}', rolePlayers: '{n} rollü oyuncu', waitStart: 'Başlaması bekleniyor', startsIn: 'Başlamasına {s} sn', started: 'Başladı', ended: 'Bitti', turn: 'Sıra: {name} · {s} sn', ourTurn: 'Sıra bizde: {name}',
     table: 'Hesaplar', account: 'Hesap', level: 'Lv', attempts: 'Hak', state: 'Durum', slot: 'Oda', picks: 'Alınanlar', noRun: 'Başlatınca hesapların durumu burada görünür.',
     pending: 'Devir bekleyenler', how: 'Nasıl çalışır?',
-    howList: ['Seviyesine uygun yeni bir oda açılınca hakkı olan bir hesap hemen girer ve oyuncu listesine bakar; açık odaların hepsine aynı anda girilir.', 'Listede rolü olan oyuncu sayısı kadar hesap odada olur: 5 rollü oyuncu → 4 hesap daha girer (odada yer olduğu sürece). Listede Stok varsa odaya en az bir Lv30+ hesap girer (Lv30 dahil; yalnızca Lv21–30 odalarında fark eder).', 'Sırası gelen hesap 2–4 sn bekleyip seçer: Stok → Satılabilir → Kart → (seçenek açıksa) ucuz oyuncular, en ucuzu önce. Stok, sırası gelmemiş Lv30+ hesabımız varsa ona bırakılır (%5 indirim şansı).', 'Hesap kendi kadrosunda olan oyuncuyu almaz, onu diğer hesabımıza bırakır; oyun “already signed” derse durmaz, sıradaki oyuncuyu alır.', 'Rollü oyuncusu kalmayan hesap (başkaları önce aldıysa ya da listede rollü oyuncu yoksa) en ucuz oyuncuyu alır; bu oyuncular için ek hesap girmez.', 'Oyuncu alınır alınmaz devredilir: Satılabilir / Stok, boşta olan ve TK\'sı en çok olan Harcayıcı\'ya verilip Auto Trade fiyatıyla pazara konur; her hesap ayrı bir Harcayıcı\'ya verdiği için beklenmez. Kart ve ucuz oyuncular sıraya girer, ana hesaba tek tek gidip karta çevrilir; ana hesap doluysa yer açılınca devam eder. Dummy hesaplar Harcayıcı\'ya vermez, aldığını hemen kendisi pazara koyar.', 'Lv51–70 ve Lv71–100 odalarına yalnızca o seviyedeki hesaplar girebilir; 1–2 numaralı Rookie odaları (Lv20 üstü, ayrı 2 hak) bu sezon kapalı.', 'Auto Trade\'in kullandığı hesaplar beklenir; maaş tavanını aşan Auto Play devri bekler. Seçilen hesapların draft hakkı bitene kadar sürer.'],
+    howList: ['Seviyesine uygun yeni bir oda açılınca hakkı olan bir hesap hemen girer ve oyuncu listesine bakar; açık odaların hepsine aynı anda girilir.', 'Listede rolü olan oyuncu sayısı kadar hesap odada olur: 5 rollü oyuncu → 4 hesap daha girer (odada yer olduğu sürece). Listede Stok varsa odaya en az bir Lv30+ hesap girer (Lv30 dahil; yalnızca Lv21–30 odalarında fark eder).', 'Draft, hesabın kadrosunda zaten olan oyuncuyu hiç almaz (Kadroda var çözümü draftta kullanılmaz). Odadaki hesaplarımızın hepsinde olan rollü oyuncu için o oyuncuya sahip olmayan bir hesap daha odaya girer.', 'Sırası gelen hesap 2–4 sn bekleyip seçer: Stok → Satılabilir → Kart → (seçenek açıksa) ucuz oyuncular, en ucuzu önce. Stok, sırası gelmemiş Lv30+ hesabımız varsa ona bırakılır (%5 indirim şansı).', 'Hesap kendi kadrosunda olan oyuncuyu almaz, onu diğer hesabımıza bırakır; oyun “already signed” derse durmaz, sıradaki oyuncuyu alır.', 'Rollü oyuncusu kalmayan hesap (başkaları önce aldıysa ya da listede rollü oyuncu yoksa) en ucuz oyuncuyu alır; bu oyuncular için ek hesap girmez.', 'Oyuncu alınır alınmaz devredilir: Satılabilir / Stok, boşta olan ve TK\'sı en çok olan Harcayıcı\'ya verilip Auto Trade fiyatıyla pazara konur; her hesap ayrı bir Harcayıcı\'ya verdiği için beklenmez. Kart ve ucuz oyuncular sıraya girer, ana hesaba tek tek gidip karta çevrilir; ana hesap doluysa yer açılınca devam eder. Dummy hesaplar Harcayıcı\'ya vermez, aldığını hemen kendisi pazara koyar.', 'Lv51–70 ve Lv71–100 odalarına yalnızca o seviyedeki hesaplar girebilir; 1–2 numaralı Rookie odaları (Lv20 üstü, ayrı 2 hak) bu sezon kapalı.', 'Auto Trade\'in kullandığı hesaplar beklenir; maaş tavanını aşan Auto Play devri bekler. Seçilen hesapların draft hakkı bitene kadar sürer.'],
     st: { waiting: 'Oda bekliyor', joining: 'Odaya giriyor', inRoom: 'Odada', picking: 'Seçiyor', picked: 'Seçti', noPick: 'Seçecek oyuncu yok', rosterFull: 'Kadro dolu' },
     kind: { cards: 'Kart', spender: 'Harcayıcı', fire: 'Kov' }
   },
@@ -125,7 +131,7 @@ const AD_TEXT = {
     live: 'Rooms', noRooms: 'In no room now · a fitting room shows up here when it opens.', room: 'Room {slot}', lv: 'Lv {a}–{b}', rolePlayers: '{n} role players', waitStart: 'Waiting to start', startsIn: 'Starts in {s}s', started: 'Started', ended: 'Over', turn: 'Turn: {name} · {s}s', ourTurn: 'Our turn: {name}',
     table: 'Accounts', account: 'Account', level: 'Lv', attempts: 'Attempts', state: 'Status', slot: 'Room', picks: 'Picked', noRun: 'Start it to see the accounts here.',
     pending: 'Waiting to hand on', how: 'How does it work?',
-    howList: ['When a new room for their level opens, one account with attempts joins at once and looks at the players; all open rooms are joined at the same time.', 'As many of our accounts are in the room as there are players with a role: 5 role players → 4 more accounts join (while the room has seats). With Stok in the list at least one Lv30+ account joins (Lv30 included; only matters in the Lv21–30 rooms).', 'On its turn an account waits 2–4 s and picks: Stok → Satılabilir → Kart → (option on) cheap players, the cheapest first. Stok is left for a Lv30+ account of ours that still has to pick (5% cut chance).', 'An account never picks a player its own roster has; it leaves him to another account of ours. If the game answers “already signed”, it does not stop but picks the next player.', 'An account left without a role player (others took them first, or the list has none) takes the cheapest player; no extra account joins for these.', 'A player is handed on as soon as it is picked: Satılabilir / Stok go to a free Harcayıcı with the most TK and are listed at Auto Trade\'s price; each account gives to a different Harcayıcı, so nobody waits. Kart and cheap players queue up and go to main one by one to become cards; when main is full they wait for room. Dummy accounts never give to a Harcayıcı: they list what they took themselves at once.', 'Only accounts of that level can join the Lv51–70 and Lv71–100 rooms; the Rookie rooms 1–2 (above Lv20, 2 attempts of their own) are closed this season.', 'Accounts Auto Trade is using are waited for; Auto Play over the salary cap waits for the handing on. It runs until the chosen accounts have no draft attempts left.'],
+    howList: ['When a new room for their level opens, one account with attempts joins at once and looks at the players; all open rooms are joined at the same time.', 'As many of our accounts are in the room as there are players with a role: 5 role players → 4 more accounts join (while the room has seats). With Stok in the list at least one Lv30+ account joins (Lv30 included; only matters in the Lv21–30 rooms).', 'Draft never takes a player the account already has (the Already-owned method is not used in draft). For a role player every account of ours in the room already has, one more account that does not have him joins the room.', 'On its turn an account waits 2–4 s and picks: Stok → Satılabilir → Kart → (option on) cheap players, the cheapest first. Stok is left for a Lv30+ account of ours that still has to pick (5% cut chance).', 'An account never picks a player its own roster has; it leaves him to another account of ours. If the game answers “already signed”, it does not stop but picks the next player.', 'An account left without a role player (others took them first, or the list has none) takes the cheapest player; no extra account joins for these.', 'A player is handed on as soon as it is picked: Satılabilir / Stok go to a free Harcayıcı with the most TK and are listed at Auto Trade\'s price; each account gives to a different Harcayıcı, so nobody waits. Kart and cheap players queue up and go to main one by one to become cards; when main is full they wait for room. Dummy accounts never give to a Harcayıcı: they list what they took themselves at once.', 'Only accounts of that level can join the Lv51–70 and Lv71–100 rooms; the Rookie rooms 1–2 (above Lv20, 2 attempts of their own) are closed this season.', 'Accounts Auto Trade is using are waited for; Auto Play over the salary cap waits for the handing on. It runs until the chosen accounts have no draft attempts left.'],
     st: { waiting: 'Waiting for a room', joining: 'Joining', inRoom: 'In a room', picking: 'Picking', picked: 'Picked', noPick: 'Nothing to pick', rosterFull: 'Roster full' },
     kind: { cards: 'Card', spender: 'Harcayıcı', fire: 'Fire' }
   },
@@ -280,6 +286,7 @@ export function Drafted({ d, x, players, roles, toast, mainName, source = 'draft
   const [edits, setEdits] = useState({});
   const [busy, setBusy] = useState(null);
   const [ask, setAsk] = useState(null);
+  const [bulkRun, setBulkRun] = useState(null); // { done, total } while the bulk list / fire runs
   // one panel per account piled up with many accounts (user 2026-11-25): accounts with the same
   // name prefix sit in one group that opens and closes
   const grpD = useGroupedRows(`df-drafted-${source}`);
@@ -287,7 +294,15 @@ export function Drafted({ d, x, players, roles, toast, mainName, source = 'draft
   const entries = Object.entries(d.drafted || {}).map(([k, list]) => [k, (list || []).filter(r => (r.source || 'draft') === source)]).filter(([, list]) => list.length);
   if (!entries.length) return <><h3 className="section-title">{title || x.drafted}</h3><p className="muted-text">{empty || x.none}</p></>;
   const defaults = p => (players.get(p.id)?.roleIds || []).some(id => stockIds.includes(id)) ? { price: 99999, currency: 'TIX' } : { price: 20, currency: 'APK' };
-  const get = p => ({ checked: !p.listed, ...(p.suggest || defaults(p)), ...edits[p.id] });
+  // Random cards (user 2026-12-11): a Base player (salary at its Base) is always 99 999 TIX first;
+  // else the player's own Auto Trade price; else (salary = Price) 20 APK
+  const cardDefaults = p => {
+    const base = p.base ?? players.get(p.id)?.base;
+    if (isAtBase(p.salary, base)) return { price: 99999, currency: 'TIX' };
+    if (p.suggest && !p.suggest.isDefault) return p.suggest;
+    return { price: 20, currency: 'APK' };
+  };
+  const get = p => ({ checked: !p.listed, ...(source === 'card' ? cardDefaults(p) : (p.suggest || defaults(p))), ...edits[p.id] });
   const edit = (id, patch) => setEdits(e => ({ ...e, [id]: { ...e[id], ...patch } }));
   const accName = id => (d.accounts || []).find(a => a.id === id)?.name || id;
   const list = async (accountId, rows) => {
@@ -316,7 +331,46 @@ export function Drafted({ d, x, players, roles, toast, mainName, source = 'draft
       }
     } catch (e) { toast(e.message, 'error'); } finally { setBusy(null); }
   };
+  // Bulk (Random Card list, user 2026-12-11): the ticked players of every account listed or fired at
+  // once, a few accounts at a time
+  const openRows = rows => rows.filter(p => !p.listed && !p.cardsQueued && !p.fireQueued);
+  const picks = entries.map(([acc, rows]) => [acc, openRows(rows).filter(p => get(p).checked)]).filter(([, r]) => r.length);
+  const pickN = picks.reduce((n, [, r]) => n + r.length, 0);
+  const allTicked = entries.every(([, rows]) => openRows(rows).every(p => get(p).checked));
+  const tickAll = on => setEdits(e => { const n = { ...e }; for (const [, rows] of entries) for (const p of openRows(rows)) n[p.id] = { ...n[p.id], checked: on }; return n; });
+  const bulk = async kind => {
+    setAsk(null);
+    const jobs = picks.map(([acc, rows]) => [acc, kind === 'list' ? rows.filter(p => Number(get(p).price) > 0) : rows]).filter(([, r]) => r.length);
+    const skipped = kind === 'list' ? pickN - jobs.reduce((n, [, r]) => n + r.length, 0) : 0;
+    let done = 0, moved = 0, failed = 0;
+    setBulkRun({ done: 0, total: jobs.length });
+    const queue = [...jobs];
+    const worker = async () => {
+      for (let job = queue.shift(); job; job = queue.shift()) {
+        const [acc, rows] = job;
+        try {
+          if (kind === 'list') await api.draft.listPlayers(acc, rows.map(p => ({ id: p.id, price: Number(get(p).price), currency: get(p).currency })));
+          else await api.draft.firePlayers(acc, rows.map(p => p.id));
+          moved += rows.length;
+        } catch { failed++; }
+        setBulkRun({ done: ++done, total: jobs.length });
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(10, jobs.length) }, worker));
+    setBulkRun(null);
+    if (moved) toast(fill(kind === 'list' ? x.bulkListed : x.bulkFired, { c: moved }), 'success');
+    if (failed) toast(fill(x.bulkFailed, { n: failed }), 'error');
+    if (skipped) toast(fill(x.bulkNoPrice, { n: skipped }), 'info');
+  };
+  const askBulk = kind => setAsk({ text: fill(kind === 'list' ? x.bulkListAsk : x.bulkFireAsk, { n: picks.length, c: pickN }), danger: kind === 'fire', go: () => bulk(kind) });
   return <><h3 className="section-title">{title || x.drafted} <small>{hint || x.draftedHint}</small></h3>
+    {source === 'card' && <div className="panel pg-bar">
+      <button className="chip" disabled={Boolean(bulkRun)} onClick={() => tickAll(!allTicked)}>{allTicked ? x.bulkNone : x.bulkAll}</button>
+      <span className="sp" />
+      {bulkRun && <span className="pill warn"><i />{fill(x.bulkWorking, bulkRun)}</span>}
+      <button className="btn primary" disabled={Boolean(bulkRun) || !pickN} onClick={() => askBulk('list')}>{fill(x.bulkList, { n: pickN })}</button>
+      <button className="btn danger" disabled={Boolean(bulkRun) || !pickN} onClick={() => askBulk('fire')}>{fill(x.bulkFire, { n: pickN })}</button>
+    </div>}
     {ask && <div className="modal-backdrop" onClick={() => setAsk(null)}><div className="modal" style={{ maxWidth: 460 }} onClick={e => e.stopPropagation()}>
       <p>{ask.text}</p>
       <div className="modal-actions"><button className="btn ghost" onClick={() => setAsk(null)}>{x.no}</button><button className={`btn ${ask.danger ? 'danger' : 'primary'}`} autoFocus onClick={ask.go}>{x.yes}</button></div>

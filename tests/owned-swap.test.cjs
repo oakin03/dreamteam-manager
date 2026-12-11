@@ -5,15 +5,15 @@ const { OwnedSwap, PARK_PRICE } = require('../src/main/services/owned-swap.cjs')
 // A small fake account (2026-11-21): roster players with slots, own market listings, and the
 // game's refusals — taking back a player already in the roster, selling a temporary player. A
 // player taken back from the market lands on the BENCH, so the starting five must be checked.
-function fakeAccount({ squad, listings, temporary = [] }) {
-  const st = { squad: squad.map(p => ({ ...p })), my: listings.map(l => ({ status: 'LISTED', createdAt: '2026-11-21T08:00:00Z', ...l })), seq: 0, events: [] };
+function fakeAccount({ squad, listings, temporary = [], scout = [], funds = 1000, refuse = [] }) {
+  const st = { squad: squad.map(p => ({ ...p })), my: listings.map(l => ({ status: 'LISTED', createdAt: '2026-11-21T08:00:00Z', ...l })), seq: 0, events: [], scout: scout.map(a => ({ ...a })), fired: [] };
   const benchNext = () => Math.max(0, ...st.squad.map(p => p.benchSlot || 0)) + 1;
   const gs = {
     async call(event, p) {
       st.events.push(event);
       if (event === 'equipment:getUserPlayerAndInventory') return { players: st.squad.map(x => ({ ...x })) };
       if (event === 'market:getMyPlayerListings') return { tickets: st.my.filter(t => t.status !== 'CANCELLED').map(t => ({ id: t.id, playerId: t.playerId, price: t.price, paymentMode: t.paymentMode || 'TICKET', status: t.status, createdAt: t.createdAt, signedSalary: 10, player: { id: t.playerId, name: t.name } })), total: st.my.length };
-      if (event === 'getUserBasicInfo') return { salaryCap: 100000, totalSalaryUsed: 0 };
+      if (event === 'getUserBasicInfo') return { funds, salaryCap: 100000, totalSalaryUsed: 0 };
       if (event === 'equipment:unequipSelected' || event === 'equipment:equipItem' || event === 'skills:unassignContainer' || event === 'skills:assignContainerToPlayer') return { success: true };
       if (event === 'market:sellPlayer') {
         if (temporary.includes(p.playerId)) return { success: false, message: 'Temporary players cannot be sold' };
@@ -32,6 +32,14 @@ function fakeAccount({ squad, listings, temporary = [] }) {
     },
     async ack(event, p) {
       st.events.push(event);
+      if (event === 'getFreeAgent') return { freeAgents: st.scout };
+      if (event === 'signFreeAgent') {
+        if (refuse.includes(p.playerId)) return { success: false, message: 'refused' };
+        const a = st.scout.find(x => x.id === p.playerId); a.isSigned = true;
+        st.squad.push({ playerId: a.id, slot: null, benchSlot: benchNext() });
+        return { success: true };
+      }
+      if (event === 'firePlayer') { st.squad = st.squad.filter(x => x.playerId !== p.playerId); st.fired.push(p.playerId); return { success: true }; }
       if (event === 'updatePlayerPositions') {
         for (const x of st.squad) { const s = p.starters.find(y => y.playerId === x.playerId); const b = p.bench.find(y => y.playerId === x.playerId); x.slot = s ? s.slot : null; x.benchSlot = b ? b.benchSlot : null; }
       }
@@ -42,16 +50,19 @@ function fakeAccount({ squad, listings, temporary = [] }) {
 }
 const five = ids => ids.map((playerId, i) => ({ playerId, slot: ['PG', 'SG', 'SF', 'PF', 'C'][i], benchSlot: null }));
 
-test('owned swap: the room-maker taken back from the market is a player NOT in the roster; a refused one → the next', async () => {
-  // roster of 5 holds Siakam; his listing must never be the one taken back (Pipelne7, 2026-11-20)
+// user 2026-12-11: the room-maker is a Scout player the account can pay, fired again afterwards (it
+// was one of its own market listings taken back)
+test('owned swap: with 5 players the room-maker is the cheapest Scout player TK covers, not in the roster; a refused one → the next', async () => {
   const { st, os } = fakeAccount({
-    squad: five(['deni', 'siakam', 'c', 'd', 'e']),
-    listings: [{ id: 'L-deni', playerId: 'deni', name: 'Deni Avdija', price: 50 }, { id: 'L-siakam', playerId: 'siakam', name: 'Pascal Siakam', price: 10 }, { id: 'L-free', playerId: 'free', name: 'Free Agent', price: 30 }]
+    squad: five(['deni', 'b', 'c', 'd', 'e']),
+    listings: [{ id: 'L-deni', playerId: 'deni', name: 'Deni Avdija', price: 50 }, { id: 'L-free', playerId: 'free', name: 'Listed one', price: 30 }],
+    scout: [{ id: 'rich', name: 'Too Dear', baseSalary: 5000 }, { id: 'b', name: 'In Roster', baseSalary: 5 }, { id: 'cheap1', name: 'Cheap One', baseSalary: 10 }, { id: 'cheap2', name: 'Cheap Two', baseSalary: 20 }],
+    funds: 100, refuse: ['cheap1']
   });
   const prep = await os.prepare('deni', 'Deni Avdija', { excludeTickets: ['L-deni'] });
   assert.equal(prep.ok, true, prep.message);
-  assert.equal(prep.record.filler.name, 'Free Agent');
-  assert.equal(st.my.find(t => t.id === 'L-siakam').status, 'LISTED', 'Siakam\'s listing untouched');
+  assert.equal(prep.record.filler.name, 'Cheap Two');
+  assert.equal(st.my.find(t => t.id === 'L-free').status, 'LISTED', 'no market listing taken back');
 });
 
 test('owned swap: a temporary player in the roster is recognised (the game never sells it) and nothing is left changed', async () => {
@@ -69,7 +80,8 @@ test('owned swap: a temporary player in the roster is recognised (the game never
 test('owned swap: after everything else (room-maker listed again too) the starting five are checked and put back on their positions', async () => {
   const { st, os } = fakeAccount({
     squad: five(['ace', 'b', 'c', 'd', 'e']),
-    listings: [{ id: 'L-ace', playerId: 'ace', name: 'Ace', price: 50 }, { id: 'L-free', playerId: 'free', name: 'Free Agent', price: 30 }]
+    listings: [{ id: 'L-ace', playerId: 'ace', name: 'Ace', price: 50 }],
+    scout: [{ id: 'free', name: 'Free Agent', baseSalary: 10 }]
   });
   const prep = await os.prepare('ace', 'Ace', { excludeTickets: ['L-ace'] });
   assert.equal(prep.ok, true, prep.message);
@@ -81,10 +93,10 @@ test('owned swap: after everything else (room-maker listed again too) the starti
   assert.deepEqual(back.problems, []);
   // the original came back from the market onto the bench: the final check put it on PG again
   assert.equal(st.squad.find(p => p.playerId === 'ace').slot, 'PG');
-  assert.ok(!st.squad.some(p => p.playerId === 'free'), 'the room-maker is on the market again');
-  assert.equal(st.my.filter(t => t.playerId === 'free' && t.status === 'LISTED').at(-1).price, 30, 'at its old price');
-  // the lineup is set only after the room-maker went back to the market
-  const lastSell = st.events.lastIndexOf('market:sellPlayer');
-  assert.ok(st.events.lastIndexOf('updatePlayerPositions') > lastSell, 'checked at the very end');
+  assert.ok(!st.squad.some(p => p.playerId === 'free'), 'the room-maker is gone again');
+  assert.deepEqual(st.fired, ['free'], 'fired, not listed');
+  assert.ok(st.squad.some(p => p.playerId === 'ace'), 'the original is back in the roster');
+  // the lineup is set only after the room-maker was fired
+  assert.ok(st.events.lastIndexOf('updatePlayerPositions') > st.events.lastIndexOf('firePlayer'), 'checked at the very end');
   assert.ok(!st.my.some(t => t.playerId === 'ace' && t.status === 'LISTED' && t.price === PARK_PRICE), 'no park left on the market');
 });

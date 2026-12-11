@@ -178,7 +178,7 @@ class ScoutService {
   // Writes go through a registered connection (signs the account out of an open game tab).
   async _write(account, fn) {
     if (this.gameHealth?.isDown()) throw new Error('The game is not reachable right now; try again shortly.');
-    const client = await TradeGameAccount.open({ account, sessions: this.sessions, createSocket: this.createSocket });
+    const client = await TradeGameAccount.open({ owner: 'Scout', account, sessions: this.sessions, createSocket: this.createSocket });
     try { return await fn(client); } finally { client.close(); }
   }
 

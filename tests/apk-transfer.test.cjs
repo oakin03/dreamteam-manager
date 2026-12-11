@@ -75,12 +75,12 @@ test('APK transfer: Scouts are not enough → a spender signs and trades them to
   assert.ok(Object.keys(many).every(id => world.users[id].apk === 0));
 });
 
-test('APK transfer: every other account helps, also spenders that are sides and ordinary accounts; accounts Auto Trade uses are skipped', async () => {
-  const many = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`S${i}`, { funds: 1, apk: 200 + i, lists: [[]] }]));
+test('APK transfer: every other account helps (spenders, ordinary accounts), never one that buys in this transfer; accounts Auto Trade uses are skipped', async () => {
+  // S0 is a side with cheap players on its Scout: it buys while main lists, so it never helps (user 2026-12-10)
+  const many = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`S${i}`, { funds: i === 0 ? 3000 : 1, apk: 200 + i, lists: [i === 0 ? [player('x1', 20), player('x2', 20)] : []] }]));
   const { world, svc, settings, logs } = setup({
     M: { funds: 5000, apk: 0, lists: [[]], friends: [] },
-    // the spender is itself a side (the real case: all 130 spenders were among the sides)
-    SP: { funds: 3000, apk: 300, lists: [[player('s1', 30), player('s2', 35), player('s3', 20)]], friends: [] },
+    SP: { funds: 3000, apk: 30, lists: [[player('s1', 30), player('s2', 35), player('s3', 20)]], friends: [] },
     H: { funds: 3000, lists: [[player('h1', 30), player('h2', 32), player('h3', 31), player('h4', 33)]], friends: [] },
     BUSY: { funds: 3000, lists: [[player('b1', 10), player('b2', 10), player('b3', 10)]], friends: [] },
     ...many
@@ -88,7 +88,8 @@ test('APK transfer: every other account helps, also spenders that are sides and 
   await svc.runAndWait({ mainId: 'M', sideIds: ['SP', ...Object.keys(many)], mode: 'APK', minApk: 100, maxTk: 50, useSpenders: true });
   const r = settings().apkTransferReport;
   assert.equal(r.reason, 'done', JSON.stringify(r.error || r.transfers.filter(t => t.status !== 'claimed')));
-  assert.equal(r.transfers.length, 7);
+  assert.equal(r.transfers.length, 6);
+  assert.ok(!r.transfers.some(t => String(t.source).includes('S0')), 'a buying side never helps');
   const src = r.transfers.map(t => String(t.source));
   assert.ok(src.some(x => x === 'spender:SP') && src.some(x => x === 'spender:H'), src.join());
   assert.ok(!src.some(x => x.includes('BUSY')), 'Auto Trade accounts are left alone');
@@ -111,4 +112,24 @@ test('APK transfer: cardMoved on → the players that moved to the sides come ba
   const off = setup({ M: { funds: 5000, apk: 0, lists: [[player('p1', 40)]], friends: [] }, A: { funds: 1, apk: 1000, lists: [[]] } });
   await off.svc.runAndWait({ mainId: 'M', sideIds: ['A'], mode: 'APK', minApk: 100, maxTk: 50, useSpenders: false });
   assert.equal(off.world.users.M.made.length, 0);
+});
+
+// user 2026-12-06/10: 172 sides took over an hour to buy (each read every page of main's listings);
+// now a side buys the moment main has listed its player, while main goes on listing
+test('APK transfer: a side buys as soon as its listing is up, main lists on meanwhile; no full read per buy', async () => {
+  const sides = Array.from({ length: 12 }, (_, i) => 'S' + i);
+  const { world, svc, settings } = setup({
+    M: { funds: 5000, apk: 0, lists: [sides.map((s, i) => player('p' + i, 30))] },
+    ...Object.fromEntries(sides.map(s => [s, { funds: 1, apk: 500, lists: [[]] }]))
+  });
+  await svc.runAndWait({ mainId: 'M', sideIds: sides, mode: 'APK', minApk: 100, maxTk: 50, useSpenders: false });
+  const r = settings().apkTransferReport;
+  assert.equal(r.reason, 'done', JSON.stringify(r.error));
+  assert.equal(r.transfers.filter(t => t.status === 'claimed').length, 12);
+  const idx = ev => world.calls.map((c, i) => c.event === ev ? i : -1).filter(i => i >= 0);
+  const buys = idx('market:buyPlayer'), sells = idx('market:sellPlayer');
+  assert.equal(buys.length, 12);
+  assert.ok(buys[0] < sells[sells.length - 1], 'the first buy came before main listed the last player');
+  const reads = idx('market:getMyPlayerListings').filter(i => i < buys[buys.length - 1]).length;
+  assert.ok(reads <= 12 * 3 + 4, `main's listings read ${reads} times for 12 transfers`);
 });

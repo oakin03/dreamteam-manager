@@ -1,4 +1,5 @@
 const { GameSocket } = require('./game-socket.cjs');
+const { eachAtOnce, WIDE } = require('./wide.cjs');
 
 // Equipment for one account at a time over the game's /socket/: bag (equipment +
 // materials), Strengthen Equipment (convert, craft, enchant, enhance, refine) and
@@ -429,7 +430,7 @@ class EquipmentService {
     return this._exclusive('enhance', async signal => this._enhanceTo(inventoryId, target, signal));
   }
 
-  async _enhanceTo(inventoryId, target, signal) {
+  async _enhanceTo(inventoryId, target, signal, { quiet = false } = {}) {
     let g = this._gear(inventoryId);
     const goal = Math.min(MAX_ENHANCE_LEVEL, target == null ? g.level + 1 : Number(target));
     let tries = 0; let fails = 0;
@@ -469,7 +470,8 @@ class EquipmentService {
     await this._loadInventory(signal);
     g = this._gear(inventoryId);
     this._set({ lastResult: { kind: 'enhance', ok: g.level >= goal, id: inventoryId, name: g.name, from: startLevel, level: g.level, target: goal, tries: noStone && noStone !== 'none' ? tries - 1 : tries, fails, noStone: Boolean(noStone), rarity: g.rarity, at: new Date().toISOString() } });
-    if (noStone) this._log('warning', 'eq.noStone', { name: g.name, from: startLevel, level: g.level, target: goal }, `${g.name}: Refine Stone ran out · +${startLevel} → +${g.level} (target +${goal})`);
+    if (quiet) { /* the batch writes one summary */ }
+    else if (noStone) this._log('info', 'eq.noStone', { name: g.name, from: startLevel, level: g.level, target: goal }, `${g.name}: Refine Stone ran out · +${startLevel} → +${g.level} (target +${goal})`);
     else if (target != null) this._log(g.level >= goal ? 'success' : 'warning', 'eq.enhanceDone', { name: g.name, from: startLevel, level: g.level, tries, fails }, `${g.name} +${startLevel} → +${g.level} · ${tries} tries`);
     return { level: g.level, tries, fails, noStone: Boolean(noStone) };
   }
@@ -553,7 +555,8 @@ class EquipmentService {
       const plan = planCollection(onlySlot(set, slot), gearRows(this.raw), recipeRows(this.recipes), materialSummary(this.raw.inventory));
       if (!plan.ok) {
         const text = [...plan.short.map(s => `${s.name} ${s.have}/${s.need}`), ...plan.missing.map(m => m.name)].join(', ');
-        this._log('error', 'eq.prepareShort', { name: set.name, short: text }, `${set.name} cannot be prepared · missing ${text}`);
+        // user 2026-12-11: not an error, not even a warning: counted, one summary line for the run
+        this._log('info', 'eq.prepareShort', { name: set.name, short: text }, `${set.name} cannot be prepared · missing ${text}`);
         this._set({ lastResult: { kind: 'prepare', ok: false, name: set.name, short: plan.short, missing: plan.missing } });
         return { ok: false, plan };
       }
@@ -570,7 +573,8 @@ class EquipmentService {
         } else {
           const id = made.get(step.ref) || step.ref;
           const er = await this._enhanceTo(id, step.to, signal);
-          if (er?.noStone) throw new Error(`Refine Stone ran out while enhancing ${step.name} (+${er.level} of +${step.to}).`);
+          // the stones ran out: the job went as far as they did (counted, no error line)
+          if (er?.noStone) { this._log('info', 'eq.stoneOut', { name: step.name, level: er.level, target: step.to }, `Refine Stone ran out while enhancing ${step.name} (+${er.level} of +${step.to})`); return { ok: false, noStone: true }; }
         }
       }
       if (signal.aborted) throw abortError();
@@ -1000,4 +1004,286 @@ function describeReward(reward) {
   return [amount, name].filter(x => x !== '').join(' ') || JSON.stringify(reward).slice(0, 80);
 }
 
-module.exports = { EquipmentService, enhanceStoneCost, stonesToClimb, MAX_ENHANCE_LEVEL, materialSummary, gearRows, recipeRows, collectionRows, planCollection, rosterRows, materialPlan, dismantlePick, RARITIES };
+// ---- The first five (user 2026-12-11) ------------------------------------------------------------
+// Quality, high to low: Mythic > Exclusive > Legendary > Epic > Rare > Uncommon > Common. An
+// exclusive piece is worn only by its own player (exclusivePlayerId / exclusivePlayerName) and
+// ranks just above its rarity. Players get gear from the highest Price down; an X player is the
+// highest whatever his Price; exclusive pieces go on their owner first.
+const gearScore = g => RARITIES.indexOf(String(g.rarity).toUpperCase()) * 2 + (g.exclusive ? 1 : 0);
+const rarityScore = r => RARITIES.indexOf(String(r).toUpperCase()) * 2;
+function starters(raw) {
+  return (raw?.players || []).filter(p => p.slot).map(p => ({
+    playerId: p.playerId,
+    ids: [p.playerId, p.player?.id, p.player?.playerId].filter(Boolean).map(String),
+    names: [p.player?.visualName, p.player?.name].filter(Boolean).map(n => String(n).trim().toLowerCase()),
+    name: p.player?.visualName || p.player?.name || '?',
+    price: Number(p.player?.baseSalary ?? p.player?.salary) || 0,
+    x: /^x$/i.test(String(p.player?.rating || '').trim()),
+    gear: Object.fromEntries(Object.entries(SLOT_KEYS).map(([type, key]) => [type, p[key] || null]))
+  })).sort((a, b) => (b.x - a.x) || (b.price - a.price));
+}
+// every gear piece with who wears it and, for an exclusive, whose it is
+function gearPieces(raw) {
+  const wearer = new Map();
+  for (const p of raw?.players || []) for (const [type, key] of Object.entries(SLOT_KEYS)) if (p[key]) wearer.set(p[key], { playerId: p.playerId, type });
+  return (raw?.inventory || []).filter(r => isGear(r.item)).map(r => ({
+    id: r.id, itemId: r.itemId, name: r.item.name, type: r.item.type, rarity: r.item.rarity, level: Number(r.level) || 0,
+    exclusive: Boolean(r.item.exclusivePlayerId || r.item.isExclusive),
+    ownerIds: [r.item.exclusivePlayerId, r.item.exclusivePlayerId2].filter(Boolean).map(String),
+    ownerNames: [r.item.exclusivePlayerName, r.item.exclusivePlayerName2].filter(Boolean).map(n => String(n).trim().toLowerCase()),
+    wornBy: wearer.get(r.id)?.playerId || null
+  }));
+}
+const canWear = (g, pl) => !g.exclusive || g.ownerIds.some(id => pl.ids.includes(id)) || g.ownerNames.some(n => pl.names.includes(n));
+const better = (a, b) => (gearScore(b) - gearScore(a)) || (b.level - a.level);
+// The best gear for the first five, slot by slot: exclusives on their owners first, then the best
+// remaining piece from the highest Price down. `skip`: pieces kept out (craft ingredients).
+function outfitPlan(raw, skip = new Set()) {
+  const five = starters(raw);
+  const pieces = gearPieces(raw).filter(g => !skip.has(g.id));
+  const out = [];
+  for (const type of GEAR_TYPES) {
+    const pool = pieces.filter(g => g.type === type).sort(better);
+    const used = new Set();
+    const got = new Map();
+    for (const pl of five) {
+      const ex = pool.find(g => g.exclusive && !used.has(g.id) && canWear(g, pl));
+      if (ex) { used.add(ex.id); got.set(pl.playerId, ex); }
+    }
+    for (const pl of five) {
+      if (got.has(pl.playerId)) continue;
+      const g = pool.find(x => !x.exclusive && !used.has(x.id));
+      if (g) { used.add(g.id); got.set(pl.playerId, g); }
+    }
+    for (const pl of five) out.push({ type, player: pl, piece: got.get(pl.playerId) || null });
+  }
+  return { five, slots: out };
+}
+// how many pieces of each slot the first five still miss at `rarity` or better
+function outfitNeed(raw, rarity, skip = new Set()) {
+  const { five, slots } = outfitPlan(raw, skip);
+  const min = rarityScore(rarity);
+  return Object.fromEntries(GEAR_TYPES.map(type => [type, five.length - slots.filter(s => s.type === type && s.piece && gearScore(s.piece) >= min).length]));
+}
+
+// One recipe per slot and rarity (not an exclusive); Legendary / Mythic need the lower piece at
+// +12 of the same slot (All-Star +12 → Legend's, Legend's +12 → Mythic).
+EquipmentService.prototype._recipeFor = function _recipeFor(type, rarity) {
+  return recipeRows(this.recipes).find(r => r.type === type && r.rarity === rarity && !r.exclusive) || null;
+};
+EquipmentService.prototype._haveMaterial = function _haveMaterial(name) {
+  const m = materialSummary(this.raw.inventory);
+  const k = String(name || '').match(/^(\w+) (Fabric|Refine Stone)$/);
+  if (k && RARITIES.includes(k[1].toUpperCase())) return (k[2] === 'Fabric' ? m.fabric : m.stone)[k[1].toUpperCase()] || 0;
+  return m.other.find(o => o.name === name)?.quantity || 0;
+};
+// how many crafts of this recipe the materials (not gear) cover
+EquipmentService.prototype._craftsCovered = function _craftsCovered(recipe) {
+  let n = Infinity;
+  for (const ing of recipe.ingredients) if (!isGear({ type: ing.type })) n = Math.min(n, Math.floor(this._haveMaterial(ing.name) / Math.max(1, ing.quantity)));
+  return n;
+};
+// A lower piece at +level for a Legendary / Mythic craft, in the bag (the game takes it from there).
+// opts.base: 'make' — craft / enhance one when there is none; 'ready' — only ready ones.
+// opts.worn: a ready piece a player wears may be taken off for it.
+EquipmentService.prototype._baseReady = async function _baseReady(ing, opts, signal, depth = 0) {
+  const pieces = () => gearPieces(this.raw).filter(g => g.itemId === ing.itemId);
+  const free = pieces().filter(g => !g.wornBy && g.level >= ing.level).sort((a, b) => a.level - b.level);
+  if (free.length) return { ok: true };
+  if (opts.worn) {
+    const worn = pieces().filter(g => g.wornBy && g.level >= ing.level).sort((a, b) => a.level - b.level)[0];
+    if (worn) {
+      await this._equipWrite('equipment:unequipItem', { playerId: worn.wornBy, equipmentSlot: worn.type }, 'equipment:unequipItemResult', signal);
+      return { ok: true, tookOff: 1 };
+    }
+  }
+  if (opts.base !== 'make') return { ok: false, why: 'noBase' };
+  if (depth > 2) return { ok: false, why: 'noBase' };
+  // a lower copy in the bag is enhanced; else one is crafted and enhanced
+  let low = pieces().filter(g => !g.wornBy).sort((a, b) => b.level - a.level)[0];
+  if (!low) {
+    const recipe = recipeRows(this.recipes).find(r => r.resultItemId === ing.itemId);
+    if (!recipe) return { ok: false, why: 'noRecipe' };
+    if (this._craftsCovered(recipe) < 1) return { ok: false, why: 'material', detail: recipe.name };
+    for (const sub of recipe.ingredients) {
+      if (!isGear({ type: sub.type })) continue;
+      const r = await this._baseReady(sub, opts, signal, depth + 1);
+      if (!r.ok) return r;
+    }
+    const made = await this._craft(recipe.id, 1, signal);
+    low = gearPieces(this.raw).find(g => g.id === made.createdId) || pieces().filter(g => !g.wornBy).sort((a, b) => b.level - a.level)[0];
+    if (!low) return { ok: false, why: 'error', detail: `${recipe.name} not found after the craft` };
+  }
+  if (low.level < ing.level) {
+    const er = await this._enhanceTo(low.id, ing.level, signal, { quiet: true });
+    if (er.noStone) return { ok: false, why: 'stone', detail: low.rarity };
+  }
+  return { ok: true };
+};
+
+// Crafts what the first five miss at `rarity` (worn + bag pieces at that quality or better
+// count), then puts the best gear on them. opts: { base: 'make' | 'ready', worn: bool }
+EquipmentService.prototype._outfit = async function _outfit(rarity, opts, signal) {
+  await this._connect(signal);
+  await this._loadInventory(signal);
+  if (!this.recipes) {
+    const recipes = await this._call('craft:getCraftingRecipes', undefined, 'craft:craftingRecipes', signal);
+    if (Array.isArray(recipes)) this.recipes = recipes;
+  }
+  const res = { crafted: 0, equipped: 0, short: [], failed: 0 };
+  if (!starters(this.raw).length) return { ...res, noPlayers: true };
+  const need = outfitNeed(this.raw, rarity);
+  for (const type of GEAR_TYPES) {
+    let n = need[type];
+    if (n <= 0) continue;
+    const recipe = this._recipeFor(type, rarity);
+    if (!recipe) { res.short.push(`${type}: no recipe`); continue; }
+    const gearIng = recipe.ingredients.filter(i => isGear({ type: i.type }));
+    if (!gearIng.length) {
+      // only materials: all of them at once (the game's bulk craft)
+      const k = Math.min(n, this._craftsCovered(recipe));
+      for (let left = k; left > 0;) {
+        if (signal.aborted) throw abortError();
+        const step = Math.min(MAX_PER_ACTION, left);
+        await this._craft(recipe.id, step, signal);
+        res.crafted += step; left -= step;
+      }
+      if (k < n) res.short.push(`${recipe.name} ${k}/${n} (${recipe.ingredients.map(i => i.name).join(', ')})`);
+      continue;
+    }
+    // one by one: each needs a lower piece at +12 in the bag
+    let made = 0; let why = null;
+    for (; made < n; made++) {
+      if (signal.aborted) throw abortError();
+      if (this._craftsCovered(recipe) < 1) { why = recipe.ingredients.filter(i => !isGear({ type: i.type })).map(i => i.name).join(', '); break; }
+      let ok = true;
+      for (const ing of gearIng) {
+        const r = await this._baseReady(ing, opts, signal);
+        if (!r.ok) { ok = false; why = r.why === 'noBase' ? `${ing.name} +${ing.level}` : r.why === 'stone' ? `${titleCase(String(r.detail || ''))} Refine Stone` : (r.detail || r.why); break; }
+      }
+      if (!ok) break;
+      await this._craft(recipe.id, 1, signal);
+      res.crafted++;
+    }
+    if (made < n) res.short.push(`${recipe.name} ${made}/${n}${why ? ` (${why})` : ''}`);
+  }
+  // put the best gear on the first five: a piece another player wears is taken off him first,
+  // the slot's old piece too
+  const { slots } = outfitPlan(this.raw);
+  for (const s of slots) {
+    if (signal.aborted) throw abortError();
+    if (!s.piece) continue;
+    const cur = starters(this.raw).find(p => p.playerId === s.player.playerId);
+    if (!cur || cur.gear[s.type] === s.piece.id) continue;
+    try {
+      const wearer = gearPieces(this.raw).find(g => g.id === s.piece.id)?.wornBy;
+      if (wearer) await this._equipWrite('equipment:unequipItem', { playerId: wearer, equipmentSlot: s.type }, 'equipment:unequipItemResult', signal);
+      const now = starters(this.raw).find(p => p.playerId === s.player.playerId);
+      if (now?.gear[s.type]) await this._equipWrite('equipment:unequipItem', { playerId: s.player.playerId, equipmentSlot: s.type }, 'equipment:unequipItemResult', signal);
+      await this._equipWrite('equipment:equipItem', { playerId: s.player.playerId, inventoryId: s.piece.id, equipmentSlot: s.type }, 'equipment:equipmentUpdated', signal);
+      if (starters(this.raw).find(p => p.playerId === s.player.playerId)?.gear[s.type] === s.piece.id) res.equipped++;
+      else res.failed++;
+    } catch (error) {
+      if (error?.name === 'AbortError') throw error;
+      res.failed++; res.error = error.message;
+    }
+  }
+  return res;
+};
+
+// Enhance what the first five wear at `rarity` or better up to +target: the best pieces first
+// (exclusive before its rarity), then the higher ones; a rarity whose stones run out stops,
+// the others go on.
+function starterEnhanceOrder(raw, rarity) {
+  const worn = new Set(starters(raw).flatMap(p => Object.values(p.gear).filter(Boolean)));
+  const min = rarityScore(rarity);
+  return gearPieces(raw).filter(g => worn.has(g.id) && gearScore(g) >= min).sort(better);
+}
+EquipmentService.prototype._starterEnhance = async function _starterEnhance(rarity, target, signal) {
+  await this._connect(signal);
+  await this._loadInventory(signal);
+  const goal = Math.min(MAX_ENHANCE_LEVEL, Number(target));
+  const order = starterEnhanceOrder(this.raw, rarity);
+  const res = { pieces: order.length, reached: 0, already: 0, stoneOut: [] };
+  const out = new Set();
+  for (const g of order) {
+    if (signal.aborted) throw abortError();
+    if (g.level >= goal) { res.already++; res.reached++; continue; }
+    const rar = String(g.rarity).toUpperCase();
+    if (out.has(rar)) continue;
+    const r = await this._enhanceTo(g.id, goal, signal, { quiet: true });
+    if (r.level >= goal) res.reached++;
+    if (r.noStone) out.add(rar);
+  }
+  res.stoneOut = [...out].map(titleCase);
+  return res;
+};
+
+// The same on many accounts at once (each on its own connection, as the other batches).
+EquipmentService.prototype._batchEach = async function _batchEach(mode, accountIds, job, work) {
+  if (this.batch?.running) throw new Error('A batch is already running.');
+  const accounts = [...new Set(accountIds)].filter(id => this.store.getAccounts().some(a => a.id === id));
+  if (!accounts.length) throw new Error('Choose at least one account.');
+  const results = []; const active = new Set(); const workers = new Map();
+  this.batch = { running: true, mode, total: accounts.length, done: 0, account: null, results, stop: false, workers };
+  this.onChanged?.();
+  const name = id => this.store.getAccounts().find(a => a.id === id)?.name || id;
+  const showActive = () => { this.batch.account = [...active].map(name).join(', ') || null; this.onChanged?.(); };
+  const runAccount = async accountId => {
+    if (this.batch.stop) return;
+    const own = this.accountId === accountId;
+    const eq = own ? this : new EquipmentService({ store: this.store, activity: this.activity, sessions: this.sessions, createSocket: this.createSocket, fetchImpl: this.fetch, writeGapScale: this.writeGapScale });
+    if (!own) { eq.recipes = this.recipes; eq.accountId = accountId; workers.set(accountId, eq); }
+    active.add(accountId); showActive();
+    const row = { account: name(accountId), accountId, result: 'skipped', detail: '' };
+    try {
+      const r = await eq._exclusive(job, signal => work(eq, signal));
+      if (r?.stopped) row.result = 'stopped';
+      else Object.assign(row, r, { result: 'done' });
+    } catch (error) { row.result = 'error'; row.detail = error.message; }
+    finally {
+      results.push(row); this.batch.done++;
+      if (!own) { if (!this.recipes && eq.recipes) this.recipes = eq.recipes; await eq.close().catch(() => {}); workers.delete(accountId); }
+      active.delete(accountId); showActive();
+    }
+  };
+  try { await eachAtOnce(accounts, runAccount, WIDE); }
+  finally {
+    this.batch = { ...this.batch, running: false, account: null, workers: null };
+    this.onChanged?.();
+  }
+  return results;
+};
+
+EquipmentService.prototype.batchOutfit = async function batchOutfit({ accountIds = [], rarity, base = 'make', worn = false } = {}) {
+  const r = String(rarity || '').toUpperCase();
+  if (!RARITIES.includes(r)) throw new Error('Choose the quality.');
+  const opts = { base: base === 'ready' ? 'ready' : 'make', worn: Boolean(worn) };
+  this.activity.add({ level: 'info', accountId: null, accountName: '', taskName: 'Equipment', code: 'eq.outfitStart', params: { rarity: titleCase(r), accounts: accountIds.length }, message: `First five: ${titleCase(r)} gear on ${accountIds.length} account(s)` });
+  const results = await this._batchEach('outfit', accountIds, 'outfit', (eq, signal) => eq._outfit(r, opts, signal));
+  const done = results.filter(x => x.result === 'done');
+  const crafted = done.reduce((n, x) => n + (x.crafted || 0), 0);
+  const equipped = done.reduce((n, x) => n + (x.equipped || 0), 0);
+  const short = done.filter(x => x.short?.length).length;
+  const errors = results.filter(x => x.result === 'error').length;
+  this.activity.add({ level: errors ? 'warning' : 'success', accountId: null, accountName: '', taskName: 'Equipment', code: 'eq.outfitDone', params: { rarity: titleCase(r), accounts: done.length, crafted, equipped, short, errors }, message: `First five (${titleCase(r)}): ${done.length} account(s) · ${crafted} crafted · ${equipped} put on · ${short} short of materials · ${errors} error(s)` });
+  return results;
+};
+
+EquipmentService.prototype.batchStarterEnhance = async function batchStarterEnhance({ accountIds = [], rarity, target } = {}) {
+  const r = String(rarity || '').toUpperCase();
+  if (!RARITIES.includes(r)) throw new Error('Choose the quality.');
+  const goal = Math.floor(Number(target));
+  if (!(goal >= 1 && goal <= MAX_ENHANCE_LEVEL)) throw new Error('Enter a target.');
+  this.activity.add({ level: 'info', accountId: null, accountName: '', taskName: 'Equipment', code: 'eq.starEnhStart', params: { rarity: titleCase(r), target: goal, accounts: accountIds.length }, message: `First five enhance: ${titleCase(r)} and up to +${goal} on ${accountIds.length} account(s)` });
+  const results = await this._batchEach('starEnhance', accountIds, 'enhance', (eq, signal) => eq._starterEnhance(r, goal, signal));
+  const done = results.filter(x => x.result === 'done');
+  const pieces = done.reduce((n, x) => n + (x.pieces || 0), 0);
+  const reached = done.reduce((n, x) => n + (x.reached || 0), 0);
+  const stoneOut = done.filter(x => x.stoneOut?.length).length;
+  const errors = results.filter(x => x.result === 'error').length;
+  this.activity.add({ level: errors ? 'warning' : 'success', accountId: null, accountName: '', taskName: 'Equipment', code: 'eq.starEnhDone', params: { target: goal, accounts: done.length, pieces, reached, stoneOut, errors }, message: `First five enhance +${goal}: ${done.length} account(s) · ${reached}/${pieces} piece(s) at +${goal} · stones ran out on ${stoneOut} · ${errors} error(s)` });
+  return results;
+};
+
+module.exports = { EquipmentService, outfitPlan, outfitNeed, starterEnhanceOrder, gearScore, enhanceStoneCost, stonesToClimb, MAX_ENHANCE_LEVEL, materialSummary, gearRows, recipeRows, collectionRows, planCollection, rosterRows, materialPlan, dismantlePick, RARITIES };

@@ -218,7 +218,7 @@ class TkTransferService {
       const resume = await this.pauseAccounts([id]).catch(() => null);
       if (resume) this._resumes.set(id, resume);
     }
-    const c = await TradeGameAccount.open({ account: this._account(id), sessions: this.sessions, createSocket: this.createSocket, signal });
+    const c = await TradeGameAccount.open({ owner: 'TK Transfer', account: this._account(id), sessions: this.sessions, createSocket: this.createSocket, signal });
     conns.set(id, c);
     this._row(id, { status: 'ready' });
     return c;

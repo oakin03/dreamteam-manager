@@ -105,7 +105,7 @@ class DraftService {
   _withPrices(drafted) {
     if (!this.priceOf) return drafted;
     const out = {};
-    for (const [id, rows] of Object.entries(drafted)) out[id] = rows.map(r => { let s = null; try { s = this.priceOf(r, id); } catch {} return s?.price ? { ...r, suggest: { price: s.price, currency: s.currency } } : r; });
+    for (const [id, rows] of Object.entries(drafted)) out[id] = rows.map(r => { let s = null; try { s = this.priceOf(r, id); } catch {} return s?.price ? { ...r, suggest: { price: s.price, currency: s.currency, ...(s.isDefault ? { isDefault: true } : {}) } } : r; });
     return out;
   }
 
@@ -491,7 +491,7 @@ class DraftService {
     if (!account) throw new Error('Account not found.');
     const ids = [...new Set(playerIds || [])];
     if (!ids.length) throw new Error('Player not found.');
-    const t = await TradeGameAccount.open({ account, sessions: this.sessions, createSocket: this.createSocket });
+    const t = await TradeGameAccount.open({ owner: 'Draft', account, sessions: this.sessions, createSocket: this.createSocket });
     const gone = [];
     let failed = null;
     try {
@@ -515,7 +515,7 @@ class DraftService {
   // gives nothing back and pays their salary. Checked on the receiver's roster.
   async _give(fromId, toAccount, to, ids) {
     const from = this._accounts().find(a => a.id === fromId);
-    const s = await TradeGameAccount.open({ account: from, sessions: this.sessions, createSocket: this.createSocket });
+    const s = await TradeGameAccount.open({ owner: 'Draft', account: from, sessions: this.sessions, createSocket: this.createSocket });
     let roomId = null;
     try {
       const password = String(Math.floor(100000 + Math.random() * 900000));
@@ -561,7 +561,7 @@ class DraftService {
     if (spenderId !== accountId) {
       const sp = this._accounts().find(a => a.id === spenderId);
       if (!sp) throw new Error('Account not found.');
-      const t = await TradeGameAccount.open({ account: sp, sessions: this.sessions, createSocket: this.createSocket });
+      const t = await TradeGameAccount.open({ owner: 'Draft', account: sp, sessions: this.sessions, createSocket: this.createSocket });
       try { await this._give(accountId, sp, t, ids); } finally { t.leave?.(); t.close(); }
       this._dropDrafted(accountId, ids);
       this.addRows(spenderId, rows.map(r => ({ ...r, from: this._name(accountId) })));
@@ -593,7 +593,7 @@ class DraftService {
     if (!side || !main) throw new Error('Account not found.');
     let ids = [...new Set(playerIds || [])].filter(id => (this._drafted()[accountId] || []).some(r => r.id === id));
     if (!ids.length) return this.snapshot(); // nothing left on the list (handled by hand)
-    const m = await TradeGameAccount.open({ account: main, sessions: this.sessions, createSocket: this.createSocket });
+    const m = await TradeGameAccount.open({ owner: 'Draft', account: main, sessions: this.sessions, createSocket: this.createSocket });
     const s = null, roomId = null;
     let names = '';
     try {

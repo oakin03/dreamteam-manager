@@ -18,6 +18,8 @@ const LABELS_EN = {
   rounds: '{n} rounds', cheers: '{n} cheers sent', cardsOpened: '{n} cards opened', itemsUsed: '{n} items used', toSpender: '{n} sent to a spender',
   parked: '{n} own copies parked', restored: '{n} restored', fillerTaken: '{n} fillers taken', healedLineups: '{n} lineups cleared of injured',
   injBlocked: '{n} accounts blocked by injuries', kicked: '{n} sessions taken over', tourWon: '{n} tournament matches won', tourLost: '{n} tournament matches lost',
+  stoneShort: '{n} jobs went on until the stones ran out', towerGivenUp: '{n} towers given up after losses in a row',
+  arenaStopped: '{n} accounts stopped after losses in a row', cfTurnFailed: '{n} account turns failed (tried again)',
   healed: '{n} healed with Anesthesia', swapped: '{n} injured swapped out', restoredLineup: '{n} back in the lineup', injuredListed: '{n} injured listed'
 };
 
@@ -50,14 +52,19 @@ const BATCH_MAP = {
   'inj.needsHelp': { fail: () => 'no healthy bench player', who: () => '' }, 'inj.replaceFailed': FAIL, 'inj.swapFailed': FAIL, 'inj.leaveFailed': failP,
   'inj.healFailed': failP, 'inj.slotFillFailed': FAIL, 'inj.lineupFailed': FAIL, 'inj.slotNoBench': { fail: () => 'no healthy bench player', who: () => '' },
   'inj.friendWindow': true, 'inj.noReplacement': true, 'inj.inMatch': true, 'inj.rosterFull': true, 'inj.viewOpened': true,
-  'os.parked': 'parked', 'os.restored': 'restored', 'os.fillerTaken': 'fillerTaken',
+  'os.parked': 'parked', 'os.restored': 'restored', 'os.fillerTaken': 'fillerTaken', 'os.fillerFired': true,
   // Synthesis, Trading Hall steps, tournament live, game sessions
   'sy.ok': 'synthesized', 'sy.fail': { fail: p => p.message || 'failed', who: () => '' }, 'sy.wait': true, 'sy.maxedNoTeam': true,
   'th.progress': true, 'th.listingsListed': true, 'th.listingsDone': true, 'th.baseListed': true, 'th.baseDone': true, 'th.priceStop': true,
   'tl.won': 'tourWon', 'tl.lost': 'tourLost', 'st.updated': true,
-  'gs.kicked': 'kicked', 'gs.kickedByGame': 'kicked'
+  'gs.kicked': 'kicked', 'gs.kickedByGame': 'kicked',
+  // user 2026-12-11: expected stops, one line per run instead of one per account
+  'eq.prepareShort': 'stoneShort', 'eq.noStone': 'stoneShort', 'eq.stoneOut': 'stoneShort',
+  'tw.towerStopped': 'towerGivenUp', 'sa.stopLimit': 'arenaStopped',
+  'mk.relistOwned': failP, 'mk.relistRemoveFailed': failP,
+  'cf.turnFailedAgain': 'cfTurnFailed'
 };
-const FLUSH_RE = /\.\w*(done|stopped|finished)$/i;
+const FLUSH_RE = /\.\w*(done|stopped|finished|summary)$/i;
 const MAX_NAMES = 5;
 const MAX_REASON = 90;
 

@@ -208,7 +208,9 @@ class AutoDraftService {
 
   // free accounts for a room: chosen, attempts left, fit the level, in no room, not used by Auto
   // Trade, roster not full. `lv30`: 'only' Lv30+ accounts, 'first' or 'last' (Lv30 included).
-  async _free(slot, n, { lv30 = 'last', not = [], dummy = null } = {}) {
+  // `takes`: role players no account in the room can take (they own them); while some are left, an
+  // account joins only when it does not own one of them (that one is then counted as taken)
+  async _free(slot, n, { lv30 = 'last', not = [], dummy = null, takes = null } = {}) {
     const out = [];
     if (n <= 0) return out;
     const hi = id => (this._level(id) || 0) >= 30;
@@ -221,7 +223,13 @@ class AutoDraftService {
       const rosters = await Promise.all(chunk.map(id => this._roster(id).catch(() => null)));
       chunk.forEach((id, k) => {
         if (!rosters[k] || rosters[k].total >= ROSTER_MAX) { if (rosters[k] && this.run.accounts[id]) this.run.accounts[id].state = 'rosterFull'; return; }
-        if (out.length < n && !this.reserved.has(id)) out.push(id);
+        if (out.length >= n || this.reserved.has(id)) return;
+        if (takes?.length) {
+          const k2 = takes.findIndex(pid => !rosters[k].ids.has(pid));
+          if (k2 < 0) return;
+          takes.splice(k2, 1);
+        }
+        out.push(id);
       });
     }
     return out;
@@ -313,12 +321,21 @@ class AutoDraftService {
     const hiIn = others.filter(a => (this._level(a) || 0) >= 30).length;
     const hiNeed = stok ? Math.max(0, Math.min(stok, Math.max(counted, 1)) - hiIn) : 0;
     // a Dummy scout on its own path does not take a role player: the role players bring N others
-    const extra = Math.max(0, Math.min(seats, Math.max(counted - others.length, hiNeed)));
+    // Draft never signs a player the account already has: each role player is matched to an account
+    // of ours in the room that does not own him; the ones left bring an account each
+    const free = new Set(others);
+    const takes = [];
+    for (const w of wanted) {
+      if (cfg.stokOnly && !this._isStok(w.role)) continue;
+      const a = [...free].find(x => !this._owns(x, w.p.id));
+      if (a) free.delete(a); else takes.push(w.p.id);
+    }
+    const extra = Math.max(0, Math.min(seats, Math.max(takes.length, hiNeed)));
     // the pricey players without a role bring as many own-path Dummy accounts
     const roleIds = new Set(wanted.map(w => w.p.id));
     const pricey = this._pricey(players).filter(p => !roleIds.has(p.id)).length;
     const dummyExtra = cfg.dummyMode === 'normal' ? 0 : Math.max(0, Math.min(seats - extra, pricey - dummies.length));
-    return { counted, stok, extra, hiNeed: Math.min(hiNeed, extra), pricey, dummyExtra };
+    return { counted, stok, extra, hiNeed: Math.min(hiNeed, extra), pricey, dummyExtra, takes };
   }
 
   async _syncRooms() {
@@ -330,14 +347,17 @@ class AutoDraftService {
       if (!room.extrasDone && !room.filling && room.ours.length && (live.players || []).length) {
         room.extrasDone = true;
         const seats = ROOM_SIZE - Math.max((live.users || []).length, room.ours.length);
+        // the rosters of our accounts in the room first: a player one already has needs another account
+        await Promise.all(room.ours.map(a => this._roster(a).catch(() => null)));
         const plan = this._extrasPlan(room, live.players, seats);
         room.rolePlayers = plan.counted;
         this._log('info', 'ad.pool', { slot: room.slot, count: plan.counted, extra: plan.extra + plan.dummyExtra, pricey: plan.pricey }, `Room ${room.slot}: ${plan.counted} player(s) with a role${plan.pricey ? ` · ${plan.pricey} for Dummy` : ''} · ${plan.extra + plan.dummyExtra} more account(s) join`, room.scout);
         if (live.started || plan.extra + plan.dummyExtra <= 0) continue;
         const own = this.config().dummyMode !== 'normal';
-        const hi = await this._free(room.slot, plan.hiNeed, { lv30: 'only', dummy: own ? false : null });
+        const takes = [...plan.takes];
+        const hi = await this._free(room.slot, plan.hiNeed, { lv30: 'only', dummy: own ? false : null, takes });
         hi.forEach(id => this.reserved.add(id));
-        const rest = await this._free(room.slot, plan.extra - hi.length, { lv30: 'last', not: hi, dummy: own ? false : null });
+        const rest = await this._free(room.slot, plan.extra - hi.length, { lv30: 'last', not: hi, dummy: own ? false : null, takes });
         rest.forEach(id => this.reserved.add(id));
         const dum = own ? await this._free(room.slot, plan.dummyExtra, { lv30: 'last', not: [...hi, ...rest], dummy: true }) : [];
         dum.forEach(id => this.reserved.add(id));

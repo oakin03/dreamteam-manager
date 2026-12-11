@@ -28,7 +28,9 @@ const MAKE_RETRY_MS = [5000, 10000, 20000, 40000, 60000]; // a refused Make (no 
 const PARALLEL_MAX = 20;
 const PARALLEL_DEFAULT = 10;
 const TURN_GAP_MS = 10 * 60 * 1000;   // an exhausted account looks again at the latest after this
-const FINISH_STALL_MS = 10 * 60 * 1000; // a finish that moves nothing for this long stops with a warning
+const FINISH_STALL_MS = 10 * 60 * 1000;
+// a lost connection (the target's, most of the time): the target is checked after such a turn failure
+const CONN_LOST_RE = /signed in elsewhere|closed this connection|socket disconnected|no reply to|no joinedRoomData|no tradeRoomList|connection timed out|not logged in/i; // a finish that moves nothing for this long stops with a warning
 const FRIEND_SEEN_MS = 10 * 60 * 1000; // a friend's board read empty is read again after this
 const ACCEPT_WAIT_MS = 7000;
 const ACCEPT_TRIES = 3;
@@ -226,18 +228,50 @@ class CardFactoryService {
   }
 
   // ---------- connections ----------
+  // one opening per account at a time: callers at the same moment share it
   async _open(id, signal) {
     if (this.conns.has(id)) return this.conns.get(id);
+    this._opening ||= new Map();
+    if (!this._opening.has(id)) this._opening.set(id, this._openNow(id, signal).finally(() => this._opening.delete(id)));
+    return this._opening.get(id);
+  }
+  async _openNow(id, signal) {
     const account = this._accounts().find(a => a.id === id);
     if (!account) throw new Error('Account not found.');
     if (this.pauseAccount && !this.resumers.has(id)) {
       const resume = await this.pauseAccount(id, 'Kart Fabrikası').catch(() => null);
       if (resume) this.resumers.set(id, resume);
     }
-    const conn = await TradeGameAccount.open({ account, sessions: this.sessions, createSocket: this.createSocket, signal });
+    const conn = await TradeGameAccount.open({ owner: 'Kart Fabrikası', account, sessions: this.sessions, createSocket: this.createSocket, signal });
     conn.onWait = (event, sec, message) => this._log('warning', 'gameWait', { event, sec, error: message ? ' · ' + message : '' }, `The game asks to wait ${sec} s (${event})`, id);
     this.conns.set(id, conn);
     return conn;
+  }
+  // The target's connection died (the game restarted, a sign-in elsewhere): every side's trade then
+  // failed turn after turn until the run was restarted by hand (2026-12-08 04:16-05:22: 12 865 failed
+  // turns on 1000 accounts; "No joinedRoomData" on side after side, 22 s apart). After such a failure
+  // the target is asked once (one check at a time, at most every 30 s); a dead one is signed in again.
+  async _checkTarget(signal) {
+    const tid = this.data.run?.config?.targetId;
+    if (!tid || !this.conns.has(tid)) return;
+    if (this._targetCheck) return this._targetCheck;
+    if (this.now() - (this._targetCheckedAt || 0) < 30000) return;
+    this._targetCheck = (async () => {
+      const conn = this.conns.get(tid);
+      let timer = null;
+      const ok = await Promise.race([conn.funds().then(() => true, () => false), new Promise(r => { timer = setTimeout(() => r(false), 15000); })]);
+      clearTimeout(timer);
+      this._targetCheckedAt = this.now();
+      if (ok || this.conns.get(tid) !== conn) return;
+      await this.targetLock.run(async () => {
+        if (this.conns.get(tid) !== conn) return;
+        this._close(tid);
+        this.sessions.invalidate?.(tid);
+        await this._open(tid, signal);
+        this._log('warning', 'targetReopened', {}, 'The target account lost its connection · signed in again', tid);
+      });
+    })().finally(() => { this._targetCheck = null; });
+    return this._targetCheck;
   }
   _resume(id) { const r = this.resumers.get(id); if (!r) return; this.resumers.delete(id); Promise.resolve().then(r).catch(() => {}); }
   _close(id) { const c = this.conns.get(id); if (c) { try { c.close(); } catch {} this.conns.delete(id); } }
@@ -284,10 +318,17 @@ class CardFactoryService {
           readyAt.set(id, this.now() + (wait ?? TURN_GAP_MS));
         } catch (error) {
           if (error?.name === 'AbortError' || error?.factoryStop) throw error;
-          this._log('warning', 'turnFailed', { error: error.message }, `Turn failed: ${error.message}`, id);
+          // the same failure on many accounts is written once per 10 minutes, the rest only counted
+          // (2026-12-08: 12 865 "Signed in elsewhere" lines in 48 minutes)
+          const key = String(error.message).replace(/\d+/g, '#');
+          const seen = (this._failSeen ||= new Map());
+          const first = this.now() - (seen.get(key) || 0) > 10 * 60 * 1000;
+          if (first) seen.set(key, this.now());
+          this._log('warning', first ? 'turnFailed' : 'turnFailedAgain', { error: error.message }, `Turn failed: ${error.message}`, id);
           this._row(id, { status: 'error', note: error.message });
           readyAt.set(id, this.now() + 2 * 60 * 1000);
           if (id !== cfg.targetId) this._close(id);
+          if (CONN_LOST_RE.test(error.message)) await this._checkTarget(signal).catch(() => {});
         } finally { busy.delete(id); }
       }
     };
@@ -439,10 +480,11 @@ class CardFactoryService {
 
   async _sideTurn(id, signal) {
     this._row(id, { status: 'opening', note: null });
-    await this._open(id, signal);
+    // the connection it opened (2026-12-06/07: 736 "reading 'roster'" on 540 accounts: it was read back
+    // from the map after another opening of the same account had replaced or closed it)
+    const conn = await this._open(id, signal);
     try {
       // what this side still holds (an earlier turn / run): it must still be in its roster
-      const conn = this.conns.get(id);
       const roster = R.rosterOf(await conn.roster());
       this.data.holds[id] = (this.data.holds[id] || []).filter(p => roster.ids.has(p.id));
       // a trade of 5 when it can (user 2026-12-06): players left from before wait at the start of the
@@ -609,8 +651,8 @@ class CardFactoryService {
   // one trade room: the side is the host and gives `players`, the target joins and gives nothing
   async _trade(sideId, players, signal) {
     const cfg = this.data.run.config;
-    const target = this.conns.get(cfg.targetId);
-    const side = this.conns.get(sideId);
+    const target = this.conns.get(cfg.targetId) || await this._open(cfg.targetId, signal);
+    const side = this.conns.get(sideId) || await this._open(sideId, signal);
     // the room details entered on the Auto Trade page, read now; own details only when none were entered
     let at = null;
     try { at = this.roomDetails?.() || null; } catch {}

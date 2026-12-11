@@ -403,3 +403,25 @@ test('our accounts whose role is not chosen are not read as a friend\'s Scout', 
   h.friendsBy = new Map([['w', new Set(['uk', 'stranger'])]]);
   assert.deepEqual([...h._owners()].sort(), ['stranger', 'uw']);
 });
+
+// user 2026-12-11: friend Scout windows opening together all chose the same buyer (Main), each saw
+// room on the same old read and the game took them all (4-5 over a full bench): one signing at a time
+// per buyer, each on a fresh read of its roster
+test('Scout Avcısı: signings of one buyer go one at a time on a fresh roster read; a full bench takes no more', async () => {
+  const { ScoutHunter } = require('../src/main/services/scout-hunter.cjs');
+  const accounts = [{ id: 'm', name: 'Main', role: 'side' }];
+  const profile = { accounts: { m: { userId: 'um' } } };
+  const h = new ScoutHunter({ store: { getAccounts: () => accounts, getAccountProfile: () => profile, getSettings: () => ({}), saveSettings() {} }, activity: { add() {}, tally() {} }, sessions: {}, friendNet: {}, roleOf: () => 'side' });
+  let total = 9; const signed = [];
+  h._data = () => ({ workRoles: ['side'], watch: [], waiting: [] });
+  h._workIds = () => accounts;
+  h._accountOfUser = u => (u === 'um' ? 'm' : null);
+  h.friendsBy = new Map();
+  h._stats = async ids => new Map(ids.map(id => [id, { funds: 1000, total, ids: new Set() }]));
+  h._warn = () => {};
+  h._buyAndList = async f => { await new Promise(r => setTimeout(r, 20)); total++; signed.push(f.agent.id); };
+  const find = i => ({ ownerUser: 'um', renew: 1, inWindow: true, agent: { id: 'p' + i, name: 'P' + i, baseSalary: 10 }, watch: { playerId: 'w' } });
+  await Promise.all([1, 2, 3, 4, 5].map(i => h._handle(find(i))));
+  assert.equal(total, 11, 'the roster stops at 11');
+  assert.equal(signed.length, 2);
+});
