@@ -46,7 +46,7 @@ function useSaved(state, key, defaults) {
 export default function AutoPlayStopBar({ state, t }) {
   const x = TEXT[t.lang] || TEXT.en;
   const [stop, saveStop] = useSaved(state, 'autoPlayStop', { enabled: false, stopAt: '14:55', resumeEnabled: false, resumeAt: '16:00' });
-  const [tn, saveTn] = useSaved(state, 'dailyTournament', { enabled: true, at: '15:48' });
+  const [tn, saveTn] = useSaved(state, 'dailyTournament', { enabled: true, at: '15:48' }); // @strip(match)
   const [pvp, savePvp] = useSaved(state, 'dailyPvp', { enabled: true, at: '05:01' });
   const st = state.settings?.autoPlayStopState || {};
   const today = trToday();
@@ -61,10 +61,11 @@ export default function AutoPlayStopBar({ state, t }) {
   };
   return <div className="panel ap-plan">
     <div className="ap-plan-head"><b>{x.plan}</b><span>{x.planHint}</span></div>
-    <div className="ap-plan-grid">
+    <div className="ap-plan-grid">{/* @strip(match) */}
+    {/*@only(match) <div className="ap-plan-grid two"> */}
       <PlanColumn on={stop.enabled} onToggle={() => saveStop({ enabled: !stop.enabled })} title={x.enable} time={stop.stopAt} onTime={v => saveStop({ stopAt: v })} sub={stopSub} hint={x.hint}
         extra={<label className="ap-plan-resume"><input type="checkbox" disabled={!stop.enabled} checked={stop.resumeEnabled} onChange={e => saveStop({ resumeEnabled: e.target.checked })} /><span>{x.resume}</span><input type="time" disabled={!stop.enabled || !stop.resumeEnabled} value={stop.resumeAt} onChange={e => saveStop({ resumeAt: e.target.value })} /></label>} />
-      <PlanColumn on={tn.enabled} onToggle={() => saveTn({ enabled: !tn.enabled })} title={x.tnEnable} time={tn.at} onTime={v => saveTn({ at: v })} sub={lineSub(tn, 'dailyTournamentState', x.tnNext, 'tournamentAccountIds')} hint={x.tnHint} />
+      <PlanColumn on={tn.enabled} onToggle={() => saveTn({ enabled: !tn.enabled })} title={x.tnEnable} time={tn.at} onTime={v => saveTn({ at: v })} sub={lineSub(tn, 'dailyTournamentState', x.tnNext, 'tournamentAccountIds')} hint={x.tnHint} />{/* @strip(match) */}
       <PlanColumn on={pvp.enabled} onToggle={() => savePvp({ enabled: !pvp.enabled })} title={x.pvpEnable} time={pvp.at} onTime={v => savePvp({ at: v })} sub={lineSub(pvp, 'dailyPvpState', x.pvpNext, 'pvpAccountIds')} hint={x.pvpHint} />
     </div>
   </div>;

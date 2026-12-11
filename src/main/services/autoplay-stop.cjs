@@ -34,7 +34,7 @@ class AutoPlayStop {
   _cfg() { return { enabled: false, stopAt: '14:55', resumeEnabled: false, resumeAt: '16:00', ...(this.store.getSettings().autoPlayStop || {}) }; }
   _state() { return { stopDate: null, resumeDate: null, stopped: [], ...(this.store.getSettings().autoPlayStopState || {}) }; }
   _save(state) { this.store.saveSettings({ ...this.store.getSettings(), autoPlayStopState: state }); this.onChanged?.(); }
-  _tnCfg() { return { enabled: true, at: '15:48', ...(this.store.getSettings().dailyTournament || {}) }; }
+  _tnCfg() { return { enabled: true, at: '15:48', ...(this.store.getSettings().dailyTournament || {}) }; } // @strip(match)
   _pvpCfg() { return { enabled: true, at: '05:01', ...(this.store.getSettings().dailyPvp || {}) }; }
 
   // A daily line (tournament registration, PVP): independent of the Auto Play stop
@@ -53,13 +53,13 @@ class AutoPlayStop {
     }
     this.onChanged?.();
   }
-  tickTournament() { return this._dailyLine({ cfg: this._tnCfg(), stateKey: 'dailyTournamentState', start: this.scheduleTournament, code: 'ap.dailyTournament', label: 'tournament registration' }); }
+  tickTournament() { return this._dailyLine({ cfg: this._tnCfg(), stateKey: 'dailyTournamentState', start: this.scheduleTournament, code: 'ap.dailyTournament', label: 'tournament registration' }); } // @strip(match)
   tickPvp() { return this._dailyLine({ cfg: this._pvpCfg(), stateKey: 'dailyPvpState', start: this.schedulePvp, code: 'ap.dailyPvp', label: 'PVP' }); }
 
   _log(level, code, params, message) { this.activity.add({ level, accountId: null, accountName: '', taskName: 'Auto Play', code, params, message }); }
 
   async tick() {
-    await this.tickTournament().catch(() => {});
+    await this.tickTournament().catch(() => {}); // @strip(match)
     await this.tickPvp().catch(() => {});
     const cfg = this._cfg();
     const clock = trClock(this.now());

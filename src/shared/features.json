@@ -13,6 +13,22 @@
       "tournamentExtras",
       "dailyPlan",
       "signup"
+    ],
+    "match": [
+      "licenses",
+      "social",
+      "autotrade",
+      "cardfactory",
+      "autobuy",
+      "hunter",
+      "office",
+      "tournament",
+      "tktransfer",
+      "players",
+      "draft",
+      "equipment",
+      "market",
+      "trade"
     ]
   }
 }

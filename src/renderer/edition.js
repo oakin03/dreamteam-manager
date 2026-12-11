@@ -9,6 +9,7 @@ export const isFull = EDITION === 'full';
 export const isPro = EDITION === 'pro';
 export const isBasic = EDITION === 'basic';
 export const isCards = EDITION === 'cards';
+export const isMatch = EDITION === 'match';
 
 const EXCLUDED = new Set((features.excludedByEdition && features.excludedByEdition[EDITION]) || []);
 

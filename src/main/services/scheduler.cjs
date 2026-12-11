@@ -1,9 +1,9 @@
 // Built-in tasks that are not task plugins; a service runs them.
 // id -> name; the runner is attached with registerBuiltin().
 const BUILTIN_TASKS = {
-  'tournament-register': { name: 'Turnuva kaydı / Tournament registration' },
-  'market-claim': { name: 'Pazar: satışları topla / Market: claim sales' },
-  'market-relist': { name: 'Pazar: dünkü ilanları tekrar listele / Market: relist yesterday\'s listings' },
+  'tournament-register': { name: 'Turnuva kaydı / Tournament registration' }, // @strip(match)
+  'market-claim': { name: 'Pazar: satışları topla / Market: claim sales' }, // @strip(match)
+  'market-relist': { name: 'Pazar: dünkü ilanları tekrar listele / Market: relist yesterday\'s listings' }, // @strip(match)
   'pvp-arena': { name: 'PVP Arena' },
   'goup': { name: 'Go-up' }
 };

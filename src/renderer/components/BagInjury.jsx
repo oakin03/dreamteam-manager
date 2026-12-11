@@ -74,6 +74,10 @@ const TEXT = {
   },
   get fil() { return filOf(this.en); }
 };
+//@only(match) Object.assign(TEXT.tr, { rpHint: 'Hesabın kendi Scout\u2019undan, arkadaşlarının ve diğer hesaplarımızın Scout\u2019larından o mevkide oynayan, sağlam ve maaş tavanına sığan en pahalı (en iyi) oyuncu alınır; sakat oyuncunun maaşı tavandan düşülür. Sadece TK harcanır: APK / TIX, Scout yenileme ve Anestezi kullanılmaz. Uygun oyuncu yoksa yedekle değiştirilir. Maçta olan hesaplara dokunulmaz.', dcHint: 'Her sakat oyuncu için ne yapılacağını satırda seç: kov ya da hiçbir şey yapma. İlk beşteki sakat için yerine yeni oyuncu alınır (kendi Scout\u2019u önce; arkadaş Scout\u2019ları yalnızca yenilenmeye son 10 dakika kala alınabilir), yedekteki sakat doğrudan kovulur. Toplu kural düğmeleri seçili satırlara (seçili yoksa hepsine) uygulanır.', pkHint: 'Yerine yeni oyuncu alınan sakatlar 999999 TIX\u2019ten pazarda bekler; oyunda kovabilir ya da tekrar listeleyebilirsin. “Listeden çıkar” yalnızca bu tablodan siler.' });
+//@only(match) Object.assign(TEXT.en, { rpHint: 'The most expensive (best) healthy player for that position that fits the salary cap is signed from the account\u2019s own Scout, its friends\u2019 and our other accounts\u2019 Scouts; the injured player\u2019s salary is taken off the cap. Only TK is spent: no APK / TIX, no Scout refresh, no Anesthesia. With no fitting player a bench player is swapped in. Accounts in a match are not touched.', dcHint: 'Pick what happens to each injured player on its row: fire it or do nothing. An injured starter gets a new player in its place (own Scout first; friend Scouts can only be signed in the last 10 minutes before they reset); an injured bench player is just fired. The rule buttons apply to the ticked rows (all rows when none is ticked).', pkHint: 'Injured players that were replaced wait on the market at 999999 TIX; you can fire them or list them again in the game. “Remove from the list” only takes them off this table.' });
+//@only(match) TEXT.tr.how = TEXT.tr.how.map(l => (l.startsWith('Karar tablosu:') ? 'Karar tablosu: her sakat oyuncu için satırda kov / hiçbir şey seç (değer, maaş ve Base satırda görünür). "Hepsi → kov" gibi toplu düğmeler seçili satırlara (seçili yoksa hepsine) uygulanır. "Kararları uygula" ilk beşteki sakatın yerine yeni oyuncu alır (kendi Scout\u2019u önce; arkadaş Scout\u2019u yalnızca yenilenmeden önceki son 10 dakikada alınabilir, değilse kayda "pencere açılınca" yazılır ve yedekle değiştirme denenir), yedekteki sakatı doğrudan kovar.' : l));
+//@only(match) TEXT.en.how = TEXT.en.how.map(l => (l.startsWith('Decision table:') ? 'Decision table: pick fire / nothing on each injured player\'s row (value, salary and Base are shown). Buttons like "All → fire" apply to the ticked rows (all when none is ticked). "Apply decisions" signs a new player for an injured starter (own Scout first; a friend\'s Scout can only be signed in the last 10 minutes before it resets, otherwise the log says so and the bench swap is tried), and fires an injured bench player directly.' : l));
 
 const GRADES = ['D-', 'D', 'D+', 'C-', 'C', 'C+', 'B-', 'B', 'B+', 'A-', 'A', 'A+', 'S-', 'S', 'S+'];
 const gradeIdx = g => GRADES.indexOf(String(g || '').trim());
@@ -91,8 +95,9 @@ const InjRow = memo(function InjRow({ r, picked, canPick, act, onPick, onAct, x,
     <td className="num">{nf(r.value)}</td>
     <td className="num">{nf(r.salary)}</td>
     <td className="num">{nf(r.base)}</td>
-    <td className="num">{r.listPrice ? `${nf(r.listPrice)} ${r.listCur || ''}` : <span className="muted-text">{x.dcNoPrice}</span>}</td>
-    <td>{r.hurt ? <select value={act} onChange={e => onAct(r.key, e.target.value)}><option value="none">{x.dcNone}</option><option value="list">{x.dcList}</option><option value="fire">{x.dcFire}</option></select> : <span className="muted-text">—</span>}</td>
+    <td className="num">{r.listPrice ? `${nf(r.listPrice)} ${r.listCur || ''}` : <span className="muted-text">{x.dcNoPrice}</span>}</td>{/* @strip(match) */}
+    <td>{r.hurt ? <select value={act} onChange={e => onAct(r.key, e.target.value)}><option value="none">{x.dcNone}</option><option value="list">{x.dcList}</option><option value="fire">{x.dcFire}</option></select> : <span className="muted-text">—</span>}</td>{/* @strip(match) */}
+    {/*@only(match) <td>{r.hurt ? <select value={act} onChange={e => onAct(r.key, e.target.value)}><option value="none">{x.dcNone}</option><option value="fire">{x.dcFire}</option></select> : <span className="muted-text">—</span>}</td> */}
   </tr>;
 });
 
@@ -114,7 +119,8 @@ export default function InjuryTab({ state, t, toast }) {
     // the page opened: the automatic replacement runs (when it is on)
     api.injury.pageOpen?.().catch(() => {});
   }, []);
-  const [rpAction, setRpAction] = useState(() => (['park', 'fire', 'list'].includes(st.injuredAction) ? st.injuredAction : 'park'));
+  const [rpAction, setRpAction] = useState(() => (['park', 'fire', 'list'].includes(st.injuredAction) ? st.injuredAction : 'park')); // @strip(match)
+  //@only(match) const [rpAction, setRpAction] = useState(() => (['park', 'fire'].includes(st.injuredAction) ? st.injuredAction : 'park'));
   const [rpBusy, setRpBusy] = useState(false);
   const parked = inj.parked || [];
   const [pkSel, setPkSel] = useState(() => new Set());
@@ -221,17 +227,18 @@ export default function InjuryTab({ state, t, toast }) {
       <div className="modal-actions"><button className="btn ghost" onClick={() => setPicker(null)}>{x.cancel}</button><button className="btn primary" onClick={() => { const ids = [...picker]; set({ autoHeal: ids.length > 0, healAccounts: ids }); setPicker(null); }}>{x.save}</button></div>
     </div></div>}
 
-    {pkAsk && <div className="modal-backdrop" onClick={() => setPkAsk(false)}><div className="modal" style={{ maxWidth: 460 }} onClick={e => e.stopPropagation()}>
-      <p>{fill(x.pkFireAsk, { n: pkPicked.length })}</p>
-      <div className="modal-actions"><button className="btn ghost" onClick={() => setPkAsk(false)}>{x.cancel}</button><button className="btn danger-soft" autoFocus onClick={async () => { setPkAsk(false); try { pkDone(await api.injury.parkedFire(pkPicked), x.pkDoneFire); } catch (e) { toast(e.message, 'error'); } }}>{x.pkYes}</button></div>
-    </div></div>}
+    {pkAsk && <div className="modal-backdrop" onClick={() => setPkAsk(false)}><div className="modal" style={{ maxWidth: 460 }} onClick={e => e.stopPropagation()}>{/* @strip(match) */}
+      <p>{fill(x.pkFireAsk, { n: pkPicked.length })}</p>{/* @strip(match) */}
+      <div className="modal-actions"><button className="btn ghost" onClick={() => setPkAsk(false)}>{x.cancel}</button><button className="btn danger-soft" autoFocus onClick={async () => { setPkAsk(false); try { pkDone(await api.injury.parkedFire(pkPicked), x.pkDoneFire); } catch (e) { toast(e.message, 'error'); } }}>{x.pkYes}</button></div>{/* @strip(match) */}
+    </div></div>}{/* @strip(match) */}
 
     <div className="panel inj-replace">
       <div className="inj-replace-head"><b>{x.rpTitle}</b><span className="sp" />
         <label className={`ad-switch ${st.replaceAuto ? 'on' : ''}`} title={x.rpAutoHint}><input type="checkbox" checked={Boolean(st.replaceAuto)} onChange={e => set({ replaceAuto: e.target.checked })} /><i /><span><b>{x.rpAuto}</b></span></label></div>
       <small className="muted-text">{x.rpHint}</small>
       {st.replaceAuto && <small className="muted-text">{x.rpAutoHint}</small>}
-      <div className="inj-replace-row"><label className="check-row">{x.rpAction} <select value={rpAction} onChange={e => setRpAction(e.target.value)}><option value="park">{x.rpPark}</option><option value="fire">{x.rpFire}</option><option value="list">{x.rpList}</option></select></label>
+      <div className="inj-replace-row"><label className="check-row">{x.rpAction} <select value={rpAction} onChange={e => setRpAction(e.target.value)}><option value="park">{x.rpPark}</option><option value="fire">{x.rpFire}</option><option value="list">{x.rpList}</option></select></label>{/* @strip(match) */}
+      {/*@only(match) <div className="inj-replace-row"><label className="check-row">{x.rpAction} <select value={rpAction} onChange={e => setRpAction(e.target.value)}><option value="park">{x.rpPark}</option><option value="fire">{x.rpFire}</option></select></label> */}
         <button className="btn primary" disabled={rpBusy || !rpAccs.length} onClick={replace}>{rpBusy ? x.rpRunning : fill(x.rpRun, { n: rpAccs.length })}</button></div>
     </div>
 
@@ -239,10 +246,10 @@ export default function InjuryTab({ state, t, toast }) {
       <div className="inj-replace-head"><b>{x.pkTitle}</b> <small className="muted-text">{parked.length}</small><span className="sp" />
         {parked.length > 0 && <>
           <button className="chip" onClick={() => setPkSel(pkAll ? new Set() : new Set(parked.map(pkKey)))}>{pkAll ? x.clearSel : x.selAll}</button>
-          <button className="btn danger-soft small" disabled={!pkPicked.length} onClick={() => setPkAsk(true)}>{fill(x.pkFire, { n: pkPicked.length })}</button>
-          <label className="check-row">{x.pkPrice} <input className="eq-small" type="number" min="1" value={pkPrice} onChange={e => setPkPrice(e.target.value)} /></label>
-          <div className="currency-toggle">{['APK', 'TIX'].map(c => <button type="button" key={c} className={pkCur === c ? 'on' : ''} onClick={() => setPkCur(c)}>{c}</button>)}</div>
-          <button className="btn primary small" disabled={!pkPicked.length || !(Number(pkPrice) >= 1)} onClick={async () => { try { pkDone(await api.injury.parkedRelist(pkPicked, Number(pkPrice), pkCur), x.pkDoneRelist); } catch (e) { toast(e.message, 'error'); } }}>{fill(x.pkRelist, { n: pkPicked.length })}</button>
+          <button className="btn danger-soft small" disabled={!pkPicked.length} onClick={() => setPkAsk(true)}>{fill(x.pkFire, { n: pkPicked.length })}</button>{/* @strip(match) */}
+          <label className="check-row">{x.pkPrice} <input className="eq-small" type="number" min="1" value={pkPrice} onChange={e => setPkPrice(e.target.value)} /></label>{/* @strip(match) */}
+          <div className="currency-toggle">{['APK', 'TIX'].map(c => <button type="button" key={c} className={pkCur === c ? 'on' : ''} onClick={() => setPkCur(c)}>{c}</button>)}</div>{/* @strip(match) */}
+          <button className="btn primary small" disabled={!pkPicked.length || !(Number(pkPrice) >= 1)} onClick={async () => { try { pkDone(await api.injury.parkedRelist(pkPicked, Number(pkPrice), pkCur), x.pkDoneRelist); } catch (e) { toast(e.message, 'error'); } }}>{fill(x.pkRelist, { n: pkPicked.length })}</button>{/* @strip(match) */}
           <button className="btn ghost small" disabled={!pkPicked.length} onClick={() => api.injury.parkedDrop(pkPicked).then(() => setPkSel(new Set())).catch(e => toast(e.message, 'error'))}>{x.pkDrop}</button>
         </>}</div>
       <small className="muted-text">{x.pkHint}</small>
@@ -281,10 +288,10 @@ export default function InjuryTab({ state, t, toast }) {
       <div className="inj-replace-head"><b>{x.dcTitle}</b></div>
       <small className="muted-text">{x.dcHint}</small>
       <div className="inj-replace-row">
-        <label className="check-row">{x.dcMin} <select value={minGrade} onChange={e => setMinGrade(e.target.value)}>{GRADES.map(g => <option key={g} value={g}>{g}</option>)}</select></label>
-        <button className="chip" disabled={!ruleRows.length} onClick={() => rule1('fire')}>{fill(x.dcRule1, { g: minGrade })}</button>
-        <button className="chip" disabled={!ruleRows.length} onClick={() => rule1('none')}>{fill(x.dcRule2, { g: minGrade })}</button>
-        <button className="chip" disabled={!ruleRows.length} onClick={() => setRule(() => 'list')}>{x.dcAllList}</button>
+        <label className="check-row">{x.dcMin} <select value={minGrade} onChange={e => setMinGrade(e.target.value)}>{GRADES.map(g => <option key={g} value={g}>{g}</option>)}</select></label>{/* @strip(match) */}
+        <button className="chip" disabled={!ruleRows.length} onClick={() => rule1('fire')}>{fill(x.dcRule1, { g: minGrade })}</button>{/* @strip(match) */}
+        <button className="chip" disabled={!ruleRows.length} onClick={() => rule1('none')}>{fill(x.dcRule2, { g: minGrade })}</button>{/* @strip(match) */}
+        <button className="chip" disabled={!ruleRows.length} onClick={() => setRule(() => 'list')}>{x.dcAllList}</button>{/* @strip(match) */}
         <button className="chip" disabled={!ruleRows.length} onClick={() => setRule(() => 'fire')}>{x.dcAllFire}</button>
         <button className="chip" disabled={!ruleRows.length} onClick={() => setRule(() => 'none')}>{x.dcAllNone}</button>
         <span className="sp" />
@@ -302,7 +309,8 @@ export default function InjuryTab({ state, t, toast }) {
       <button className="btn primary" disabled={!picked.length} onClick={() => setAsk(true)}>{fill(x.healSel, { n: picked.length })}</button>
     </div>
     <div className="panel table-panel">{!Object.keys(inj.teams || {}).length ? <p className="muted-text">{x.notRead}</p> : !rows.length ? <p className="muted-text">{x.empty}</p> : <SortTable>
-      <thead><tr><th className="select-col" /><th>{x.account}</th><th>{x.player}</th><th>{x.role}</th><th>{x.status}</th><th>{x.anes}</th><th>{x.dcValue}</th><th>{x.dcSalary}</th><th>{x.dcBase}</th><th>{x.dcPrice}</th><th>{x.dcAct}</th></tr></thead>
+      <thead><tr><th className="select-col" /><th>{x.account}</th><th>{x.player}</th><th>{x.role}</th><th>{x.status}</th><th>{x.anes}</th><th>{x.dcValue}</th><th>{x.dcSalary}</th><th>{x.dcBase}</th><th>{x.dcPrice}</th><th>{x.dcAct}</th></tr></thead>{/* @strip(match) */}
+      {/*@only(match) <thead><tr><th className="select-col" /><th>{x.account}</th><th>{x.player}</th><th>{x.role}</th><th>{x.status}</th><th>{x.anes}</th><th>{x.dcValue}</th><th>{x.dcSalary}</th><th>{x.dcBase}</th><th>{x.dcAct}</th></tr></thead> */}
       <tbody>{grpInj(rowsAcc, r => <InjRow key={r.key} r={r} picked={sel.has(r.key)} canPick={can(r)} act={dec[r.key] || 'none'} onPick={toggle} onAct={onAct} x={x} accName={accName} blockedAcc={Boolean(inj.blocked?.[r.accountId])} healedAt={r.healedUntil ? new Date(r.healedUntil).toLocaleString() : ''} />, (g, { open, toggle }) => { const keys = g.accounts.filter(can).map(r => r.key); const on = keys.filter(k => sel.has(k)).length; return <tr key={g.key} className="grp-row">
         <td className="select-col"><input type="checkbox" disabled={!keys.length} checked={keys.length > 0 && on === keys.length} ref={el => { if (el) el.indeterminate = on > 0 && on < keys.length; }} onChange={() => setSel(prev => { const n = new Set(prev); if (on === keys.length) keys.forEach(k => n.delete(k)); else keys.forEach(k => n.add(k)); return n; })} aria-label={g.label} /></td>
         <td className="grp-name" onClick={toggle} colSpan={10}><i className="grp-arrow">{open ? '▾' : '▸'}</i><b>{g.label}</b> <small className="muted-text">{new Set(g.accounts.map(r => r.accountId)).size} · {g.accounts.filter(r => r.hurt).length} {x.injured}</small></td>

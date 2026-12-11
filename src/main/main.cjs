@@ -6,7 +6,11 @@ const crypto = require('crypto');
 // start (desktop shortcut, taskbar pin) brings the open window to the front.
 // The installed app uses the build's appId; the development build has its own id so Windows
 // never matches it with an old installer's shortcut (that showed the old name and icon).
-const APP_ID = app.isPackaged ? 'com.dreamteam.automator' : 'com.dreamteam.manager.dev';
+const APP_ID = app.isPackaged ? 'com.dreamteam.automator' : 'com.dreamteam.manager.dev'; // @strip(match)
+//@only(match) const APP_ID = app.isPackaged ? 'com.dreamteam.automator.match' : 'com.dreamteam.match.dev';
+// the window / tray / license window name (the Match and Cards edition has its own)
+const PRODUCT_NAME = 'DreamTeam Manager'; // @strip(match)
+//@only(match) const PRODUCT_NAME = 'DreamTeam Match and Cards';
 const ICON_PNG = path.join(__dirname, 'assets', 'icon.png');
 const ICON_ICO = path.join(__dirname, 'assets', 'icon.ico');
 const LAUNCHER = path.join(__dirname, '..', '..', 'scripts', 'DreamTeam Manager.vbs');
@@ -22,15 +26,15 @@ const { TaskRegistry } = require('./services/task-registry.cjs');
 const { BrowserService } = require('./services/browser-service.cjs');
 const { TaskEngine } = require('./services/task-engine.cjs');
 const { SchedulerService, BUILTIN_TASKS } = require('./services/scheduler.cjs'); // @strip(basic)
-const { ScoutService } = require('./services/scout-service.cjs');
-const { TradingHallService } = require('./services/trading-hall-service.cjs');
+const { ScoutService } = require('./services/scout-service.cjs'); // @strip(match)
+const { TradingHallService } = require('./services/trading-hall-service.cjs'); // @strip(match)
 const { DailyRewardService } = require('./services/daily-reward-service.cjs');
 const { GameEvents } = require('./services/game-events.cjs');
-const { SocialService } = require('./services/social-service.cjs');
+const { SocialService } = require('./services/social-service.cjs'); // @strip(match)
 const { AccountProfileService } = require('./services/account-profile-service.cjs');
 const { CardsService } = require('./services/cards-service.cjs');
-const { AutoTradeEngine } = require('./services/auto-trade-engine.cjs');
-const { CardFactoryService, CardFactoryMulti } = require('./services/card-factory-service.cjs');
+const { AutoTradeEngine } = require('./services/auto-trade-engine.cjs'); // @strip(match)
+const { CardFactoryService, CardFactoryMulti } = require('./services/card-factory-service.cjs'); // @strip(match)
 const { eachAtOnce } = require('./services/wide.cjs');
 // Auto Play is started on accounts with the "Dummy" account role AUTOPLAY_START_PARALLEL at a time
 // (user 2026-11-25: 1000+ dummies one by one took most of an hour); the other accounts one by one, as
@@ -60,36 +64,37 @@ async function startInGroups(items, idOf, fn) {
   await Promise.all([eachAtOnce(dummies, fn, AUTOPLAY_START_PARALLEL), eachAtOnce(others, fn, 1)]);
 }
 const { FriendNetwork } = require('./services/friend-network.cjs');
-const { MarketService } = require('./services/market-service.cjs');
+const { MarketService } = require('./services/market-service.cjs'); // @strip(match)
 const { GameSessions } = require('./services/game-sessions.cjs');
 // The old browser Player Market (player-market-*.cjs) is kept on disk but no longer used.
-const { PlayersService } = require('./services/players-service.cjs');
-const { RostersService } = require('./services/rosters-service.cjs');
-const { BagService } = require('./services/bag-service.cjs');
-const { LaborService } = require('./services/labor-service.cjs');
+const { PlayersService } = require('./services/players-service.cjs'); // @strip(match)
+const { RostersService } = require('./services/rosters-service.cjs'); // @strip(match)
+const { BagService } = require('./services/bag-service.cjs'); // @strip(match)
+const { LaborService } = require('./services/labor-service.cjs'); // @strip(match)
 const { InjuryGuard, setGuard: setInjuryGuard } = require('./services/injury-guard.cjs');
-const { ScoutHunter } = require('./services/scout-hunter.cjs'); // @strip(basic)
+const { ScoutHunter } = require('./services/scout-hunter.cjs'); // @strip(basic,match)
 const { MatchControl } = require('./services/match-control.cjs'); // @strip(basic)
-const { TournamentLive } = require('./services/tournament-live.cjs'); // @strip(basic)
+const { TournamentLive } = require('./services/tournament-live.cjs'); // @strip(basic,match)
 const { normName: normInjuryName } = require('./services/injury-service.cjs');
-const { DraftService } = require('./services/draft-service.cjs');
-const { AutoDraftService } = require('./services/auto-draft.cjs');
-const { syncMcpConfig } = require('./services/mcp-sync.cjs');
-const { TournamentService } = require('./services/tournament-service.cjs');
-const { TournamentLevelService } = require('./services/tournament-level-service.cjs'); // @strip(basic)
+const { DraftService } = require('./services/draft-service.cjs'); // @strip(match)
+const { AutoDraftService } = require('./services/auto-draft.cjs'); // @strip(match)
+const { syncMcpConfig } = require('./services/mcp-sync.cjs'); // @strip(match)
+const { TournamentService } = require('./services/tournament-service.cjs'); // @strip(match)
+const { TournamentLevelService } = require('./services/tournament-level-service.cjs'); // @strip(basic,match)
 const { DailyRoutineService } = require('./services/daily-routine-service.cjs');
 const { PvpService } = require('./services/pvp-service.cjs');
 const { GoUpService } = require('./services/goup-service.cjs');
 const { DailyBossService, EliteAscentService, ProfessionalService } = require('./services/proving-service.cjs');
-const { OtsService } = require('./services/ots-service.cjs'); // @strip(basic)
+const { OtsService } = require('./services/ots-service.cjs'); // @strip(basic,match)
 const { SecretArenaService, normDifficulty, normLimits, DIFFS: SECRET_DIFFS } = require('./services/secret-arena-service.cjs');
-const { OfficeService, MagicTeamService } = require('./services/office-service.cjs');
-const { AllianceService } = require('./services/alliance-service.cjs');
-const { Big3Auto } = require('./services/big3-auto.cjs');
-const { SkillsService } = require('./services/skills-service.cjs');
-const { TkTransferService } = require('./services/tk-transfer-service.cjs');
-const { ApkTransferService } = require('./services/apk-transfer-service.cjs');
-const { ValuePredictService } = require('./services/value-predict-service.cjs');
+const { OfficeService, MagicTeamService } = require('./services/office-service.cjs'); // @strip(match)
+//@only(match) const { MagicTeamService } = require('./services/office-service.cjs');
+const { AllianceService } = require('./services/alliance-service.cjs'); // @strip(match)
+const { Big3Auto } = require('./services/big3-auto.cjs'); // @strip(match)
+const { SkillsService } = require('./services/skills-service.cjs'); // @strip(match)
+const { TkTransferService } = require('./services/tk-transfer-service.cjs'); // @strip(match)
+const { ApkTransferService } = require('./services/apk-transfer-service.cjs'); // @strip(match)
+const { ValuePredictService } = require('./services/value-predict-service.cjs'); // @strip(match)
 const { InjuryService } = require('./services/injury-service.cjs');
 const { ActivateService } = require('./services/activate-service.cjs');
 const { PropService } = require('./services/prop-service.cjs');
@@ -97,13 +102,13 @@ const { QuizService } = require('./services/quiz-service.cjs');
 const { CheerService } = require('./services/cheer-service.cjs');
 const { DailySlotService } = require('./services/daily-slot-service.cjs');
 const { ChatService } = require('./services/chat-service.cjs');
-const { BuyService } = require('./services/buy-service.cjs');
+const { BuyService } = require('./services/buy-service.cjs'); // @strip(match)
 const { TowerService } = require('./services/tower-service.cjs');
 const { SynthesisService } = require('./services/synthesis-service.cjs');
 const { AutoPlayStop } = require('./services/autoplay-stop.cjs'); // @strip(basic)
 const { GameHealth } = require('./services/game-health.cjs');
-const { watchAlerts } = require('./services/watch-alerts.cjs'); // @strip(basic)
-const { EquipmentService } = require('./services/equipment-service.cjs');
+const { watchAlerts } = require('./services/watch-alerts.cjs'); // @strip(basic,match)
+const { EquipmentService } = require('./services/equipment-service.cjs'); // @strip(match)
 const { SignupService } = require('./services/signup-service.cjs'); // @strip(basic)
 const { DataCleanup } = require('./services/data-cleanup.cjs');
 const PROFILE_REFRESH_MS = 30 * 60 * 1000;
@@ -124,6 +129,7 @@ let accountProfile;
 let cards;
 let autoTrade;
 let cardFactory; // Kart Fabrikası (user 2026-11-24)
+// @strip-begin(match)
 // Auto Trade for several targets (user 2026-11-28): the first target is the usual engine, every other
 // target an engine of its own (not resumed after a restart); targetId -> AutoTradeEngine
 const autoTradeExtra = new Map();
@@ -142,6 +148,7 @@ function extraTradeEngine(targetId) {
 function extraTradeSnapshots() {
   return [...autoTradeExtra.entries()].map(([targetId, e]) => ({ targetId, ...e.snapshot() })).filter(x => x.run);
 }
+// @strip-end
 let lastCardFactoryRevision = -1;
 let market;
 let gameSessions;
@@ -236,54 +243,57 @@ function sanitizeAccount(account) { if (!account) return null; const { passwordE
 
 function snapshot({ incremental = false } = {}) {
   const cardKey = [store.revision('cards'), store.revision('cardRoles'), store.revision('cardMetadata'), JSON.stringify(cards.runtime)].join(':');
-  const scanning = ['starting', 'running'].includes(trading.runtime.status);
-  const tradeRowsChanged = lastTradeRows !== trading.rows; // the rows stay during a scan and change only when it ends
+  const scanning = ['starting', 'running'].includes(trading.runtime.status); // @strip(match)
+  const tradeRowsChanged = lastTradeRows !== trading.rows; // the rows stay during a scan and change only when it ends // @strip(match)
   const state = {
     accounts: store.getAccounts().map(sanitizeAccount),
-    tradeAccount: sanitizeAccount(store.getTradeAccount()),
+    tradeAccount: sanitizeAccount(store.getTradeAccount()), // @strip(match)
     tasks: registry.list(),
-    builtinTasks: Object.entries(BUILTIN_TASKS).map(([id, task]) => ({ id, name: task.name })), // @strip(basic)
+    builtinTasks: Object.entries(BUILTIN_TASKS).map(([id, task]) => ({ id, name: task.name })), // @strip(basic,match)
+    //@only(match) builtinTasks: Object.entries(BUILTIN_TASKS).filter(([id]) => id === 'pvp-arena' || id === 'goup').map(([id, task]) => ({ id, name: task.name })),
     schedules: store.getSchedules(), // @strip(basic)
     settings: store.getSettings(),
     runtime: engine.states(),
     accountProfile: accountProfile.snapshot(),
-    scout: scout.snapshot(),
-    market: market?.snapshot() || {},
+    scout: scout.snapshot(), // @strip(match)
+    market: market?.snapshot() || {}, // @strip(match)
+    // @strip-begin(match)
     trading: {
       runtime: trading.snapshot()
     },
+    // @strip-end
     rewards: dailyRewards?.snapshot() || {},
-    tournament: tournament?.snapshot() || { runtime: { status: 'idle' }, accounts: {}, events: [] },
-    tournamentLevel: tournamentLevel?.snapshot() || null, // @strip(basic)
-    bag: bag?.snapshot() || null,
-    labor: labor?.snapshot() || null,
+    tournament: tournament?.snapshot() || { runtime: { status: 'idle' }, accounts: {}, events: [] }, // @strip(match)
+    tournamentLevel: tournamentLevel?.snapshot() || null, // @strip(basic,match)
+    bag: bag?.snapshot() || null, // @strip(match)
+    labor: labor?.snapshot() || null, // @strip(match)
     injuryGuard: injuryGuard?.snapshot() || null,
     injuryViewer: injuryViewerState(),
-    hunter: hunter?.snapshot() || null, // @strip(basic)
+    hunter: hunter?.snapshot() || null, // @strip(basic,match)
     rotation: matchControl?.snapshot() || null, // @strip(basic)
-    tournamentLive: tournamentLive?.snapshot() || null, // @strip(basic)
-    ots: ots?.snapshot() || null, // @strip(basic)
+    tournamentLive: tournamentLive?.snapshot() || null, // @strip(basic,match)
+    ots: ots?.snapshot() || null, // @strip(basic,match)
     apBatch: startBatches.size ? [...startBatches].reduce((o, r) => ({ running: true, done: o.done + r.done, total: o.total + r.total, started: o.started + r.started }), { running: true, done: 0, total: 0, started: 0 }) : null,
     dailyRoutine: dailyRoutine?.snapshot({ withTasks: false }) || { selected: [], accounts: {} },
     dailyTasks: dailyRoutine?.tasksSnapshot?.() || {},
     pvp: pvp?.snapshot() || { running: false, run: null, lastReport: null },
     dailyBoss: dailyBoss?.snapshot() || { running: false, run: null, info: {}, bosses: [] },
     eliteAscent: eliteAscent?.snapshot() || { running: false, run: null, info: {} },
-    office: office?.snapshot() || { info: {}, busy: [], auto: { coach: [], big3: {} } },
-    big3: big3?.snapshot() || null,
+    office: office?.snapshot() || { info: {}, busy: [], auto: { coach: [], big3: {} } }, // @strip(match)
+    big3: big3?.snapshot() || null, // @strip(match)
     magicTeam: magicTeam?.snapshot() || { running: false, run: null, info: {} },
-    skills: skills?.snapshot() || { busy: [] },
+    skills: skills?.snapshot() || { busy: [] }, // @strip(match)
     professional: professional?.snapshot() || { running: false, run: null, info: {} },
     secretArena: { ...(secretArena?.snapshot() || { running: false, run: null, info: {} }), config: secretArenaConfig() },
-    tkTransfer: tkTransfer?.snapshot() || { running: false, run: null, config: null, lastReport: null },
-    apkTransfer: apkTransfer?.snapshot() || { running: false, run: null, config: null, lastReport: null },
+    tkTransfer: tkTransfer?.snapshot() || { running: false, run: null, config: null, lastReport: null }, // @strip(match)
+    apkTransfer: apkTransfer?.snapshot() || { running: false, run: null, config: null, lastReport: null }, // @strip(match)
     goup: goup?.snapshot() || { running: false, run: null, points: {}, event: null, lastReport: null },
     quiz: quiz?.snapshot() || { running: false, run: null, bankSize: 0, lastReport: null },
     cheer: cheer?.snapshot() || { busy: false, last: null },
     dailySlot: dailySlot?.snapshot() || { running: false, rows: {}, lastRun: null },
     signup: signup?.snapshot() || { running: false, rows: [] }, // @strip(basic)
     chatFeed: gameEvents?.chatFeed() || [],
-    social: social?.snapshot() || { badges: {}, totals: { requests: 0, unread: 0, mail: 0 } },
+    social: social?.snapshot() || { badges: {}, totals: { requests: 0, unread: 0, mail: 0 } }, // @strip(match)
     chat: chat?.snapshot() || { running: false, run: null, limits: { minIntervalSec: 11, maxText: 50 }, lastReport: null },
     tower: tower?.snapshot() || { running: false, run: null, lastReport: null },
     gameHealth: gameHealth?.snapshot() || { down: false },
@@ -296,26 +306,26 @@ function snapshot({ incremental = false } = {}) {
     dataDir,
     taskDir: taskDir()
   };
-  if (!incremental || tradeRowsChanged) state.trading.rows = trading.rowsSnapshot();
+  if (!incremental || tradeRowsChanged) state.trading.rows = trading.rowsSnapshot(); // @strip(match)
   if (!incremental || lastCardsKey !== cardKey) state.cards = cards.snapshot();
-  if (autoTrade && (!incremental || lastAutoTradeRevision !== autoTrade.revision)) { state.autoTrade2 = autoTrade.snapshot(); lastAutoTradeRevision = autoTrade.revision; }
-  { const rev = [...autoTradeExtra.values()].reduce((n, e) => n + (e.revision || 0), 0) + autoTradeExtra.size * 1e9; if (!incremental || lastAutoTradeExtraRev !== rev) { state.autoTradeExtra = extraTradeSnapshots(); lastAutoTradeExtraRev = rev; } }
-  if (cardFactory && (!incremental || lastCardFactoryRevision !== cardFactory.revision)) { state.cardFactory = cardFactory.snapshot(); lastCardFactoryRevision = cardFactory.revision; }
+  if (autoTrade && (!incremental || lastAutoTradeRevision !== autoTrade.revision)) { state.autoTrade2 = autoTrade.snapshot(); lastAutoTradeRevision = autoTrade.revision; } // @strip(match)
+  { const rev = [...autoTradeExtra.values()].reduce((n, e) => n + (e.revision || 0), 0) + autoTradeExtra.size * 1e9; if (!incremental || lastAutoTradeExtraRev !== rev) { state.autoTradeExtra = extraTradeSnapshots(); lastAutoTradeExtraRev = rev; } } // @strip(match)
+  if (cardFactory && (!incremental || lastCardFactoryRevision !== cardFactory.revision)) { state.cardFactory = cardFactory.snapshot(); lastCardFactoryRevision = cardFactory.revision; } // @strip(match)
   // 640 players: sent when the list or the roles changed.
-  const playersKey = players ? `${players.revision}:${store.revision('cardMetadata')}:${store.revision('cardRoles')}:${store.revision('cards')}` : null;
-  if (players && (!incremental || lastPlayersKey !== playersKey)) { state.players = players.snapshot(); lastPlayersKey = playersKey; }
-  if (rosters && (!incremental || lastRostersRevision !== rosters.revision)) { state.rosters = rosters.snapshot(); lastRostersRevision = rosters.revision; }
+  const playersKey = players ? `${players.revision}:${store.revision('cardMetadata')}:${store.revision('cardRoles')}:${store.revision('cards')}` : null; // @strip(match)
+  if (players && (!incremental || lastPlayersKey !== playersKey)) { state.players = players.snapshot(); lastPlayersKey = playersKey; } // @strip(match)
+  if (rosters && (!incremental || lastRostersRevision !== rosters.revision)) { state.rosters = rosters.snapshot(); lastRostersRevision = rosters.revision; } // @strip(match)
   if (injuries && (!incremental || lastInjuryRevision !== injuries.revision)) { state.injuries = injuries.snapshot(); lastInjuryRevision = injuries.revision; }
-  if (valuePredict && (!incremental || lastVpRevision !== valuePredict.revision)) { state.valuePredict = valuePredict.snapshot(); lastVpRevision = valuePredict.revision; }
-  if (buy && (!incremental || lastBuyRevision !== buy.revision)) { state.buy = buy.snapshot(); lastBuyRevision = buy.revision; }
-  if (draft && (!incremental || lastDraftRevision !== draft.revision)) { state.draft = draft.snapshot(); lastDraftRevision = draft.revision; }
-  if (autoDraft) state.autoDraft = autoDraft.snapshot();
+  if (valuePredict && (!incremental || lastVpRevision !== valuePredict.revision)) { state.valuePredict = valuePredict.snapshot(); lastVpRevision = valuePredict.revision; } // @strip(match)
+  if (buy && (!incremental || lastBuyRevision !== buy.revision)) { state.buy = buy.snapshot(); lastBuyRevision = buy.revision; } // @strip(match)
+  if (draft && (!incremental || lastDraftRevision !== draft.revision)) { state.draft = draft.snapshot(); lastDraftRevision = draft.revision; } // @strip(match)
+  if (autoDraft) state.autoDraft = autoDraft.snapshot(); // @strip(match)
   state.dailyBatch = dailyBatchSnapshot();
-  if (equipment && (!incremental || lastEquipmentRevision !== equipment.revision)) { state.equipment = equipment.snapshot(); lastEquipmentRevision = equipment.revision; }
+  if (equipment && (!incremental || lastEquipmentRevision !== equipment.revision)) { state.equipment = equipment.snapshot(); lastEquipmentRevision = equipment.revision; } // @strip(match)
   if (!incremental || lastActivityRevision !== store.revision('activity')) state.activity = store.getActivity();
   lastCardsKey = cardKey;
-  lastTradeRows = trading.rows;
-  lastTradeScanning = scanning;
+  lastTradeRows = trading.rows; // @strip(match)
+  lastTradeScanning = scanning; // @strip(match)
   lastActivityRevision = store.revision('activity');
   return state;
 }
@@ -383,7 +393,7 @@ const STATE_VERSIONS = {
   schedules: () => store.revision('schedules'),
   accounts: () => store.revision('accounts'),
   office: () => office?.version?.(),
-  ots: () => ots?.version?.(), // @strip(basic)
+  ots: () => ots?.version?.(), // @strip(basic,match)
   // the task lists change only with the saved routine data, not with each step of a run
   dailyTasks: () => `${store.revision('dailyRoutine')}:${dailyRoutine?.cycle?.() || ''}`
 };
@@ -585,7 +595,7 @@ const secretArenaBusy = {
   },
   pauseAutoPlay: async id => { const resume = await pauseTasksFor([id], 'Secret Arena', 'sa'); return () => resume(); }
 };
-// @strip-begin(basic)
+// @strip-begin(basic,match)
 // OTS (user 2026-12-03): ~6 min before a round ONLY the taking-part accounts stop what they run —
 // Auto Play (pauseTasksFor, per account), their rows of Daily Boss / Elite Ascent / Professional /
 // Magic Team / Secret Arena (stopAccounts: the run goes on for the others) and of Tower (stop(ids)).
@@ -656,6 +666,7 @@ async function pauseServicesFor(accountIds, taskName, { prefix = 'sc', logTask =
   const overlap = list => (list || []).some(id => ids.has(id));
   const resume = [];
   const note = (level, code, service, extra = {}) => activity.add({ level, accountId: null, accountName: '', taskName: logTask, code, params: { service, task: taskName, ...extra }, message: `${service} · ${code}` });
+  // @strip-begin(match)
   const at = autoTrade.snapshot().run;
   if (at && ['running', 'paused', 'awaitingListing', 'awaitingRole', 'stopping'].includes(at.status) && overlap(at.config?.accountIds)) {
     // a quick buy / listing / fire by hand on an account Auto Trade is not on right now: Auto
@@ -678,7 +689,8 @@ async function pauseServicesFor(accountIds, taskName, { prefix = 'sc', logTask =
     await cardFactory.done?.catch(() => {});
     resume.push(['Kart Fabrikası', () => cardFactory.start(cfg)]);
   }
-  // @strip-begin(basic)
+  // @strip-end
+  // @strip-begin(basic,match)
   const ab = buy.snapshot();
   if (!skipAutoBuy && ab.auto?.status === 'running' && overlap(ab.config?.accountOrder)) {
     const options = { accountIds: ab.config.accountOrder, intervalSec: ab.config.intervalSec };
@@ -750,7 +762,7 @@ function trayMenu() {
   const tr = !['en', 'fil'].includes(store?.getSettings()?.language || 'tr');
   const paused = Boolean(globalPause);
   return Menu.buildFromTemplate([
-    { label: tr ? 'DreamTeam Manager\'ı göster' : 'Show DreamTeam Manager', click: showMainWindow },
+    { label: tr ? `${PRODUCT_NAME}'ı göster` : `Show ${PRODUCT_NAME}`, click: showMainWindow },
     { type: 'separator' },
     paused
       ? { label: tr ? 'Otomasyonları devam ettir' : 'Resume automations', click: () => resumeAll().then(updateTray).catch(() => {}) }
@@ -777,7 +789,7 @@ function setupTray() {
   if (tray) return;
   try {
     tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png')).resize({ width: 16, height: 16 }));
-    tray.setToolTip('DreamTeam Manager');
+    tray.setToolTip(PRODUCT_NAME);
     tray.on('click', showMainWindow);
     updateTray();
   } catch (error) { console.warn('[tray]', error?.message || error); }
@@ -807,7 +819,7 @@ async function pauseAll() {
   try { chat?.stop(); } catch {}
   // Scout Hunter too; its saved "running" stays so Resume (or a restart after Resume) brings it back
   const hunterWasRunning = Boolean(hunter?.snapshot()?.running || hunter?.snapshot()?.draining);
-  if (hunterWasRunning) { try { hunter.stop({ remember: false }); } catch {} } // @strip(basic)
+  if (hunterWasRunning) { try { hunter.stop({ remember: false }); } catch {} } // @strip(basic,match)
   globalPause = { at: new Date().toISOString(), autoPlay, resumeServices, hunter: hunterWasRunning };
   saveGlobalPause();
   activity.add({ level: 'warning', accountId: null, accountName: '', taskName: 'Automations', code: 'gp.paused', params: { autoPlay: autoPlay.length }, message: `All automations stopped · Auto Play on ${autoPlay.length} account(s)` });
@@ -826,7 +838,7 @@ async function resumeAll() {
     try { const r = await engine.startAccount(item.accountId, item.taskId, { visibleBrowser: item.visibleBrowser, forceFresh: false, config: item.config, since }); if (!r?.skipped) started++; } catch {}
   });
   try { await p.resumeServices?.(); } catch {}
-  if (p.hunter) { try { hunter?.resumeIfRunning(); } catch {} } // @strip(basic)
+  if (p.hunter) { try { hunter?.resumeIfRunning(); } catch {} } // @strip(basic,match)
   activity.add({ level: 'success', accountId: null, accountName: '', taskName: 'Automations', code: 'gp.resumed', params: { autoPlay: started }, message: `Automations started again · Auto Play on ${started} account(s)` });
   emitState();
   updateTray();
@@ -915,7 +927,7 @@ async function addDailySchedule(taskId, name, settingsKey) {
   schedules.push(item); store.saveSchedules(schedules); emitState();
   return item;
 }
-const addDailyTournamentSchedule = () => addDailySchedule('tournament-register', 'Turnuva kaydı (günlük)', 'tournamentAccountIds');
+const addDailyTournamentSchedule = () => addDailySchedule('tournament-register', 'Turnuva kaydı (günlük)', 'tournamentAccountIds'); // @strip(match)
 const addDailyPvpSchedule = () => addDailySchedule('pvp-arena', 'PVP Arena (günlük)', 'pvpAccountIds');
 // @strip-end
 
@@ -1083,7 +1095,7 @@ async function startTower(accountIds) {
   return tower.snapshot();
 }
 
-// @strip-begin(basic)
+// @strip-begin(basic,match)
 // Auto Buy scans without signing in, so it runs next to the other automations. Only
 // for a buy / listing it signs in on one account: pauseAccountForBuy stops what runs
 // there (Auto Play and the other automations, never Auto Buy itself) and the returned
@@ -1172,6 +1184,7 @@ async function pauseAccountForBuy(accountId, taskName) {
   return async () => { await resumeTasks(); await resumeServices(); };
 }
 
+// @strip-begin(match)
 // A Harcayıcı opened by Auto Trade (it is not one of the run's accounts): its Auto Play and
 // other services step aside while the connection is open.
 async function pauseAccountForTrade(accountId, taskName) {
@@ -1205,6 +1218,7 @@ async function stopAutoTradeConflicts(accountIds, { keepAutoPlay = false } = {})
   if (market?.snapshot()?.busy) await market.stop();
   if (tournament?.snapshot()?.runtime?.status === 'running') await tournament.stop();
 }
+// @strip-end
 
 // Auto Play over the salary cap while Auto Trade (with "keep Auto Play") works on that account
 // (user 2026-11-13): instead of stopping, Quick Play waits for Auto Trade to make room (it lists,
@@ -1240,7 +1254,7 @@ function createWindow() {
     minWidth: 1080,
     minHeight: 700,
     backgroundColor: '#F4F6F8',
-    title: 'DreamTeam Manager',
+    title: PRODUCT_NAME,
     icon: ICON_PNG,
     autoHideMenuBar: true,
     webPreferences: {
@@ -1252,7 +1266,7 @@ function createWindow() {
   });
   // Development build: pinning the taskbar button relaunches through the launcher with the DT icon.
   if (process.platform === 'win32' && !app.isPackaged) {
-    try { mainWindow.setAppDetails({ appId: APP_ID, appIconPath: ICON_ICO, appIconIndex: 0, relaunchCommand: `wscript.exe "${LAUNCHER}"`, relaunchDisplayName: 'DreamTeam Manager' }); } catch {}
+    try { mainWindow.setAppDetails({ appId: APP_ID, appIconPath: ICON_ICO, appIconIndex: 0, relaunchCommand: `wscript.exe "${LAUNCHER}"`, relaunchDisplayName: PRODUCT_NAME }); } catch {}
   }
   setupTray();
   mainWindow.on('close', event => {
@@ -1315,6 +1329,7 @@ function initServices() {
   // Group Match helpers: accounts whose Auto Play runs fill a short party / form the opponent party
   dailyRoutine.setHelpers({ idle: () => engine.idleRunning(), hold: (id, fn) => engine.hold(id, fn) });
   scheduler = new SchedulerService({ store, engine, activity, onChanged: emitState, pauseServices: (ids, name) => pauseServicesFor(ids, name) }); // @strip(basic)
+  // @strip-begin(match)
   scout = new ScoutService({ store, activity, sessions: gameSessions, cardsService: cards, accountProfile, gameHealth, onChanged: emitState });
   trading = new TradingHallService({ store, credentials, browserService, activity, onChanged: emitState });
   // Trading Hall auto refresh: N after the previous scan ended, waits while the game is down / everything is stopped
@@ -1322,8 +1337,11 @@ function initServices() {
     getConfig: () => { const s = store.getSettings() || {}; return { enabled: s.tradeAutoRefresh, value: s.tradeAutoValue, unit: s.tradeAutoUnit, stopPrice: s.tradeStopPrice, scanCurrency: s.tradeScanCurrency }; },
     isPaused: () => Boolean(gameHealth?.isDown?.() || globalPause)
   });
+  // @strip-end
   dailyRewards = new DailyRewardService({ store, activity, engine, sessions: gameSessions, gameHealth, isPaused: () => Boolean(globalPause), onChanged: emitState });
-  const friendNet = new FriendNetwork({ store, sessions: gameSessions, activity, perSide: () => autoTrade?.lastConfig?.spendersPerSide, onChanged: () => { if (autoTrade) autoTrade.revision++; emitState(); } });
+  const friendNet = new FriendNetwork({ store, sessions: gameSessions, activity, perSide: () => autoTrade?.lastConfig?.spendersPerSide, onChanged: () => { if (autoTrade) autoTrade.revision++; emitState(); } }); // @strip(match)
+  //@only(match) const friendNet = new FriendNetwork({ store, sessions: gameSessions, activity, onChanged: emitState });
+  // @strip-begin(match)
   autoTradeDeps = { onRoster: id => capRelief(id), cardBusy: () => Boolean(synthesis?.snapshot().running || activate?.snapshot().running), friendNet, pauseAccount: pauseAccountForTrade, onSpenderListed: e => buy?.recordListed?.(e), gameHealth, store, credentials, activity, sessions: gameSessions, accountProfile, onChanged: emitState, onAttention: autoTradeAttention, onScout: (id, reply) => scout.showSocketScout?.(id, reply), onCycleEnd: () => cards.refresh() };
   autoTrade = new AutoTradeEngine(autoTradeDeps);
   // the other targets' runs count as Auto Trade for every other service
@@ -1335,18 +1353,21 @@ function initServices() {
     roomDetails: () => autoTrade?.roomDetails?.() || null,
     usedElsewhere: id => Boolean(autoTrade?.usesAccount?.(id) || autoTrade?.worksWith?.(id) && autoTrade?.isRunning?.()),
     pauseAccount: async (id, task) => { const r1 = await pauseServicesFor([id], task, { prefix: 'cfp', logTask: task, skipFactory: true }); const r2 = await pauseTasksFor([id], task, 'cfp'); return async () => { await r2(); await r1(); }; } });
-  const alertedDays = new Map(); // playerId -> day already reported // @strip(basic)
-  rosters = new RostersService({ store, activity, onChanged: emitState });
-  bag = new BagService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState, onCardPlayers: (id, rows) => draft?.addRows(id, rows) });
+  // @strip-end
+  const alertedDays = new Map(); // playerId -> day already reported // @strip(basic,match)
+  rosters = new RostersService({ store, activity, onChanged: emitState }); // @strip(match)
+  bag = new BagService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState, onCardPlayers: (id, rows) => draft?.addRows(id, rows) }); // @strip(match)
   // injured starters: a new player off the Scouts (user 2026-11-24); accounts Auto Trade uses are left alone
   injuryGuard = new InjuryGuard({ store, activity, sessions: gameSessions, onChanged: emitState, friendNet, isBusy: id => Boolean(autoTrade?.usesAccount?.(id)),
     priceOf: (row, accountId) => { const r = autoTrade?._listPrice?.({ id: row.id, baseSalary: row.value, signedSalary: row.salary ?? row.value, stok: draftRowStok(row) }, accountId); return r && !r.fire ? { price: r.price, currency: r.currency, isDefault: Boolean(r.isDefault) } : null; } });
   setInjuryGuard(injuryGuard);
-  labor = new LaborService({ store, activity, sessions: gameSessions, onChanged: emitState, onLaborPlayers: (id, rows) => draft?.addRows(id, rows) });
+  labor = new LaborService({ store, activity, sessions: gameSessions, onChanged: emitState, onLaborPlayers: (id, rows) => draft?.addRows(id, rows) }); // @strip(match)
+  // @strip-begin(match)
   players = new PlayersService({
     store, activity, onChanged: emitState,
     onRefreshed: (list, previousById, { day }) => {
-      // @strip-begin(basic)
+  // @strip-end
+      // @strip-begin(basic,match)
       const hits = watchAlerts(buy?.snapshot().watch, list, previousById).filter(h => alertedDays.get(h.playerId) !== day);
       for (const h of hits) {
         alertedDays.set(h.playerId, day);
@@ -1354,15 +1375,18 @@ function initServices() {
       }
       if (hits.length) autoTradeAttention('watchAlert', hits.map(h => `${h.name} ${h.becameBase ? 'Base' : h.pct + '%'}`).join(', '));
       // @strip-end
+  // @strip-begin(match)
       // a new game list: compare it with the value prediction made before
       valuePredict?.refresh({ automatic: true }).catch(() => {});
       // the game's injury flags change with the daily list: the automatic replacement (when on)
       injuryGuard?.autoRun('daily').catch(() => {});
     }
   });
+  // @strip-end
   synthesis = new SynthesisService({ store, activity, sessions: gameSessions, cards, onChanged: emitState, onDone: () => cards.refresh() });
   // Auto Trade over (done, Stop, TK out, an error) with "then Synthesis" on (user 2026-11-24): the
   // Synthesis "Do both" button — No Team first, then Team — with the levels chosen on its page
+  // @strip-begin(match)
   autoTrade.onFinished = state => {
     if (state.config?.synthAfter === false) return;
     const add = (level, code, params, message) => activity.add({ level, accountId: state.config?.mainId || null, accountName: '', taskName: 'Auto Trade', code, params, message });
@@ -1371,11 +1395,12 @@ function initServices() {
     try { synthesis.start({ mode: 'both', levels: Array.isArray(levels) && levels.length ? levels : undefined }); add('info', 'at2.synthAfter', {}, 'Auto Trade is over · Synthesis started (No Team, then Team)'); }
     catch (error) { add('warning', 'at2.synthFailed', { error: error.message }, `Synthesis could not start: ${error.message}`); }
   };
+  // @strip-end
   props = new PropService({ store, activity, sessions: gameSessions, onChanged: emitState });
   activate = new ActivateService({ store, activity, sessions: gameSessions, cards, onChanged: emitState });
   tower = new TowerService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
-  buy = new BuyService({ store, activity, gameHealth, sessions: gameSessions, accountProfile, onChanged: emitState, onAttention: autoTradeAttention, /* Auto Buy no longer updates the Trading Hall (user 2026-12-04); only a buy from the hall's own table removes that listing */ onBought: (ticketId, source) => { if (source === 'hall') trading.removeTicket(ticketId); }, pauseAccount: pauseAccountForBuy });
-  // @strip-begin(basic)
+  buy = new BuyService({ store, activity, gameHealth, sessions: gameSessions, accountProfile, onChanged: emitState, onAttention: autoTradeAttention, /* Auto Buy no longer updates the Trading Hall (user 2026-12-04); only a buy from the hall's own table removes that listing */ onBought: (ticketId, source) => { if (source === 'hall') trading.removeTicket(ticketId); }, pauseAccount: pauseAccountForBuy }); // @strip(match)
+  // @strip-begin(basic,match)
   // Scout Avcısı: its own friend connections (Auto Trade keeps its own), Auto Trade's pricing, the
   // bought table of Auto Buy; an account Auto Trade uses or whose Auto Play is in the browser is left alone
   hunter = new ScoutHunter({
@@ -1389,32 +1414,35 @@ function initServices() {
   // @strip-end
   // a "Stop all automations" from before the restart holds: nothing resumes until Resume
   const pausedAtBoot = restoreGlobalPause();
-  setTimeout(() => { if (!globalPause) hunter.resumeIfRunning(); }, 15000).unref?.(); // @strip(basic)
+  setTimeout(() => { if (!globalPause) hunter.resumeIfRunning(); }, 15000).unref?.(); // @strip(basic,match)
   if (pausedAtBoot) activity.add({ level: 'warning', accountId: null, accountName: '', taskName: 'Automations', code: 'gp.stillPaused', params: {}, message: 'All automations are still stopped (stopped before the app was closed)' });
   pvp = new PvpService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
   goup = new GoUpService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
   dailyBoss = new DailyBossService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
   eliteAscent = new EliteAscentService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
-  office = new OfficeService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
-  // Office → Lonca: reads only when the page asks; a manual donation counts as the day's routine one
-  alliance = new AllianceService({ store, activity, gameHealth, sessions: gameSessions, hooks: { donated: id => dailyRoutine?.noteDonation?.(id) } });
-  big3 = new Big3Auto({ store, activity, office, gameHealth, isPaused: () => Boolean(globalPause), onChanged: emitState });
-  office.big3AutoOn = () => big3.enabled();
+  office = new OfficeService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState }); // @strip(match)
+  // Office → Lonca: reads only when the page asks; a manual donation counts as the day's routine one // @strip(match)
+  alliance = new AllianceService({ store, activity, gameHealth, sessions: gameSessions, hooks: { donated: id => dailyRoutine?.noteDonation?.(id) } }); // @strip(match)
+  big3 = new Big3Auto({ store, activity, office, gameHealth, isPaused: () => Boolean(globalPause), onChanged: emitState }); // @strip(match)
+  office.big3AutoOn = () => big3.enabled(); // @strip(match)
   magicTeam = new MagicTeamService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
-  skills = new SkillsService({ store, activity, sessions: gameSessions, onChanged: emitState });
+  skills = new SkillsService({ store, activity, sessions: gameSessions, onChanged: emitState }); // @strip(match)
   professional = new ProfessionalService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
   secretArena = new SecretArenaService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
-  valuePredict = new ValuePredictService({ store, activity, onChanged: emitState, injuries: () => injuries?.snapshot() });
+  valuePredict = new ValuePredictService({ store, activity, onChanged: emitState, injuries: () => injuries?.snapshot() }); // @strip(match)
   injuries = new InjuryService({ store, activity, onChanged: emitState });
-  // Auto Play stops only on a side the TK transfer signs in, while it uses it (user 2026-12-06)
-  tkTransfer = new TkTransferService({ store, activity, sessions: gameSessions, onChanged: emitState, pauseAccounts: ids => pauseTasksFor(ids, 'TK Transfer', 'tk') });
+  // Auto Play stops only on a side the TK transfer signs in, while it uses it (user 2026-12-06) // @strip(match)
+  tkTransfer = new TkTransferService({ store, activity, sessions: gameSessions, onChanged: emitState, pauseAccounts: ids => pauseTasksFor(ids, 'TK Transfer', 'tk') }); // @strip(match)
+  // @strip-begin(match)
   apkTransfer = new ApkTransferService({ store, activity, sessions: gameSessions, friendNet, accountProfile, onChanged: emitState,
     // every other account may supply cheap players: Auto Trade's own accounts are skipped, the others' Auto Play is stopped only while they help
     isBusy: id => Boolean(autoTrade?.usesAccount?.(id)), pauseHelpers: ids => pauseTasksFor(ids, 'APK Transfer', 'apk') });
+  // @strip-end
   quiz = new QuizService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
   cheer = new CheerService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
   dailySlot = new DailySlotService({ store, activity, engine, gameHealth, sessions: gameSessions, onChanged: emitState });
   chat = new ChatService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
+  // @strip-begin(match)
   draft = new DraftService({
     store, activity, gameHealth, sessions: gameSessions, accountProfile, onChanged: emitState, onAttention: autoTradeAttention,
     quietFor: id => Boolean(autoDraft?.worksWith?.(id)),
@@ -1425,7 +1453,8 @@ function initServices() {
   // Automatic Draft (user 2026-11-24): accounts Auto Trade works on are left alone; Auto Play over
   // the cap waits for it (capRelief); role directions and the cheap price come from Auto Trade's form
   autoDraft = new AutoDraftService({ store, activity, draft, onChanged: emitState, isBusy: id => Boolean(autoTrade?.usesAccount?.(id)), capRelief: id => capRelief(id), atConfig: () => autoTrade?.lastConfig || {} });
-  equipment = new EquipmentService({ store, activity, sessions: gameSessions, onChanged: emitState });
+  // @strip-end
+  equipment = new EquipmentService({ store, activity, sessions: gameSessions, onChanged: emitState }); // @strip(match)
   // @strip-begin(basic)
   signup = new SignupService({
     store, activity, sessions: gameSessions, onChanged: emitState,
@@ -1451,43 +1480,46 @@ function initServices() {
     }
   });
   // @strip-end
-  tournament = new TournamentService({ store, credentials, browserService, accountProfile, activity, sessions: gameSessions, onChanged: emitState });
-  tournamentLevel = new TournamentLevelService({ store, activity, tournament, onChanged: emitState, createSocket: (url, options) => tournament.createSocket(url, options) }); // @strip(basic)
-  tournamentLevel.start(); // @strip(basic)
+  tournament = new TournamentService({ store, credentials, browserService, accountProfile, activity, sessions: gameSessions, onChanged: emitState }); // @strip(match)
+  tournamentLevel = new TournamentLevelService({ store, activity, tournament, onChanged: emitState, createSocket: (url, options) => tournament.createSocket(url, options) }); // @strip(basic,match)
+  tournamentLevel.start(); // @strip(basic,match)
   // Turnuva → Canlı and Rotasyon (user 2026-11-13): both run by themselves, nothing to start
-  tournamentLive = new TournamentLive({ store, activity, engine, gameHealth, onChanged: emitState }); // @strip(basic)
-  tournamentLive.start(); // @strip(basic)
-  matchControl = new MatchControl({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState, roleOf: accountRoleOf, isDummyRole: roleId => isDummyRoleId(roleId), allowed: (id, mode) => mode !== 'tournament' || tournamentLive.rotationOn(id) }); // @strip(basic)
+  tournamentLive = new TournamentLive({ store, activity, engine, gameHealth, onChanged: emitState }); // @strip(basic,match)
+  tournamentLive.start(); // @strip(basic,match)
+  matchControl = new MatchControl({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState, roleOf: accountRoleOf, isDummyRole: roleId => isDummyRoleId(roleId), allowed: (id, mode) => mode !== 'tournament' || tournamentLive.rotationOn(id) }); // @strip(basic,match)
+  //@only(match) matchControl = new MatchControl({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState, roleOf: accountRoleOf, isDummyRole: roleId => isDummyRoleId(roleId), allowed: (id, mode) => mode !== 'tournament' && mode !== 'ots' });
   matchControl.start(); // @strip(basic)
   // OTS (user 2026-12-03): its own weekly schedule (Thu–Sun rounds), one timer, switch on the OTS tab
-  ots = new OtsService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState, hooks: { pauseFor: pauseForOts, autoPlayIds: autoPlayIdsOf } }); // @strip(basic)
-  ots.start(); // @strip(basic)
+  ots = new OtsService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState, hooks: { pauseFor: pauseForOts, autoPlayIds: autoPlayIdsOf } }); // @strip(basic,match)
+  ots.start(); // @strip(basic,match)
   // @strip-begin(basic)
-  scheduler.registerBuiltin('tournament-register', (accountIds, { signal }) => tournament.runAndWait(accountIds, { signal }));
-  scheduler.registerBuiltin('market-claim', async (accountIds, { signal }) => {
-    const onAbort = () => market.stop();
-    signal?.addEventListener('abort', onAbort, { once: true });
-    try { await market.claim(accountIds, { concurrency: store.getSettings()?.marketScanParallel }); } finally { signal?.removeEventListener('abort', onAbort); }
-  });
+  scheduler.registerBuiltin('tournament-register', (accountIds, { signal }) => tournament.runAndWait(accountIds, { signal })); // @strip(match)
+  scheduler.registerBuiltin('market-claim', async (accountIds, { signal }) => { // @strip(match)
+    const onAbort = () => market.stop(); // @strip(match)
+    signal?.addEventListener('abort', onAbort, { once: true }); // @strip(match)
+    try { await market.claim(accountIds, { concurrency: store.getSettings()?.marketScanParallel }); } finally { signal?.removeEventListener('abort', onAbort); } // @strip(match)
+  }); // @strip(match)
   scheduler.registerBuiltin('pvp-arena', (accountIds, { signal }) => pvp.runAndWait(accountIds, { signal, source: 'schedule' }), { gate: (accountIds, { signal }) => pvp.waitForArena(signal) });
   scheduler.registerBuiltin('goup', (accountIds, { signal }) => goup.runAndWait(accountIds, { signal, source: 'schedule', mode: store.getSettings()?.goupMode, gapSec: store.getSettings()?.goupGapSec }));
-  scheduler.registerBuiltin('market-relist', (accountIds, { signal }) => market.relistRecent(accountIds, { signal }));
+  scheduler.registerBuiltin('market-relist', (accountIds, { signal }) => market.relistRecent(accountIds, { signal })); // @strip(match)
   scheduler.start();
-  new AutoPlayStop({ store, engine, activity, onChanged: emitState, onAttention: autoTradeAttention, scheduleTournament: addDailyTournamentSchedule, schedulePvp: addDailyPvpSchedule }).start();
+  new AutoPlayStop({ store, engine, activity, onChanged: emitState, onAttention: autoTradeAttention, scheduleTournament: addDailyTournamentSchedule, schedulePvp: addDailyPvpSchedule }).start(); // @strip(match)
+  //@only(match) new AutoPlayStop({ store, engine, activity, onChanged: emitState, onAttention: autoTradeAttention, schedulePvp: addDailyPvpSchedule }).start();
   // @strip-end
   // daily data cleanup: browser caches, profiles of removed accounts, old logs (never passwords / settings / license)
   dataCleanup = new DataCleanup({ store, activity, dataDir, isOpen: id => Boolean(browserService?.shared?.has(id)), onChanged: emitState });
   dataCleanup.start();
-  players.start();
-  valuePredict.start();
+  players.start(); // @strip(match)
+  valuePredict.start(); // @strip(match)
   injuries.start();
   dailyRewards.start();
-  office.start();
-  big3.start();
-  gameEvents = new GameEvents({ store, activity, onChat: emitState, onSalaryUpdate: async () => { await players.refresh({ automatic: true, pushed: true }); } });
+  office.start(); // @strip(match)
+  big3.start(); // @strip(match)
+  gameEvents = new GameEvents({ store, activity, onChat: emitState, onSalaryUpdate: async () => { await players.refresh({ automatic: true, pushed: true }); } }); // @strip(match)
+  //@only(match) gameEvents = new GameEvents({ store, activity, onChat: emitState });
   gameEvents.start();
-  social = new SocialService({ store, activity, sessions: gameSessions, onChanged: emitState, roleOf: accountRoleOf });
-  social.start();
+  social = new SocialService({ store, activity, sessions: gameSessions, onChanged: emitState, roleOf: accountRoleOf }); // @strip(match)
+  social.start(); // @strip(match)
   // @strip-begin(basic)
   // an account creation the app was closed in the middle of: go on with it
   const pendingSignup = store.getSettings().signupJob;
@@ -1504,9 +1536,10 @@ function initServices() {
   const refreshProfiles = () => accountProfile.refreshFromGame({ openSocket: signal => GameSocket.open({ signal }) }).catch(() => {});
   setTimeout(refreshProfiles, 20000);
   setInterval(refreshProfiles, PROFILE_REFRESH_MS);
-  syncMcpServers();
+  syncMcpServers(); // @strip(match)
 }
 
+// @strip-begin(match)
 // Dev only: one Playwright MCP server per account in the project's .mcp.json.
 let mcpSyncChain = Promise.resolve();
 function syncMcpServers() {
@@ -1523,6 +1556,7 @@ function runMcpSync() {
     .then(result => { for (const err of result.errors) console.warn('[mcp] seed failed', err); })
     .catch(err => console.warn('[mcp] sync failed:', err.message));
 }
+// @strip-end
 
 function defaultTaskId() { return registry.list().find(t => !t.loadError)?.id || null; }
 
@@ -1546,7 +1580,7 @@ function addAccountRecord(payload) {
   const id = account.id;
   accounts.push(account); store.saveAccounts(accounts);
   activity.add({ level: 'success', accountId: id, accountName: account.name, message: 'Account added.' });
-  syncMcpServers();
+  syncMcpServers(); // @strip(match)
   emitState(); return sanitizeAccount(account);
 }
 
@@ -1609,12 +1643,12 @@ function registerIpc() {
     if (typeof patch.visibleBrowser === 'boolean') account.visibleBrowser = patch.visibleBrowser;
     if (patch.taskConfig && typeof patch.taskConfig === 'object') account.taskConfig = { ...(account.taskConfig || {}), ...patch.taskConfig };
     store.saveAccounts(accounts);
-    if (typeof patch.name === 'string') syncMcpServers();
+    if (typeof patch.name === 'string') syncMcpServers(); // @strip(match)
     emitState(); return sanitizeAccount(account);
   });
 
   ipcMain.handle('accounts:remove', async (_event, id) => {
-    await market.remove(id);
+    await market.remove(id); // @strip(match)
     gameSessions.invalidate(id);
     await engine.stopAccount(id, { reason: 'Account removed', quiet: true });
     const accounts = store.getAccounts();
@@ -1625,7 +1659,7 @@ function registerIpc() {
     const schedules = store.getSchedules().map(s => ({ ...s, accountIds: s.accountIds.filter(x => x !== id) })).filter(s => s.accountIds.length); // @strip(basic)
     store.saveSchedules(schedules); // @strip(basic)
     if (account) activity.add({ level: 'warning', accountId: id, accountName: account.name, message: 'Account removed.' });
-    syncMcpServers();
+    syncMcpServers(); // @strip(match)
     emitState(); return true;
   });
 
@@ -1710,6 +1744,7 @@ function registerIpc() {
     return true;
   });
 
+  // @strip-begin(match)
   ipcMain.handle('scout:open', async (_event, accountId) => scout.open(accountId));
   ipcMain.handle('scout:refresh', async (_event, accountId) => scout.refresh(accountId));
   ipcMain.handle('scout:callback', async (_event, accountId) => scout.callback(accountId));
@@ -1758,8 +1793,10 @@ function registerIpc() {
   ipcMain.handle('equipment:prepare', async (_event, collectionId, slot) => equipment.prepareCollection(collectionId, slot || null));
   ipcMain.handle('tournament:start', async (_event, accountIds) => tournament.start(accountIds));
   ipcMain.handle('tournament:stop', async () => tournament.stop());
-  ipcMain.handle('tournament-level:check', async (_event, { swap } = {}) => tournamentLevel.check({ swap: Boolean(swap) })); // @strip(basic)
-  ipcMain.handle('tournament-level:auto', async (_event, { on } = {}) => tournamentLevel.setAuto(Boolean(on))); // @strip(basic)
+  // @strip-end
+  ipcMain.handle('tournament-level:check', async (_event, { swap } = {}) => tournamentLevel.check({ swap: Boolean(swap) })); // @strip(basic,match)
+  ipcMain.handle('tournament-level:auto', async (_event, { on } = {}) => tournamentLevel.setAuto(Boolean(on))); // @strip(basic,match)
+  // @strip-begin(match)
   ipcMain.handle('tournament:refresh', async () => tournament.refreshEvents());
 
   ipcMain.handle('auto-trade:preflight', async (_event, options) => ({ conflicts: autoTradeConflicts(options.accountIds || [], { keepAutoPlay: Boolean(options.keepAutoPlay ?? options.config?.keepAutoPlay) }), ...(await autoTrade.preflight(options)) }));
@@ -1836,6 +1873,7 @@ function registerIpc() {
   ipcMain.handle('auto-trade:save-pricing', async (_event, pricing) => autoTrade.savePricing(pricing));
   ipcMain.handle('auto-trade:friend-sync', async () => autoTrade.friendNet.sync({ force: true }));
   ipcMain.handle('auto-trade:fire-players', async (_event, { accountId, playerIds }) => autoTrade.firePlayers(accountId, playerIds));
+  // @strip-end
 
 
   ipcMain.handle('cards:add-role', async (_event, payload) => cards.addRole(payload?.name ?? payload, payload?.color));
@@ -1934,11 +1972,12 @@ function registerIpc() {
     const days = activity.days().slice(0, 3);
     const entries = days.flatMap(d => activity.readDay(d)).filter(e => e.level === 'error' || e.level === 'warning').slice(0, 1000);
     const lines = [
-      'DreamTeam Manager · error report',
+      `${PRODUCT_NAME} · error report`,
       `Created: ${new Date().toISOString()}`,
       `App: ${app.getVersion()} · Electron ${process.versions.electron} · ${os.type()} ${os.release()}`,
       `Accounts: ${store.getAccounts().length} · days: ${days.join(', ')}`,
-      `Running: Auto Play ${Object.values(engine.states()).filter(w => w.status === 'running').length} · Auto Buy ${buy?.snapshot().auto?.status || '-'} · Auto Trade ${autoTrade?.snapshot().run?.status || '-'} · game reachable ${!gameHealth?.isDown()}`, // @strip(basic)
+      `Running: Auto Play ${Object.values(engine.states()).filter(w => w.status === 'running').length} · Auto Buy ${buy?.snapshot().auto?.status || '-'} · Auto Trade ${autoTrade?.snapshot().run?.status || '-'} · game reachable ${!gameHealth?.isDown()}`, // @strip(basic,match)
+      //@only(match) `Running: Auto Play ${Object.values(engine.states()).filter(w => w.status === 'running').length} · game reachable ${!gameHealth?.isDown()}`,
       //@only(basic) `Running: Auto Play ${Object.values(engine.states()).filter(w => w.status === 'running').length} · Auto Trade ${autoTrade?.snapshot().run?.status || '-'} · game reachable ${!gameHealth?.isDown()}`,
       '',
       ...entries.map(e => `${e.at} [${e.level}] ${e.taskName || ''} ${e.accountName || ''} ${e.code || ''} · ${e.message}`)
@@ -1958,35 +1997,38 @@ function registerIpc() {
   ipcMain.handle('data-cleanup:run', async () => dataCleanup.run({ source: 'manual' }));
   ipcMain.handle('data-cleanup:set-days', async (_event, days) => dataCleanup.setDays(days));
   ipcMain.handle('activity:clear', async () => { activity.clear(); return true; });
-  ipcMain.handle('players:refresh', async () => players.refresh());
-  ipcMain.handle('rosters:refresh', async () => rosters.refresh());
+  ipcMain.handle('players:refresh', async () => players.refresh()); // @strip(match)
+  ipcMain.handle('rosters:refresh', async () => rosters.refresh()); // @strip(match)
   ipcMain.handle('rotation:set-mode', async (_event, { mode, on }) => matchControl.setMode(mode, on)); // @strip(basic)
   ipcMain.handle('rotation:stop', async (_event, accountId) => matchControl.stopAccount(accountId)); // @strip(basic)
   ipcMain.handle('rotation:set-role', async (_event, { mode, roleId, on }) => matchControl.setRole(mode, roleId, on)); // @strip(basic)
-  ipcMain.handle('ots:set-enabled', async (_event, on) => ots.setEnabled(Boolean(on))); // @strip(basic)
-  ipcMain.handle('ots:scan', async () => ots.scan()); // @strip(basic)
-  ipcMain.handle('ots:ranking', async () => ots.readRanking()); // @strip(basic)
-  ipcMain.handle('tlive:set-auto', async (_event, ids) => tournamentLive.setAuto(Array.isArray(ids) ? ids : [])); // @strip(basic)
-  ipcMain.handle('tlive:set-rotation', async (_event, { ids, on }) => tournamentLive.setRotation(Array.isArray(ids) ? ids : [], Boolean(on))); // @strip(basic)
-  ipcMain.handle('hunter:add', async (_event, players) => hunter.addWatch(players || [])); // @strip(basic)
-  ipcMain.handle('hunter:update', async (_event, { playerId, patch }) => hunter.updateWatch(playerId, patch || {})); // @strip(basic)
-  ipcMain.handle('hunter:remove', async (_event, ids) => hunter.removeWatch(ids || [])); // @strip(basic)
-  ipcMain.handle('hunter:plan', async (_event, action) => hunter.plan(action || {})); // @strip(basic)
-  ipcMain.handle('hunter:start', async (_event, opts) => hunter.start(opts || null)); // @strip(basic)
-  ipcMain.handle('hunter:stop', async (_event, opts) => hunter.stop({ keepWaiting: Boolean(opts?.keepWaiting) })); // @strip(basic)
-  ipcMain.handle('hunter:clear-warnings', async () => hunter.clearWarnings()); // @strip(basic)
-  ipcMain.handle('hunter:clear-waiting', async () => hunter.clearWaiting()); // @strip(basic)
-  ipcMain.handle('hunter:set-end', async (_event, time) => hunter.setEndTime(time)); // @strip(basic)
-  ipcMain.handle('hunter:set-option', async (_event, patch) => hunter.setOption(patch || {})); // @strip(basic)
-  ipcMain.handle('hunter:set-accounts', async (_event, opts) => hunter.setAccounts(opts || {})); // @strip(basic)
-  ipcMain.handle('hunter:set-refresh', async (_event, patch) => hunter.setRefresh(patch || {})); // @strip(basic)
+  ipcMain.handle('ots:set-enabled', async (_event, on) => ots.setEnabled(Boolean(on))); // @strip(basic,match)
+  ipcMain.handle('ots:scan', async () => ots.scan()); // @strip(basic,match)
+  ipcMain.handle('ots:ranking', async () => ots.readRanking()); // @strip(basic,match)
+  ipcMain.handle('tlive:set-auto', async (_event, ids) => tournamentLive.setAuto(Array.isArray(ids) ? ids : [])); // @strip(basic,match)
+  ipcMain.handle('tlive:set-rotation', async (_event, { ids, on }) => tournamentLive.setRotation(Array.isArray(ids) ? ids : [], Boolean(on))); // @strip(basic,match)
+  ipcMain.handle('hunter:add', async (_event, players) => hunter.addWatch(players || [])); // @strip(basic,match)
+  ipcMain.handle('hunter:update', async (_event, { playerId, patch }) => hunter.updateWatch(playerId, patch || {})); // @strip(basic,match)
+  ipcMain.handle('hunter:remove', async (_event, ids) => hunter.removeWatch(ids || [])); // @strip(basic,match)
+  ipcMain.handle('hunter:plan', async (_event, action) => hunter.plan(action || {})); // @strip(basic,match)
+  ipcMain.handle('hunter:start', async (_event, opts) => hunter.start(opts || null)); // @strip(basic,match)
+  ipcMain.handle('hunter:stop', async (_event, opts) => hunter.stop({ keepWaiting: Boolean(opts?.keepWaiting) })); // @strip(basic,match)
+  ipcMain.handle('hunter:clear-warnings', async () => hunter.clearWarnings()); // @strip(basic,match)
+  ipcMain.handle('hunter:clear-waiting', async () => hunter.clearWaiting()); // @strip(basic,match)
+  ipcMain.handle('hunter:set-end', async (_event, time) => hunter.setEndTime(time)); // @strip(basic,match)
+  ipcMain.handle('hunter:set-option', async (_event, patch) => hunter.setOption(patch || {})); // @strip(basic,match)
+  ipcMain.handle('hunter:set-accounts', async (_event, opts) => hunter.setAccounts(opts || {})); // @strip(basic,match)
+  ipcMain.handle('hunter:set-refresh', async (_event, patch) => hunter.setRefresh(patch || {})); // @strip(basic,match)
+  // @strip-begin(match)
   ipcMain.handle('bag:read', async (_event, { accountIds } = {}) => bag.read(Array.isArray(accountIds) ? accountIds : null));
   ipcMain.handle('bag:use', async (_event, { accountIds, itemId } = {}) => bag.use(Array.isArray(accountIds) ? accountIds : [], { itemId: itemId || null }));
   ipcMain.handle('bag:open-cards', async (_event, { accountIds, itemIds, count } = {}) => bag.openCards({ accountIds: Array.isArray(accountIds) ? accountIds : [], itemIds: Array.isArray(itemIds) ? itemIds : [], count }));
   ipcMain.handle('bag:use-funds', async (_event, { accountIds, itemIds, count } = {}) => bag.useFunds({ accountIds: Array.isArray(accountIds) ? accountIds : [], itemIds: Array.isArray(itemIds) ? itemIds : [], count: count || null }));
   ipcMain.handle('bag:status', async (_event, { accountId } = {}) => { await bag.status(accountId); return bag.snapshot(); });
   ipcMain.handle('vp:refresh', async () => valuePredict.refresh());
+  // @strip-end
   ipcMain.handle('injuries:refresh', async () => injuries.refresh());
+  // @strip-begin(match)
   ipcMain.handle('buy:buy', async (_event, { accountId, ticket }) => buy.buy(accountId, ticket));
   ipcMain.handle('buy:cheapest', async (_event, query) => buy.cheapest(query || {}));
   ipcMain.handle('buy:sell', async (_event, { entryId, price, currency }) => buy.sell(entryId, price, currency));
@@ -1996,13 +2038,14 @@ function registerIpc() {
   ipcMain.handle('buy:clear-bulk', async () => buy.clearBulk());
   ipcMain.handle('buy:convert', async (_event, entryId) => buy.convert(entryId));
   ipcMain.handle('buy:fire', async (_event, ids) => buy.fire(ids || []));
-  ipcMain.handle('buy:add-watch', async (_event, players) => buy.addWatch(players || [])); // @strip(basic)
-  ipcMain.handle('buy:update-watch', async (_event, { id, patch }) => buy.updateWatch(id, patch || {})); // @strip(basic)
-  ipcMain.handle('buy:add-range', async (_event, id) => buy.addRange(id)); // @strip(basic)
-  ipcMain.handle('buy:remove-watch', async (_event, ids) => buy.removeWatch(ids || [])); // @strip(basic)
-  ipcMain.handle('buy:set-config', async (_event, patch) => buy.setConfig(patch || {})); // @strip(basic)
-  ipcMain.handle('buy:start-auto', async (_event, options) => startAutoBuy(options || {})); // @strip(basic)
-  ipcMain.handle('buy:stop-auto', async () => buy.stopAuto()); // @strip(basic)
+  // @strip-end
+  ipcMain.handle('buy:add-watch', async (_event, players) => buy.addWatch(players || [])); // @strip(basic,match)
+  ipcMain.handle('buy:update-watch', async (_event, { id, patch }) => buy.updateWatch(id, patch || {})); // @strip(basic,match)
+  ipcMain.handle('buy:add-range', async (_event, id) => buy.addRange(id)); // @strip(basic,match)
+  ipcMain.handle('buy:remove-watch', async (_event, ids) => buy.removeWatch(ids || [])); // @strip(basic,match)
+  ipcMain.handle('buy:set-config', async (_event, patch) => buy.setConfig(patch || {})); // @strip(basic,match)
+  ipcMain.handle('buy:start-auto', async (_event, options) => startAutoBuy(options || {})); // @strip(basic,match)
+  ipcMain.handle('buy:stop-auto', async () => buy.stopAuto()); // @strip(basic,match)
   // props with rotation on: only the starting five get them, the aces go back on court first (user 2026-11-13)
   ipcMain.handle('props:run', async (_event, accountId) => { matchControl?.forProps(accountId); return props.run(accountId); }); // @strip(basic)
   //@only(basic) ipcMain.handle('props:run', async (_event, accountId) => props.run(accountId));
@@ -2022,6 +2065,7 @@ function registerIpc() {
   ipcMain.handle('boss:stop', async () => { dailyBoss.stop(); return dailyBoss.snapshot(); });
   ipcMain.handle('boss:status', async (_event, accountIds) => dailyBoss.status(Array.isArray(accountIds) ? accountIds : null));
   ipcMain.handle('ascent:start', async (_event, plan) => startProvingManual(eliteAscent, plan, 'Elite Ascent', 'ea', p => { ascentDone = p; }));
+  // @strip-begin(match)
   // TK transfer: Auto Play on the chosen accounts is stopped first and started again afterwards.
   ipcMain.handle('tk:start', async (_event, raw) => {
     const config = tkTransfer.validate(raw || {});
@@ -2032,11 +2076,13 @@ function registerIpc() {
     return tkTransfer.snapshot();
   });
   ipcMain.handle('tk:stop', async () => { tkTransfer.stop(); return tkTransfer.snapshot(); });
+  // @strip-end
   // APK / TIX transfer: Auto Play on the chosen accounts (and the spenders it may use) is stopped first.
   ipcMain.handle('game:probe-now', async () => gameHealth.probeNow());
-  // Owner license panel — FULL edition only. All its code lives in license-admin-ipc.cjs, which the @strip(pro,basic)
-  // build pipeline deletes for pro/basic, so none of it is compiled into a shared edition. @strip(pro,basic)
-  if (BUILD_EDITION === 'full') { try { require('./license-admin-ipc.cjs').register(ipcMain); } catch { /* shared edition */ } } // @strip(pro,basic)
+  // Owner license panel — FULL edition only. All its code lives in license-admin-ipc.cjs, which the @strip(pro,basic,match)
+  // build pipeline deletes for pro/basic, so none of it is compiled into a shared edition. @strip(pro,basic,match)
+  if (BUILD_EDITION === 'full') { try { require('./license-admin-ipc.cjs').register(ipcMain); } catch { /* shared edition */ } } // @strip(pro,basic,match)
+  // @strip-begin(match)
   ipcMain.handle('apk:scan', async (_event, ids) => apkTransfer.scanBalances(Array.isArray(ids) ? ids : []));
   ipcMain.handle('apk:start', async (_event, raw) => {
     const config = apkTransfer.validate(raw || {});
@@ -2048,6 +2094,7 @@ function registerIpc() {
   });
   ipcMain.handle('apk:stop', async () => { apkTransfer.stop(); return apkTransfer.snapshot(); });
   ipcMain.handle('apk:save-config', async (_event, raw) => apkTransfer.saveConfig(raw || {}));
+  // @strip-end
   ipcMain.handle('pro:start', async (_event, plan) => startProvingManual(professional, plan, 'Professional', 'pf', p => { proDone = p; }));
   ipcMain.handle('pro:stop', async () => { professional.stop(); return professional.snapshot(); });
   ipcMain.handle('pro:status', async (_event, accountIds) => professional.status(Array.isArray(accountIds) ? accountIds : null));
@@ -2066,6 +2113,7 @@ function registerIpc() {
   ipcMain.handle('magic:start', async (_event, plan) => startProvingManual(magicTeam, plan, 'Magic Team', 'mt', p => { magicDone = p; }));
   ipcMain.handle('magic:stop', async () => { magicTeam.stop(); return magicTeam.snapshot(); });
   ipcMain.handle('magic:status', async (_event, accountIds) => magicTeam.status(Array.isArray(accountIds) ? accountIds : null));
+  // @strip-begin(match)
   ipcMain.handle('big3:scan', async (_event, { accountIds } = {}) => big3.scanAccounts(Array.isArray(accountIds) ? accountIds : null));
   ipcMain.handle('big3:setup', async (_event, { accountIds } = {}) => big3.setup(Array.isArray(accountIds) ? accountIds : []));
   ipcMain.handle('big3:enable', async (_event, { on } = {}) => big3.setEnabled(Boolean(on)));
@@ -2101,6 +2149,7 @@ function registerIpc() {
   ipcMain.handle('skills:auto', async (_event, { accountIds, plan }) => skills.autoMany(accountIds || [], plan || null));
   ipcMain.handle('skills:auto-stop', async () => skills.stopAuto());
   ipcMain.handle('skills:catalog', async () => skills.catalog());
+  // @strip-end
   ipcMain.handle('goup:start', async (_event, { accountIds, mode, gapSec } = {}) => startGoUpManual(Array.isArray(accountIds) ? accountIds : [], { mode, gapSec }));
   ipcMain.handle('goup:stop', async () => { goup.stop(); return goup.snapshot(); });
   ipcMain.handle('goup:status', async (_event, accountIds) => goup.status(Array.isArray(accountIds) ? accountIds : null));
@@ -2110,6 +2159,7 @@ function registerIpc() {
   ipcMain.handle('daily-batch:stop', async () => stopDailyBatch());
   ipcMain.handle('daily-batch:config', async (_event, patch) => saveDailyBatchConfig(patch || {}));
   ipcMain.handle('quiz:answer', async (_event, { accountId, letter } = {}) => quiz.answer(accountId, letter));
+  // @strip-begin(match)
   ipcMain.handle('social:view', async (_event, accountId) => social.view(accountId));
   ipcMain.handle('social:conversation', async (_event, { accountId, friendId } = {}) => social.conversation(accountId, friendId));
   ipcMain.handle('social:send', async (_event, { accountId, friendId, text } = {}) => social.send(accountId, friendId, text));
@@ -2123,6 +2173,7 @@ function registerIpc() {
   ipcMain.handle('social:passClaim', async (_event, { accountId } = {}) => social.claimPass(accountId || null));
   ipcMain.handle('social:claimMail', async (_event, { accountId, mailId } = {}) => social.claimMail(accountId, mailId || null));
   ipcMain.handle('social:poll', async () => { await social.poll(true); return social.snapshot(); });
+  // @strip-end
   ipcMain.handle('slot:scan', async (_event, ids) => dailySlot.scan(Array.isArray(ids) ? ids : []));
   ipcMain.handle('slot:spin', async (_event, ids) => dailySlot.spin(Array.isArray(ids) ? ids : []));
   ipcMain.handle('slot:stop', async () => { dailySlot.stop(); return dailySlot.snapshot(); });
@@ -2131,6 +2182,7 @@ function registerIpc() {
   ipcMain.handle('cheer:send', async (_event, { fromIds, targetId } = {}) => cheer.cheer(Array.isArray(fromIds) ? fromIds : [], targetId));
   ipcMain.handle('chat:start', async (_event, config) => { chat.runAndWait(config || {}).catch(() => {}); await new Promise(r => setTimeout(r, 50)); if (!chat.snapshot().running) throw new Error(chat.snapshot().lastReport?.lastError || 'Chat could not start.'); return chat.snapshot(); });
   ipcMain.handle('chat:stop', async () => { chat.stop(); return chat.snapshot(); });
+  // @strip-begin(match)
   ipcMain.handle('draft:watch', async () => draft.watch());
   ipcMain.handle('draft:unwatch', async () => draft.unwatch());
   ipcMain.handle('draft:join', async (_event, { accountId, slot }) => draft.join(accountId, slot));
@@ -2181,8 +2233,11 @@ function registerIpc() {
   ipcMain.handle('auto-draft:start', async (_event, patch) => autoDraft.start(patch || {}));
   ipcMain.handle('auto-draft:stop', async () => autoDraft.stop());
   ipcMain.handle('auto-draft:config', async (_event, patch) => autoDraft.saveConfig(patch || {}));
+  // @strip-end
+  // @strip-begin(match)
   // Laborer Contract (user 2026-11-18): the two accounts' other services step aside like for Draft's Kov.
   ipcMain.handle('labor:read', async () => labor.read());
+  // @strip-end
   // Sakatlık / Anestezi (user 2026-11-18)
   ipcMain.handle('injury:scan', async (_event, ids) => injuryGuard.scan(Array.isArray(ids) ? ids : null));
   ipcMain.handle('injury:heal', async (_event, { items, quantity } = {}) => injuryGuard.heal(Array.isArray(items) ? items : [], quantity || 1));
@@ -2194,6 +2249,7 @@ function registerIpc() {
   });
   ipcMain.handle('injury:replace', async (_event, { accountIds, action } = {}) => injuryGuard.replace(Array.isArray(accountIds) ? accountIds : [], ['fire', 'list', 'park'].includes(action) ? action : 'park'));
   ipcMain.handle('injury:page-open', async () => { injuryGuard.autoRun('page').catch(() => {}); return injuryGuard.snapshot(); });
+  // @strip-begin(match)
   // the parked injured players (999999 TIX): fired or listed again, over the Market's own actions
   const parkedTickets = async items => {
     const ids = [...new Set((items || []).map(x => x.accountId))];
@@ -2216,10 +2272,12 @@ function registerIpc() {
     injuryGuard.dropParked(ok);
     return { done: ok.length, missing: found.length - ok.length, ...injuryGuard.snapshot() };
   });
+  // @strip-end
   ipcMain.handle('injury:parked-drop', async (_event, items) => injuryGuard.dropParked(items));
   ipcMain.handle('injury:view-start', async (_event, { accountIds, max } = {}) => injuryViewStart(Array.isArray(accountIds) ? accountIds : [], max));
   ipcMain.handle('injury:view-stop', async () => injuryViewStop());
   ipcMain.handle('injury:settings', async (_event, patch) => injuryGuard.saveSettings(patch || {}));
+  // @strip-begin(match)
   ipcMain.handle('labor:range', async (_event, playerId) => labor.range(playerId));
   ipcMain.handle('labor:apply', async (_event, o = {}) => draftHand([...new Set([o.fromAccountId, o.toAccountId].filter(Boolean))], () => labor.apply(o)));
   let draftCardsBusy = false;
@@ -2242,7 +2300,8 @@ function registerIpc() {
       }
     } finally { draftCardsBusy = false; }
   }, 20000).unref?.();
-  ipcMain.handle('players:set-roles', async (_event, { playerId, roleIds }) => cards.setRolesById(playerId, roleIds));
+  // @strip-end
+  ipcMain.handle('players:set-roles', async (_event, { playerId, roleIds }) => cards.setRolesById(playerId, roleIds)); // @strip(match)
 }
 
 app.on('second-instance', () => showMainWindow());
@@ -2251,7 +2310,7 @@ app.on('second-instance', () => showMainWindow());
 const { isLicensed: IS_LICENSED, EDITION: BUILD_EDITION } = require('./edition.cjs');
 // The gate itself (key window, LicenseClient with this edition, periodic check, quitting when the
 // license is lost) is shared with the Kartlar edition: license-gate.cjs.
-const licenseGate = require('./license-gate.cjs').createLicenseGate({ app, ipcMain, dialog, BrowserWindow, edition: BUILD_EDITION, isLicensed: IS_LICENSED, icon: ICON_PNG });
+const licenseGate = require('./license-gate.cjs').createLicenseGate({ app, ipcMain, dialog, BrowserWindow, edition: BUILD_EDITION, isLicensed: IS_LICENSED, icon: ICON_PNG, title: PRODUCT_NAME });
 const gateLicense = () => licenseGate.gate();
 
 app.whenReady().then(async () => {
@@ -2310,7 +2369,7 @@ async function shutdownServices() {
     () => gameEvents?.stop(),
     () => social?.stop(),
     () => engine.stopAll(),
-    () => scout.shutdown(),
+    () => scout.shutdown(), // @strip(match)
     () => browserService.closeAll()
   ];
   for (const step of steps) {

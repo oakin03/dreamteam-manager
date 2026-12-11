@@ -5,9 +5,9 @@ import fs from 'fs';
 import path from 'path';
 
 const require = createRequire(import.meta.url);
-// The renderer learns its edition at build time. The shared builds set DT_EDITION=pro / basic / cards;
+// The renderer learns its edition at build time. The shared builds set DT_EDITION=pro / basic / cards / match;
 // the user's normal build leaves it unset, so __DT_EDITION__ is 'full' and nothing changes.
-const EDITION = ['pro', 'basic', 'cards'].includes(process.env.DT_EDITION) ? process.env.DT_EDITION : 'full';
+const EDITION = ['pro', 'basic', 'cards', 'match'].includes(process.env.DT_EDITION) ? process.env.DT_EDITION : 'full';
 const CARDS = EDITION === 'cards';
 
 // Kartlar edition: fil.json keeps only the texts of the pages in the build (scripts/edition/fil-subset.cjs)

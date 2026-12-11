@@ -21,7 +21,8 @@
     "i18n:missing": "node scripts/i18n-missing.cjs",
     "dist:pro": "node scripts/edition/build-public.cjs pro",
     "dist:basic": "node scripts/edition/build-public.cjs basic",
-    "dist:cards": "node scripts/edition/build-public.cjs cards"
+    "dist:cards": "node scripts/edition/build-public.cjs cards",
+    "dist:match": "node scripts/edition/build-public.cjs match"
   },
   "dependencies": {
     "@fontsource/barlow": "^5.1.0",

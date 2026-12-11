@@ -140,6 +140,7 @@ const TEXT = {
   },
   get fil() { return filOf(this.en); }
 };
+//@only(match) TEXT.tr.hiddenRoledHint = 'Bu oyuncular son kart taramasında görünmedi (kart yok ya da eski kayıt), ama rolleri hâlâ kayıtlı. Gerekmeyen rolü kaldır.'; TEXT.en.hiddenRoledHint = 'These players were not in the last card scan (no card, or an old record), but their roles are still saved. Remove a role that is not needed.';
 
 function CardRoleManager({ roles, t, onClose, refresh, toast }) {
   const [newName,setNewName]=useState('');

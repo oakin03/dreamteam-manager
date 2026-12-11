@@ -10,11 +10,14 @@ contextBridge.exposeInMainWorld('dreamteam', {
     ipcRenderer.on('app:state', handler);
     return () => ipcRenderer.removeListener('app:state', handler);
   },
+  // @strip-begin(match)
   onAutoTradeHotkey: (callback) => {
     const handler = (_event, action) => callback(action);
     ipcRenderer.on('auto-trade:hotkey', handler);
     return () => ipcRenderer.removeListener('auto-trade:hotkey', handler);
   },
+  // @strip-end
+  // @strip-begin(match)
   buy: {
     buy: (accountId, ticket) => ipcRenderer.invoke('buy:buy', { accountId, ticket }),
     sell: (entryId, price, currency) => ipcRenderer.invoke('buy:sell', { entryId, price, currency }),
@@ -33,6 +36,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     startAuto: (options) => ipcRenderer.invoke('buy:start-auto', options), // @strip(basic)
     stopAuto: () => ipcRenderer.invoke('buy:stop-auto') // @strip(basic)
   },
+  // @strip-end
   activityArchive: {
     days: () => ipcRenderer.invoke('activity:days'),
     day: (day) => ipcRenderer.invoke('activity:day', day),
@@ -70,9 +74,11 @@ contextBridge.exposeInMainWorld('dreamteam', {
     stop: () => ipcRenderer.invoke('boss:stop'),
     status: (accountIds) => ipcRenderer.invoke('boss:status', accountIds)
   },
+  // @strip-begin(match)
   valuePredict: {
     refresh: () => ipcRenderer.invoke('vp:refresh')
   },
+  // @strip-end
   dailySlot: {
     scan: (ids) => ipcRenderer.invoke('slot:scan', ids),
     spin: (ids) => ipcRenderer.invoke('slot:spin', ids),
@@ -82,7 +88,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     probeNow: () => ipcRenderer.invoke('game:probe-now')
   },
   // Owner license panel (full edition only; the handlers exist only there).
-  // @strip-begin(pro,basic)
+  // @strip-begin(pro,basic,match)
   licenseAdmin: {
     overview: () => ipcRenderer.invoke('licenseAdmin:overview'),
     createLicense: (p) => ipcRenderer.invoke('licenseAdmin:createLicense', p),
@@ -91,16 +97,20 @@ contextBridge.exposeInMainWorld('dreamteam', {
     machine: (p) => ipcRenderer.invoke('licenseAdmin:machine', p)
   },
   // @strip-end
+  // @strip-begin(match)
   apk: {
     start: (config) => ipcRenderer.invoke('apk:start', config),
     scan: (ids) => ipcRenderer.invoke('apk:scan', ids),
     stop: () => ipcRenderer.invoke('apk:stop'),
     saveConfig: (config) => ipcRenderer.invoke('apk:save-config', config)
   },
+  // @strip-end
+  // @strip-begin(match)
   tk: {
     start: (config) => ipcRenderer.invoke('tk:start', config),
     stop: () => ipcRenderer.invoke('tk:stop')
   },
+  // @strip-end
   pro: {
     start: (plan) => ipcRenderer.invoke('pro:start', plan),
     stop: () => ipcRenderer.invoke('pro:stop'),
@@ -113,12 +123,15 @@ contextBridge.exposeInMainWorld('dreamteam', {
     stop: () => ipcRenderer.invoke('magic:stop'),
     status: (accountIds) => ipcRenderer.invoke('magic:status', accountIds)
   },
+  // @strip-begin(match)
   big3: {
     scan: (accountIds) => ipcRenderer.invoke('big3:scan', { accountIds }),
     setup: (accountIds) => ipcRenderer.invoke('big3:setup', { accountIds }),
     enable: (on) => ipcRenderer.invoke('big3:enable', { on }),
     bonus: (accountId, type) => ipcRenderer.invoke('big3:bonus', { accountId, type })
   },
+  // @strip-end
+  // @strip-begin(match)
   alliance: {
     snapshot: () => ipcRenderer.invoke('alliance:snapshot'),
     scan: () => ipcRenderer.invoke('alliance:scan'),
@@ -130,6 +143,8 @@ contextBridge.exposeInMainWorld('dreamteam', {
     answer: (allianceId, ids, accept) => ipcRenderer.invoke('alliance:answer', { allianceId, ids, accept }),
     points: () => ipcRenderer.invoke('alliance:points')
   },
+  // @strip-end
+  // @strip-begin(match)
   office: {
     status: (accountIds, teamIds) => ipcRenderer.invoke('office:status', { accountIds, teamIds }),
     selectCoach: (accountId, coachId) => ipcRenderer.invoke('office:select-coach', { accountId, coachId }),
@@ -146,6 +161,8 @@ contextBridge.exposeInMainWorld('dreamteam', {
     superActive: (accountId, on) => ipcRenderer.invoke('office:super-active', { accountId, on }),
     superTick: (accountId) => ipcRenderer.invoke('office:super-tick', { accountId })
   },
+  // @strip-end
+  // @strip-begin(match)
   skills: {
     view: (accountId) => ipcRenderer.invoke('skills:view', { accountId }),
     learn: (accountId) => ipcRenderer.invoke('skills:learn', { accountId }),
@@ -156,6 +173,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     autoStop: () => ipcRenderer.invoke('skills:auto-stop'),
     catalog: () => ipcRenderer.invoke('skills:catalog')
   },
+  // @strip-end
   secret: {
     start: (accountIds) => ipcRenderer.invoke('secret:start', accountIds),
     stop: () => ipcRenderer.invoke('secret:stop'),
@@ -178,6 +196,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     stop: () => ipcRenderer.invoke('quiz:stop'),
     answer: (accountId, letter) => ipcRenderer.invoke('quiz:answer', { accountId, letter })
   },
+  // @strip-begin(match)
   social: {
     view: (accountId) => ipcRenderer.invoke('social:view', accountId),
     conversation: (accountId, friendId) => ipcRenderer.invoke('social:conversation', { accountId, friendId }),
@@ -193,6 +212,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     passClaim: (accountId) => ipcRenderer.invoke('social:passClaim', { accountId }),
     poll: () => ipcRenderer.invoke('social:poll')
   },
+  // @strip-end
   cheer: {
     send: (fromIds, targetId) => ipcRenderer.invoke('cheer:send', { fromIds, targetId }),
     start: (fromIds, targetIds) => ipcRenderer.invoke('cheer:start', { fromIds, targetIds }),
@@ -207,6 +227,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     stop: () => ipcRenderer.invoke('pvp:stop'),
     status: (accountIds) => ipcRenderer.invoke('pvp:status', accountIds)
   },
+  // @strip-begin(match)
   draft: {
     watch: () => ipcRenderer.invoke('draft:watch'),
     unwatch: () => ipcRenderer.invoke('draft:unwatch'),
@@ -217,17 +238,20 @@ contextBridge.exposeInMainWorld('dreamteam', {
     firePlayers: (accountId, playerIds) => ipcRenderer.invoke('draft:fire-players', { accountId, playerIds }),
     toCards: (accountId, playerIds) => ipcRenderer.invoke('draft:to-cards', { accountId, playerIds })
   },
+  // @strip-end
   dailyBatch: {
     start: (patch) => ipcRenderer.invoke('daily-batch:start', patch),
     stop: () => ipcRenderer.invoke('daily-batch:stop'),
     config: (patch) => ipcRenderer.invoke('daily-batch:config', patch)
   },
+  // @strip-begin(match)
   autoDraft: {
     start: (patch) => ipcRenderer.invoke('auto-draft:start', patch),
     stop: () => ipcRenderer.invoke('auto-draft:stop'),
     config: (patch) => ipcRenderer.invoke('auto-draft:config', patch)
   },
-  rosters: { refresh: () => ipcRenderer.invoke('rosters:refresh') },
+  // @strip-end
+  rosters: { refresh: () => ipcRenderer.invoke('rosters:refresh') }, // @strip(match)
   // @strip-begin(basic)
   rotation: {
     setMode: (mode, on) => ipcRenderer.invoke('rotation:set-mode', { mode, on }),
@@ -235,7 +259,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     setRole: (mode, roleId, on) => ipcRenderer.invoke('rotation:set-role', { mode, roleId, on })
   },
   // @strip-end
-  // @strip-begin(basic)
+  // @strip-begin(basic,match)
   tlive: { setAuto: (ids) => ipcRenderer.invoke('tlive:set-auto', ids),
     setRotation: (ids, on) => ipcRenderer.invoke('tlive:set-rotation', { ids, on })
   },
@@ -245,7 +269,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     ranking: () => ipcRenderer.invoke('ots:ranking')
   },
   // @strip-end
-  // @strip-begin(basic)
+  // @strip-begin(basic,match)
   hunter: {
     add: (players) => ipcRenderer.invoke('hunter:add', players),
     update: (playerId, patch) => ipcRenderer.invoke('hunter:update', { playerId, patch }),
@@ -268,18 +292,21 @@ contextBridge.exposeInMainWorld('dreamteam', {
     replace: (accountIds, action) => ipcRenderer.invoke('injury:replace', { accountIds, action }),
     decide: (decisions) => ipcRenderer.invoke('injury:decide', { decisions }),
     pageOpen: () => ipcRenderer.invoke('injury:page-open'),
-    parkedFire: (items) => ipcRenderer.invoke('injury:parked-fire', items),
-    parkedRelist: (items, price, currency) => ipcRenderer.invoke('injury:parked-relist', { items, price, currency }),
+    parkedFire: (items) => ipcRenderer.invoke('injury:parked-fire', items), // @strip(match)
+    parkedRelist: (items, price, currency) => ipcRenderer.invoke('injury:parked-relist', { items, price, currency }), // @strip(match)
     parkedDrop: (items) => ipcRenderer.invoke('injury:parked-drop', items),
     settings: (patch) => ipcRenderer.invoke('injury:settings', patch),
     viewStart: (accountIds, max) => ipcRenderer.invoke('injury:view-start', { accountIds, max }),
     viewStop: () => ipcRenderer.invoke('injury:view-stop')
   },
+  // @strip-begin(match)
   labor: {
     read: () => ipcRenderer.invoke('labor:read'),
     range: (playerId) => ipcRenderer.invoke('labor:range', playerId),
     apply: (options) => ipcRenderer.invoke('labor:apply', options)
   },
+  // @strip-end
+  // @strip-begin(match)
   bag: {
     read: (accountIds) => ipcRenderer.invoke('bag:read', { accountIds }),
     use: (accountIds, itemId) => ipcRenderer.invoke('bag:use', { accountIds, itemId }),
@@ -287,10 +314,13 @@ contextBridge.exposeInMainWorld('dreamteam', {
     openCards: (accountIds, itemIds, count) => ipcRenderer.invoke('bag:open-cards', { accountIds, itemIds, count }),
     useFunds: (accountIds, itemIds, count) => ipcRenderer.invoke('bag:use-funds', { accountIds, itemIds, count })
   },
+  // @strip-end
+  // @strip-begin(match)
   players: {
     refresh: () => ipcRenderer.invoke('players:refresh'),
     setRoles: (playerId, roleIds) => ipcRenderer.invoke('players:set-roles', { playerId, roleIds })
   },
+  // @strip-end
   accounts: {
     add: (payload) => ipcRenderer.invoke('accounts:add', payload),
     update: (id, patch) => ipcRenderer.invoke('accounts:update', { id, patch }),
@@ -304,6 +334,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     setMain: (id) => ipcRenderer.invoke('accounts:set-main', id),
     setRole: (id, role) => ipcRenderer.invoke('accounts:set-role', { id, role })
   },
+  // @strip-begin(match)
   scout: {
     open: (accountId) => ipcRenderer.invoke('scout:open', accountId),
     refresh: (accountId) => ipcRenderer.invoke('scout:refresh', accountId),
@@ -311,6 +342,8 @@ contextBridge.exposeInMainWorld('dreamteam', {
     sign: (accountId, playerKey) => ipcRenderer.invoke('scout:sign', { accountId, playerKey }),
     close: (accountId) => ipcRenderer.invoke('scout:close', accountId)
   },
+  // @strip-end
+  // @strip-begin(match)
   market: {
     scan: (accountIds, options) => ipcRenderer.invoke('market:scan', accountIds, options),
     claim: (accountIds, options) => ipcRenderer.invoke('market:claim', accountIds, options),
@@ -320,6 +353,8 @@ contextBridge.exposeInMainWorld('dreamteam', {
     removeListings: (ticketIds, options) => ipcRenderer.invoke('market:remove', ticketIds, options),
     stop: () => ipcRenderer.invoke('market:stop')
   },
+  // @strip-end
+  // @strip-begin(match)
   cardFactory: {
     config: (patch) => ipcRenderer.invoke('card-factory:config', patch),
     tkCheck: (patch) => ipcRenderer.invoke('card-factory:tk-check', patch),
@@ -331,6 +366,8 @@ contextBridge.exposeInMainWorld('dreamteam', {
     setEndTime: (time) => ipcRenderer.invoke('card-factory:set-end', time),
     resetCount: () => ipcRenderer.invoke('card-factory:reset-count')
   },
+  // @strip-end
+  // @strip-begin(match)
   autoTrade: {
     preflight: (options) => ipcRenderer.invoke('auto-trade:preflight', options),
     prepare: (options) => ipcRenderer.invoke('auto-trade:prepare', options),
@@ -354,12 +391,14 @@ contextBridge.exposeInMainWorld('dreamteam', {
     firePlayers: (accountId, playerIds) => ipcRenderer.invoke('auto-trade:fire-players', { accountId, playerIds }),
     attention: (kind) => ipcRenderer.invoke('auto-trade:attention', kind)
   },
+  // @strip-end
   // @strip-begin(basic)
   signup: {
     create: (form) => ipcRenderer.invoke('signup:create', form),
     stop: () => ipcRenderer.invoke('signup:stop')
   },
   // @strip-end
+  // @strip-begin(match)
   equipment: {
     batch: (opts) => ipcRenderer.invoke('equipment:batch', opts),
     batchStop: () => ipcRenderer.invoke('equipment:batch-stop'),
@@ -388,17 +427,21 @@ contextBridge.exposeInMainWorld('dreamteam', {
     plan: (collectionId, slot) => ipcRenderer.invoke('equipment:plan', collectionId, slot),
     prepare: (collectionId, slot) => ipcRenderer.invoke('equipment:prepare', collectionId, slot)
   },
-  // @strip-begin(basic)
+  // @strip-end
+  // @strip-begin(basic,match)
   tournamentLevel: {
     check: (swap) => ipcRenderer.invoke('tournament-level:check', { swap }),
     setAuto: (on) => ipcRenderer.invoke('tournament-level:auto', { on })
   },
   // @strip-end
+  // @strip-begin(match)
   tournament: {
     start: (accountIds) => ipcRenderer.invoke('tournament:start', accountIds),
     stop: () => ipcRenderer.invoke('tournament:stop'),
     refresh: () => ipcRenderer.invoke('tournament:refresh')
   },
+  // @strip-end
+  // @strip-begin(match)
   trade: {
     saveAccount: (payload) => ipcRenderer.invoke('trade:save-account', payload),
     start: (options) => ipcRenderer.invoke('trade:start', options),
@@ -406,6 +449,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     clear: () => ipcRenderer.invoke('trade:clear'),
     hold: (busy) => ipcRenderer.send('trade:hold', Boolean(busy))
   },
+  // @strip-end
   cards: {
     refresh: () => ipcRenderer.invoke('cards:refresh'),
     reset: () => ipcRenderer.invoke('cards:reset'),

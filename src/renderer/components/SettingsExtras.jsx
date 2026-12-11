@@ -71,6 +71,7 @@ const TEXT = {
   },
   get fil() { return filOf(this.en); }
 };
+//@only(match) TEXT.tr.keepHint = 'İşaretliyse hesaplar ve kayıtlı giriş bilgileri silinmez; işaretli değilse onlar da silinir.'; TEXT.en.keepHint = 'Ticked: accounts and saved logins are kept; unticked: they are deleted too.';
 
 export function NavEditor({ state, t, toast }) {
   const x = TEXT[t.lang] || TEXT.en;
@@ -144,6 +145,7 @@ const BEHAVIOR = {
   en: { title: 'App behaviour', tray: 'Keep running in the system tray when the window is closed', trayHint: 'The close button does not quit; open it again from the DT icon next to the clock. Right-click the icon → Quit to exit.', login: 'Start DreamTeam Manager with Windows', loginHint: 'Only the app opens; no service starts by itself.' },
   get fil() { return filOf(this.en); }
 };
+//@only(match) BEHAVIOR.tr.login = 'Windows açılınca DreamTeam Match and Cards\'ı başlat'; BEHAVIOR.en.login = 'Start DreamTeam Match and Cards with Windows';
 export function AppBehavior({ state, t }) {
   const x = BEHAVIOR[t.lang] || BEHAVIOR.en;
   const s = state.settings || {};
