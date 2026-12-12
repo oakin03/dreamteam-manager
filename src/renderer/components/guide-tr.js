@@ -781,7 +781,8 @@ export const GUIDE_TR = {
         //@only(basic) ["Aynı anda hesap", "Tarama ve toplamada aynı anda kaç hesabın çalışacağı."],
         ["Pazardan çıkar / Çıkar ve kov", "Seçili ilanları kadroya geri alır; “Çıkar ve kov” önce sorar, sonra pazardan çıkarıp takımdan kovar (geri alınamaz)."],
         ["Seçililere toplu fiyat","İşaretli ilanların “Yeni fiyat” kutularını tek seferde doldurur: sabit fiyat, eski fiyata göre % (örn. -10 = %10 ucuz) ya da eski fiyata ± miktar; istersen para birimini de APK/TIX yapar. Pazara koymaz; sonra “Seçilileri listele / fiyatı güncelle”ye basarsın."],
-        ["Grup satırı", "Gruplanmış hesapların satırında grubun toplamları görünür: İlanda, Satıldı, Süresi doldu, en son tarama saati. Hatalı hesap varsa “1/10 Hata” yazar (10 hesaptan 1'inde hata; üzerine gelince nedeni görünür). Tara grubun bütün hesaplarını tarar, Topla satışı olanların satışlarını toplar."]
+        ["Grup satırı", "Gruplanmış hesapların satırında grubun toplamları görünür: İlanda, Satıldı, Süresi doldu, en son tarama saati. Hatalı hesap varsa “1/10 Hata” yazar (10 hesaptan 1'inde hata; üzerine gelince nedeni görünür). Tara grubun bütün hesaplarını tarar, Topla satışı olanların satışlarını toplar."],
+        ["Sayım sekmesi", "Son “Seçilileri Tara”daki ilanlardan her oyuncunun kaç tanesinin satışta, kaç tanesinin stokta (süresi dolmuş, satışta değil) olduğunu gösterir; APK ve TIX birlikte sayılır. Oyuncular listesindeki her oyuncu bir satırdır (ilanı yoksa 0), listede olmayıp ilanı bulunanlar en altta “Ekstra” olarak çıkar. Oyuncuya tıklayınca her maaştan kaçının satışta, kaçının stokta olduğu görünür."],
       ],
       rules: [
         "Her satış, iptal ve toplamadan önce oyunun pazar bekleme süresi sorulur ve tam o kadar beklenir.",

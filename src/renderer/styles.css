@@ -1332,3 +1332,4 @@ tr.b3-broken td{background:color-mix(in srgb, var(--bg-fff0ee) 70%, transparent)
 
 /* Anestezi decision table: a price box + APK/TIX on every injured row (user 2026-12-11) */
 .inj-price{display:inline-flex;align-items:center;gap:4px;justify-content:flex-end}.inj-price input{width:84px;height:24px}.inj-price .currency-toggle button{height:24px;padding:0 6px;font-size:10px}
+.market-count tr.clickable{cursor:pointer}.market-count tr.clickable:hover td{background:var(--bg-f8fafc)}.market-count .pill{margin-left:6px}.modal tr.sum-row td{border-top:2px solid var(--bd-e4e7ec)}

@@ -781,7 +781,8 @@ export const GUIDE_EN = {
         //@only(basic) ["Accounts at once", "How many accounts scan and claim at the same time."],
         ["Take off market / Take off and fire", "Takes the selected listings back to the roster; “Take off and fire” asks first, then takes them off and fires them (cannot be undone)."],
         ["Bulk price for the ticked","Fills the “New price” boxes of the ticked listings at once: a fixed price, a % of the old price (e.g. -10 = 10% cheaper) or ± an amount on the old price; it can also switch the currency to APK/TIX. It does not list; press “List selected / update price” afterwards."],
-        ["Group row", "The row of grouped accounts shows the group's totals: Listed, Sold, Expired and the latest scan time. When accounts have errors it says “1/10 Error” (1 of 10 accounts has an error; hover to see why). Scan scans every account of the group, Claim collects the sales of those with sales."]
+        ["Group row", "The row of grouped accounts shows the group's totals: Listed, Sold, Expired and the latest scan time. When accounts have errors it says “1/10 Error” (1 of 10 accounts has an error; hover to see why). Scan scans every account of the group, Claim collects the sales of those with sales."],
+        ["Count tab", "Shows from the listings of the last “Scan selected” how many of each player are on sale and how many in stock (expired, not on sale); APK and TIX are counted together. Every player of the Players list is a row (0 when none), listed players not on that list come last as “Extra”. A click on a player shows how many of each salary are on sale and in stock."],
       ],
       rules: [
         "Before every sale, cancel and claim, the game's market wait time is asked and exactly that long is waited.",
