@@ -7,7 +7,7 @@ export const GUIDE_EN = {
   empty: "No topic matches the search.",
   head: { what: "What is it for?", steps: "Step by step", buttons: "Buttons and fields", rules: "How does it work?", tips: "Tips", problems: "If something goes wrong" },
   intro: "DreamTeam Manager does the repetitive work of the game for you: it plays matches, finishes the daily tasks, signs players from Scout and trades them between accounts, collects market sales and plays modes like PVP, Tower and Go-up. Most of it runs in the background without a browser, and everything it does is written to the Activity page. If you are new, read “Getting started” and “Basic terms” first.", // @strip(match)
-  //@only(match) intro: "DreamTeam Match and Cards does the repetitive work of the game for you: it plays matches, finishes the daily tasks, plays modes like PVP, Tower, Go-up and Daily Boss, and synthesizes and activates your cards. Most of it runs in the background without a browser, and everything it does is written to the Activity page. If you are new, read “Getting started” and “Basic terms” first.",
+  //@only(match) intro: "DreamTeam Match and Cards does the repetitive work of the game for you: it plays matches, finishes the daily tasks, plays modes like PVP, Tower, Go-up and Daily Boss, registers for tournaments, and synthesizes and activates your cards. Most of it runs in the background without a browser, and everything it does is written to the Activity page. If you are new, read “Getting started” and “Basic terms” first.",
   sections: [
     {
       id: "start", icon: "🚀", name: "Getting started",
@@ -21,8 +21,7 @@ export const GUIDE_EN = {
         "On the Cards page press “Refresh” to scan the main account's cards, then give players the Card / Sellable / Stock roles in the Player List. Auto Trade decides what to sign from these roles.", // @strip(match)
         //@only(match) "On the Cards page press “Refresh” to scan the main account's cards; Synthesis and Activate work with the main account.",
         "On the Auto Play page select accounts and press “Start selected”: they start playing matches and doing the daily routine.",
-        "Turn on the Daily plan switches (Auto Play daily stop, tournament registration, PVP) to have them done every day.", // @strip(basic,match)
-        //@only(match) "Turn on the Daily plan switches (Auto Play daily stop, PVP) to have them done every day.",
+        "Turn on the Daily plan switches (Auto Play daily stop, tournament registration, PVP) to have them done every day.", // @strip(basic)
         "When something goes wrong, look at the Activity page first."
       ],
       buttons: [], rules: [],
@@ -119,12 +118,12 @@ export const GUIDE_EN = {
       ],
       buttons: [
         ["Open accounts / Open in the browser","“Open accounts” on top opens the accounts you choose (search, Select all), the ↗ button on a row opens that account, in a visible browser with the saved password. “At once” windows stay open, closing one opens the next; the open account's other jobs (Auto Play etc.) wait until its window is closed. “Stop” empties the queue and closes the windows."],
-        ["Add Account", "Adds an account with username and password."],
+        ["Add Account", "Adds an account with username and password; you also pick its role (Side by default). Customer-role accounts always show right under Main in the lists."],
         ["Edit / Delete", "Changes or removes an account."],
         ["Make Main", "Makes this the main account."],
         ["Refresh", "Reads level, TK, APK and TIX again."],
         ["Roles", "Adds and removes roles and picks their colour. Main, 2nd Main and Side are fixed: they cannot be removed or renamed."],
-        ["Create accounts", "Asks for a prefix, the number of accounts, a common password and a logo, and opens the accounts in bulk (below)."] // @strip(basic)
+        ["Create accounts", "Asks for a prefix, the number of accounts, a common password, a logo and the role of the new accounts (Side by default), and opens the accounts in bulk (below)."] // @strip(basic)
       ],
       rules: [
         "Passwords are stored encrypted on this computer.",
@@ -141,6 +140,21 @@ export const GUIDE_EN = {
         ["An account keeps opening with a browser", "After 3 errors in a row it tries the sign-in without a browser again. Check its password with Edit."]
       ]
     },
+    // @strip-begin(pro,basic,match)
+    {
+      id: "customer", icon: "🛡️", name: "Customers",
+      what: "So that Customer-role accounts gain no XP: every feature that plays a match or gives XP is off for them; switch on here what you want. The choices are not saved; every launch goes back to the defaults.",
+      steps: ["Give the account the Customer role on the Accounts page (a fixed role).","On the Customers page tick the features that may run on these accounts; by default only Daily Reward, Daily Sign-in and 600-Day Sign In are on.","For a customer that plays a tournament switch on “Tournament registration” and add the account to the tournament registration list."],
+      buttons: [
+        ["Switches","Daily Reward, Daily Sign-in, 600-Day Sign In, daily task rewards, Friendly / Group Match, tournament registration, PVP, Tower, Go-up, Boss / Ascent / Professional / Magic, Big 3 training, OTS, Daily Quiz, Daily Slot, Cheer, Draft, alliance donation. A switched-off one never runs on a customer account."],
+        ["Sign in now","Does Daily Sign-in and 600-Day Sign In (when on) on every customer account at once; one already done today shows “done today”."],
+        ["Cards tab","The customers' copy of the Cards page: Teams, Player List, Synthesis, Activate. It works on the customer account you pick instead of the main account, with its own roles and data; it can run at the same time as your Cards page."],
+        ["Customer accounts table","The Daily Reward tier and timer, the result of the last sign-ins and whether Auto Play runs."]
+      ],
+      rules: ["Daily Reward collects the 6 tiers with its own timer, without Auto Play too (no XP).","Daily Sign-in and 600-Day Sign In are done every day at 19:12; when the app opens after 19:12, one minute after the launch.","Auto Play starts on a customer account only by its own Play button; “Start all” and starting selected accounts, groups or roles leave it out.","A switched-off feature never reaches the game for a customer account: bulk jobs leave the customer out (one Activity line) and even a hand-picked one is blocked."],
+      tips: [], problems: []
+    },
+    // @strip-end
     // @strip-begin(match)
     {
       id: "social", icon: "💬", name: "Social",
@@ -190,8 +204,8 @@ export const GUIDE_EN = {
         ["Refresh tasks", "Reads the Tasks column again."],
         ["Schedule", "Sets a task for a later time (see Scheduled tasks)."], // @strip(basic)
         ["Daily plan · Daily stop", "Stops every Auto Play at the chosen time each day (default 14:55, before the tournament); can start the same accounts again at another time."], // @strip(basic)
-        ["Daily plan · Tournament", "Registers for the tournament every day at the chosen time (default 15:48)."], // @strip(basic,match)
-        ["Daily plan · PVP", "Starts PVP Arena every day at the chosen time (default 05:01)."], // @strip(basic)
+        ["Daily plan · Tournament", "Registers for the tournament every day at the chosen time (default 15:48)."], // @strip(basic)
+        ["Daily plan · PVP", "Starts PVP Arena every day at the chosen time (default 05:01). Every day at 19:02 (TR) a daily PVP task still not finished is cleaned up, so a stuck one never blocks the next day's PVP."], // @strip(basic)
         ["Daily Reward switch", "When on, the Stadium's Daily Reward gift is collected when due even on accounts not running Auto Play. One leader account for everybody (not Main / 2. Main; the first suitable account in account order) waits for the next tier timer; when it ends, every account claims at once (200 at a time at most). An account whose timer differs from the leader's (claimed by hand, cooldown, another tier, in a match, an error) gets a waiter of its own until it is back in step."]
       ],
       rules: [
@@ -203,8 +217,7 @@ export const GUIDE_EN = {
         "When the daily PK limit is reached, Quick Play waits on that account until the 19:00 reset.",
         "Daily Reward has 6 steps a day; the table shows e.g. “4/6 01:23:45” (next step and time left), and waits for 19:00 at 6/6.",
         "The alliance donation is made once a day; it is skipped that day if TK is short or the account has just joined the alliance.",
-        "The three Daily plan lines are independent; the Tournament and PVP lines use the accounts last chosen on their pages.", // @strip(basic,match)
-        //@only(match) "The two Daily plan lines are independent; the PVP line uses the accounts last chosen on the PVP tab.",
+        "The three Daily plan lines are independent; the Tournament and PVP lines use the accounts last chosen on their pages.", // @strip(basic)
         "When Quick Play cannot start because of an empty starter slot, the game's “Auto Lineup” is called and the next try plays."
       ],
       tips: [
@@ -220,7 +233,7 @@ export const GUIDE_EN = {
     {
       id: "schedule", icon: "⏰", name: "Scheduled tasks",
       what: "Sets a job for a later time: tournament registration, claiming market sales, relisting yesterday's listings or PVP Arena.", // @strip(match)
-      //@only(match) what: "Sets a job for a later time: PVP Arena or Go-up.",
+      //@only(match) what: "Sets a job for a later time: tournament registration, PVP Arena or Go-up.",
       steps: [
         "Press “Schedule” on the Auto Play page.",
         "Choose the task, the time, the accounts and “Parallel / One by one”, then save.",
@@ -228,14 +241,14 @@ export const GUIDE_EN = {
       ],
       buttons: [
         ["Task", "Tournament registration, Market: claim sales, Market: relist yesterday's listings, PVP Arena."], // @strip(match)
-        //@only(match) ["Task", "PVP Arena, Go-up."],
+        //@only(match) ["Task", "Tournament registration, PVP Arena, Go-up."],
         ["Parallel / One by one", "Run the accounts together or one after another."]
       ],
       rules: [
         "When the time comes, whatever runs on the chosen accounts is stopped, the preparation time passes, the task runs, and the stopped work starts again afterwards.",
         "If the app closes during a task, the stopped work is started again on the next start.",
         "The tournament and PVP lines of the Daily plan add a one-time task here every day." // @strip(match)
-        //@only(match) "The PVP line of the Daily plan adds a one-time task here every day."
+        //@only(match) "The tournament and PVP lines of the Daily plan add a one-time task here every day."
       ],
       tips: [], problems: []
     },
@@ -415,8 +428,7 @@ export const GUIDE_EN = {
         ["Props · bulk", "Tick accounts on the left (or “Select all”); “Use on selected” starts props on all of them at once; “Stop selected” stops the running ones."],
         ["Daily Quiz", "Every account's quiz shows on its card at the same time; known questions are answered automatically, you answer new ones (random after 8–9 s)."],
         ["Cheer", "Pick one or more target accounts and the accounts that cheer. The cheering accounts take turns over the targets (one to this, one to that); each target gets cheers once the 2nd half (quarter 3) starts, and none once its morale reaches 200. One cheer per account per match, about 3 a day."],
-        ["Rotation","In every match mode except Auto Play (Tournament, Daily Boss, Tower, Professional, Go-up, Elite Ascent, Big 3 Magic Team, PVP, Secret Arena, OTS) substitutes the players by your plan, uses the timeouts and switches tactics against the opponent. Each mode is switched on or off on its own (all on by default, OTS off); the role buttons next to each mode choose which account roles rotate in that mode (the Dummy role is off by default). The “Matches handled now” table shows the score, quarter and the number of substitutions / timeouts / tactic changes; “Stop for this match” leaves only that match."], // @strip(basic,match)
-        //@only(match) ["Rotation","In every match mode except Auto Play (Daily Boss, Tower, Professional, Go-up, Elite Ascent, Big 3 Magic Team, PVP, Secret Arena) substitutes the players by your plan, uses the timeouts and switches tactics against the opponent. Each mode is switched on or off on its own (all on by default); the role buttons next to each mode choose which account roles rotate in that mode (the Dummy role is off by default). The “Matches handled now” table shows the score, quarter and the number of substitutions / timeouts / tactic changes; “Stop for this match” leaves only that match."],
+        ["Rotation","In every match mode except Auto Play (Tournament, Daily Boss, Tower, Professional, Go-up, Elite Ascent, Big 3 Magic Team, PVP, Secret Arena, OTS) substitutes the players by your plan, uses the timeouts and switches tactics against the opponent. Each mode is switched on or off on its own (all on by default, OTS off); the role buttons next to each mode choose which account roles rotate in that mode (the Dummy role is off by default). The “Matches handled now” table shows the score, quarter and the number of substitutions / timeouts / tactic changes; “Stop for this match” leaves only that match."], // @strip(basic)
         ["Chat", "Writes the message list in order to the global chat, each message by its own account, at least 11 s apart; a number of loops or endless."]
       ],
       rules: [
@@ -504,7 +516,6 @@ export const GUIDE_EN = {
       problems: []
     },
     // @strip-end
-    // @strip-begin(match)
     {
       id: "tournament", icon: "🏆", name: "Tournament",
       what: "Registers the selected accounts to the day's tournament for their level. When today's registration is closed it waits for the next one.",
@@ -525,7 +536,6 @@ export const GUIDE_EN = {
       tips: ["Tables show the tournament's name; the level range is in the Lv column."],
       problems: []
     },
-    // @strip-end
     // @strip-begin(match)
     {
       id: "tktransfer", icon: "💸", name: "TK Transfer",
@@ -553,7 +563,7 @@ export const GUIDE_EN = {
       what: "Collects the APK, the TIX or both of the chosen accounts on one account (main) through the market. It is the second tab of the TK Transfer page.",
       steps: [
         "Open the “APK / TIX Transfer” tab on the TK / APK Transfer page.",
-        "Choose the accounts to use. If main is not chosen, pick the account that collects in “Account to receive”.",
+        "Choose the accounts to use. Pick the account that collects the APK / TIX in “Account to receive” (main by default). With a customer picked, main's APK / TIX go to the customer too.",
         "Choose what to transfer (APK, TIX or both), enter the minimum APK / TIX and the highest salary of the players main signs (50 TK by default).",
         "Press “Start transfer”; follow the live status and then the report."
       ],
@@ -574,7 +584,6 @@ export const GUIDE_EN = {
       problems: [["“No player found”", "No player under the salary limit is left in the Scouts and on the spenders. Raise the limit a little or try again when the Scouts refresh."], ["“Main roster is full”", "Free at least 1 place on main and start again."]]
     },
     // @strip-end
-    // @strip-begin(match)
     {
       id: "scout", icon: "🔍", name: "Scout",
       what: "Shows the Scout list of an account with price, role and card status. You can sign players here.",
@@ -589,7 +598,6 @@ export const GUIDE_EN = {
       tips: ["Players signed by Auto Trade show as “Signed”."],
       problems: []
     },
-    // @strip-end
     // @strip-begin(match)
     {
       id: "players", icon: "📈", name: "Players",
@@ -674,7 +682,7 @@ export const GUIDE_EN = {
       tips: ["In the synthesis summary green is successful, red is failed tries."],
       problems: [["Auto Trade signs a player that is not in the list", "Remove that player's role in the “Players with a role that are not in the list” table."]] // @strip(match)
     },
-    // @strip-begin(basic,match)
+    // @strip-begin(basic)
     {
       id: "hunter", icon: "🎯", name: "Scout Hunter",
       what: "Runs without end like Auto Buy and pauses nothing. Finds the players of your list on the Scout of your accounts and their friends, signs them and lists them at once at the Auto Trade price.",
@@ -683,9 +691,10 @@ export const GUIDE_EN = {
         ["Give Main's signings to a side account","On by default. When Main signs a player, it is traded to a side account (spenders first, then the other sides; a full roster or one that has the player already is skipped) and that side lists it at the Auto Trade price. When the trade fails Main lists it itself."],
         ["Use the daily refreshes","Off by default. Turning it on asks which accounts may use it (with a Select all button). When a chosen account's own Scout has no player of the list, its free daily refresh renews the Scout and the new list is checked at once."],
         ["Use Callback items","Off by default. Turning it on asks which accounts may use it. On a chosen account a Callback item renews the Scout once the free refreshes are used up; items are used until none is left."],
+        ["Pricing tab","The same table as Auto Trade's “Auto Pricing”: default prices of the Sellable and Stock players, per player a normal and a 5%-off price, “Fire if not 5% off” and “Lv30+ only”. Scout Hunter and Anesthesia's “List on market” use these prices; the number of players without a price shows next to the tab. Changes are saved at once."],
         ["✎ (price)","Changes the player's normal and 5%-off price, with the “fire if not 5% off” option, right here. The price is written to Auto Trade's pricing; Auto Trade uses the same price."],
         ["Plans","There is one player list and it is the same in every plan; the ticks differ per plan. Scout Hunter signs only the ticked players of the active (selected) plan; a plan switched while running applies from the next scan. A player added with the Scout button or from the search box joins every plan, ticked only in the active plan. A removed player leaves every plan. “Add a new plan” creates “Plan N” with a copy of the active plan's ticks and makes it active; “Rename” renames the plan, “Delete plan” deletes the active plan (the last plan cannot be deleted; the players stay on the list). “Select all / Clear all” at the top of the list changes every tick of the active plan. There is no Save button; every change is saved at once and remembered."],
-        ["Lv30+ account signs","Only a level 30+ account signs the player (5% salary cut chance)."],
+        ["Lv30+ account signs","Only a level 30+ account signs the player (5% salary cut chance). On our own account's Scout, when no other Lv30+ account can sign it, Main befriends that account and signs it; the friendship stays."],
         ["Qty","At most this many of the player are signed; empty means no limit."],
         ["Waiting","A player can be signed off a friend's Scout only in the last 10 minutes before that Scout resets (a Scout resets every 30 minutes; otherwise the game refuses with “You can sign from a friend's board only in the last 10 minutes before it resets”). A wanted player seen outside that window waits here: player, Scout's owner, buyer account and the time until the window. The reset time is read from the game once, then one timer counts (no polling, light with many accounts). When the window opens the Scout is read once: a player still there is signed and listed as usual; a player gone, or a Scout that has reset, leaves the table."],
         ["Start · role choice","Two choices by role (Main, 2. Main, Spender, Side, Tournament, Dummy…) are always visible on the page; every change is saved at once (it applies while running too), Start begins with the saved choice without a popup, and at least one role in both lists is required: which roles to work on (their Scouts are watched, they sign) and which roles may list on the market. An account added to a role later joins too. An account that cannot list hands the signed player by trade (the same trade as Main → side) to the lister with the most TK, which lists it; the trade lowers that lister's TK, so the next player goes to the next richest one."],
@@ -719,14 +728,13 @@ export const GUIDE_EN = {
         ["Anesthesia · Open injured accounts one by one","Opens the accounts with an injured starter (or the accounts of the ticked rows) in a visible browser with the saved password; “At once” windows stay open, closing one opens the next. The open account's other jobs wait until its window is closed, so the app does not sign it out. “Stop” empties the queue and closes the open windows."],
         ["Anesthesia · Swap with bench","On the ticked accounts swaps the injured starter for a healthy bench player (one who plays that position first). The player goes back to the starting five once healthy."],
         ["Anesthesia · Decision table","Each injured player's row shows value, salary, Base and the Auto Trade market price; pick “list on market / fire / nothing” on the row. Rule buttons like “S- and above → list, the rest → fire” apply to the ticked rows (all when none is ticked); grade order D- … S+. “Apply decisions” signs a new player for an injured starter (own Scout first; a friend's Scout can only be signed in the last 10 minutes before it resets, so when the fitting players are only there the log says “the first window opens in N min” and the bench swap is tried), and lists or fires an injured bench player directly."], // @strip(match)
-        //@only(match) ["Anesthesia · Decision table","Each injured player's row shows value, salary and Base; pick “fire / nothing” on the row. The “All → fire” and “All → nothing” buttons apply to the ticked rows (all when none is ticked). “Apply decisions” signs a new player for an injured starter (own Scout first; a friend's Scout can only be signed in the last 10 minutes before it resets, so when the fitting players are only there the log says “the first window opens in N min” and the bench swap is tried), and fires an injured bench player directly."],
+        //@only(match) ["Anesthesia · Decision table","Each injured player's row shows value, salary, Base and the market price; pick “list on the market / fire / nothing” on the row. This edition gives players no automatic market price, so the price column stays empty and “list on the market” leaves a player without a price on the bench (logged); to keep an injured player waiting on the market use the 999999 TIX choice of “Replace from Scout”. Rule buttons like “S- and up → list, the rest → fire” apply to the ticked rows (all when none is ticked); grade order D- … S+. “Apply decisions” signs a new player for an injured starter (own Scout first; a friend's Scout can only be signed from in the last 10 minutes before its refresh, so when only friends have a fitting player the log says “first window in N min” and a swap with the bench is tried), lists or fires an injured bench player directly."],
         ["Anesthesia · Automatic settings","“Swap an injured starter for a healthy bench player automatically” is on by default. “Use Anesthesia automatically” is off by default; turning it on asks for the accounts. When a match does not start because of an injury the app tries these by itself."]
       ],
       rules: ["Injuries: the game starts no match while a starter is injured and not healed. The app knows it: it logs the refusal once, tries the automatic fix first (bench swap, Anesthesia when turned on). If that does not work, that account's Auto Play stops with an error: its row shows a red “Injured player” and a “Go to Anesthesia” button, and a window lists the accounts that stopped. Heal or put a healthy player in the starting five, then start Auto Play again.", "The end of every item the app uses is kept, so the time left shows without signing in.","Reading and using run on every account at once (141 bags are read in ~2–3 seconds). No browser opens, so it costs no RAM; PVP, Go-up, Boss, Office, Rosters, Market, Cheer and Slot now work the same way."], // @strip(match)
       //@only(match) rules: ["Injuries: the game starts no match while a starter is injured and not healed. The app knows it: it logs the refusal once, tries the automatic fix first (bench swap, Anesthesia when turned on). If that does not work, that account's Auto Play stops with an error: its row shows a red “Injured player” and a “Go to Anesthesia” button, and a window lists the accounts that stopped. Heal or put a healthy player in the starting five, then start Auto Play again.", "Reading and using run on every account at once. No browser opens, so it costs no RAM."],
       tips: [], problems: []
     },
-    // @strip-begin(match)
     {
       id: "equipment", icon: "🧤", name: "Equipment",
       what: "Shows the equipment and materials in an account's bag and does Convert, Craft, Enchant, Enhance, Refine, Collections and Skills without opening the game.",
@@ -760,7 +768,6 @@ export const GUIDE_EN = {
       tips: ["A failed enhance is the game's normal chance, not an error."],
       problems: []
     },
-    // @strip-end
     // @strip-begin(match)
     {
       id: "market", icon: "🏪", name: "Market",

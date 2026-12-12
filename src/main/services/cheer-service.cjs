@@ -1,5 +1,6 @@
 const { GameSocket } = require('./game-socket.cjs');
 const { WIDE, eachAtOnce, eachWithSocket } = require('./wide.cjs');
+const customer = require('./customer-guard.cjs');
 
 // Cheer (read from the game client 2026-10-23): the live match screen connects to the
 // match's simulation server (/simulation-server-<Server>-socket/), joins the room with
@@ -92,6 +93,7 @@ class CheerService {
 
   // One account cheers once for `side` in `match`.
   async _cheerOne(id, match, side) {
+    if (!customer.allows(id, 'cheer')) throw new Error('Müşteri account: Cheer is switched off (Müşteri page)');
     const account = this._account(id);
     const session = await this.sessions.get(account, { owner: 'cheer' });
     const conn = await GameSocket.open({ createSocket: this.createSocket, path: serverPath(match.Server || match.server || 1), cookie: session.cookieHeader });

@@ -14,7 +14,9 @@ export const PAGE_META = {
   market: ['market', 'market'], trade: ['hall', 'trade'],
   activity: ['activity', 'activity'], guide: ['book', 'guide'], settings: ['settings', 'settings'],
   // Owner license panel — full edition only (features.json excludes it from pro/basic).
-  licenses: ['accounts', 'licensesPanel']
+  licenses: ['accounts', 'licensesPanel'],
+  // Müşteri switches — full edition only (features.json excludes it from the others)
+  customer: ['accounts', 'customerPage']
 };
 // basic edition: Scout Avcısı is left out, the page shows only Scout under the name Scout
 //@only(basic) PAGE_META.hunter = ['scout', 'scout'];
@@ -23,7 +25,7 @@ export const PAGE_ALIAS = { pvp: ['daily', 'pvp'], tower: ['daily', 'tower'], sc
 // The default lists (a null heading = no title). nameKey is translated; a saved
 // layout stores the user's own names.
 export const NAV_DEFAULT = [
-  { id: 'top', nameKey: null, items: ['home', 'accounts', 'social'] },
+  { id: 'top', nameKey: null, items: ['home', 'accounts', 'customer', 'social'] },
   // the user's own order of 2026-11-13 (PVP and Tower are tabs of Günlük İşler, Scout a tab of Scout
   // Avcısı, Değer Tahmini a tab of Oyuncular since then)
   { id: 'automation', nameKey: 'navAutomation', items: ['autoplay', 'autotrade', 'cardfactory', 'autobuy', 'hunter', 'daily', 'office', 'tournament', 'tktransfer'] },

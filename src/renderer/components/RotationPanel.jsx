@@ -23,8 +23,7 @@ const TEXT = {
 export function RotationModes({ state, t, toast, only = null }) {
   const x = TEXT[t.lang] || TEXT.en;
   const modes = state.rotation?.modes || {};
-  const list = only ? only : Object.keys(x.modes); // @strip(match)
-  //@only(match) const list = (only || Object.keys(x.modes)).filter(m => m !== 'tournament' && m !== 'ots');
+  const list = only ? only : Object.keys(x.modes);
   // per mode the account roles that rotate (user 2026-11-25: chosen by role; Dummy off by default)
   const defs = roleDefs(state.settings);
   const accounts = state.accounts || [];

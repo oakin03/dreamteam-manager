@@ -11,7 +11,7 @@ const TEXT = {
     title: 'APK / TIX Aktarımı', subtitle: 'Seçili hesapların APK ve/veya TIX\'ini pazar üzerinden tek hesaba toplar',
     start: 'Aktarımı başlat', stop: 'Durdur',
     accounts: 'Kullanılacak hesaplar', selectAll: 'Tümünü seç', clear: 'Temizle',
-    receiver: 'Aktarılacak hesap (main)', receiverHint: 'APK / TIX bu hesapta toplanır. Main seçili değilse seçtiklerinden birini seç.',
+    receiver: 'Aktarılacak hesap (main)', receiverHint: 'APK / TIX bu hesapta toplanır; varsayılan main. Müşteri ya da başka bir hesap seçersen main de APK / TIX veren hesaplardan biri olur.',
     mode: 'Ne aktarılsın', modeAPK: 'APK\'ları aktar', modeTIX: 'TIX\'leri aktar', modeboth: 'İkisini aktar',
     minApk: 'En az APK', minApkHint: 'Bundan az APK\'sı olan hesap uygun sayılmaz.', minTix: 'En az TIX', minTixHint: 'Bundan az TIX\'i olan hesap uygun sayılmaz.',
     maxTk: 'Oyuncu en çok (TK)', maxTkHint: 'Main\'in pazara koymak için alacağı oyuncuların en yüksek maaşı.',
@@ -54,7 +54,7 @@ const TEXT = {
     title: 'APK / TIX Transfer', subtitle: 'Collects the APK and/or TIX of the chosen accounts on one account through the market',
     start: 'Start transfer', stop: 'Stop',
     accounts: 'Accounts to use', selectAll: 'Select all', clear: 'Clear',
-    receiver: 'Account to receive (main)', receiverHint: 'APK / TIX are collected on this account. If main is not chosen, pick one of the chosen accounts.',
+    receiver: 'Account to receive (main)', receiverHint: 'APK / TIX are collected on this account; main by default. Pick a customer or another account and main gives its APK / TIX like the others.',
     mode: 'What to transfer', modeAPK: 'Transfer APK', modeTIX: 'Transfer TIX', modeboth: 'Transfer both',
     minApk: 'Minimum APK', minApkHint: 'An account with less APK is not eligible.', minTix: 'Minimum TIX', minTixHint: 'An account with less TIX is not eligible.',
     maxTk: 'Player at most (TK)', maxTkHint: 'The highest salary of the players main signs to list.',
@@ -133,8 +133,9 @@ export default function ApkTransferTab({ state, t, toast, tabs }) {
   const running = Boolean(ap.running);
   const stat = id => prof.accounts?.[id] || {};
   const chosen = ids.filter(id => accounts.some(a => a.id === id));
-  // main chosen → it receives; otherwise the user picks one of the chosen accounts
-  const recv = chosen.includes(realMain) ? realMain : (chosen.includes(receiver) ? receiver : '');
+  // the receiver is picked among the chosen accounts, main by default (user 2026-12-12: with main
+  // chosen a customer can receive too; main then gives its APK / TIX like the others)
+  const recv = chosen.includes(receiver) ? receiver : (chosen.includes(realMain) ? realMain : '');
   const sideIds = chosen.filter(id => id !== recv);
   const config = () => ({ mainId: recv, sideIds, mode, minApk: Number(minApk), minTix: Number(minTix), maxTk: Number(maxTk), useSpenders, cardMoved, limitApk: Number(limitApk) || 0, limitTix: Number(limitTix) || 0 });
   // remember the values as they change
@@ -204,7 +205,7 @@ export default function ApkTransferTab({ state, t, toast, tabs }) {
         <input type="checkbox" disabled={running} checked={chosen.includes(a.id)} onChange={() => setIds(chosen.includes(a.id) ? chosen.filter(v => v !== a.id) : [...chosen, a.id])} />
         <b>{a.name}</b>{a.id === recv && <span className="main-dot">MAIN</span>}<span className="num">APK {num(stat(a.id).apk)}</span><span className="num muted">TIX {num(stat(a.id).tix)}</span>
       </label>} /></div>
-      {!chosen.includes(realMain) && chosen.length > 0 && <div className="tk-fields"><label><span>{x.receiver}</span><select disabled={running} value={recv} onChange={e => setReceiver(e.target.value)}><option value="">—</option>{chosen.map(id => <option key={id} value={id}>{accounts.find(a => a.id === id)?.name}</option>)}</select><small>{x.receiverHint}</small></label></div>}
+      {chosen.length > 0 && <div className="tk-fields"><label><span>{x.receiver}</span><select disabled={running} value={recv} onChange={e => setReceiver(e.target.value)}><option value="">—</option>{chosen.map(id => <option key={id} value={id}>{accounts.find(a => a.id === id)?.name}</option>)}</select><small>{x.receiverHint}</small></label></div>}
       {sideIds.length > 0 && <div className="apk-eligible"><b>{fill(x.eligibleNow, { n: eligibleNow, of: sideIds.length })}</b><small className="muted-text"> · {x.eligibleNote}</small></div>}
       {sideIds.length > 0 && <div className="apk-calc">
         <div className="apk-calc-head"><b>{x.calc}</b><span className="muted-text">{scan ? fill(x.calcLive, { time: new Date(scan.at).toLocaleTimeString() }) : x.calcApp}</span><span className="sp" /><button className="btn ghost small" disabled={scanning || running} onClick={runScan}>{scanning ? x.calcBusy : x.calcBtn}</button></div>

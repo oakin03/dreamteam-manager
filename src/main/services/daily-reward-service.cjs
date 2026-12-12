@@ -1,6 +1,7 @@
 const { GameSocket } = require('./game-socket.cjs');
 const { eachAtOnce } = require('./wide.cjs');
 const { batchFor } = require('./batch-summary.cjs');
+const customer = require('./customer-guard.cjs');
 
 // Daily Rewards (the Stadium gift, 6 tiers a day with a timer between them) are
 // collected over the game socket while Auto Play runs for an account, and (setting
@@ -237,6 +238,8 @@ class DailyRewardService {
       .map(([id]) => id);
     const active = new Set(playing);
     for (const id of this.idleIds()) active.add(id);
+    // Müşteri accounts: by their switch only (Müşteri page), Auto Play or not
+    for (const id of customer.customerIds()) { if (customer.allows(id, 'dailyReward')) active.add(id); else active.delete(id); }
     return active;
   }
 

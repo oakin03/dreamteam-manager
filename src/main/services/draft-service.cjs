@@ -1,4 +1,5 @@
 const { GameSocket } = require('./game-socket.cjs');
+const customer = require('./customer-guard.cjs');
 const { isNetError } = require('./game-health.cjs');
 const { TradeGameAccount, sleep } = require('./trade-game-client.cjs');
 
@@ -215,6 +216,7 @@ class DraftService {
   }
 
   async join(accountId, slotNumber) {
+    if (!customer.allows(accountId, 'draft')) throw new Error('Müşteri account: Draft is switched off (Müşteri page)');
     if (this.joined.has(accountId)) throw new Error('This account is already in a draft.');
     const account = this._accounts().find(a => a.id === accountId);
     if (!account) throw new Error('Account not found.');

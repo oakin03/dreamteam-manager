@@ -4,6 +4,7 @@ const { isNetError } = require('./game-health.cjs');
 const { TradeGameAccount, sleep, abortError } = require('./trade-game-client.cjs');
 const { OwnedSwap } = require('./owned-swap.cjs');
 const R = require('./trade-rules.cjs');
+const { normPricing, listPrice } = require('./trade-pricing.cjs');
 const { windowRefusal } = require('./friend-network.cjs');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { EndTimer, normalizeTime, nextEndAt } = require('./end-time.cjs');
@@ -291,27 +292,7 @@ class AutoTradeEngine {
   // What a Harcayıcı lists each Satılabilir / Stok player at: a default per kind, and per player
   // its own price, a price for when it was signed at the 5% discount, and "Lv30+ only".
   // Saved apart from the run, so it can change while Auto Trade runs (used at listing time).
-  _normPricing(raw, last = null) {
-    const cur = c => (c === 'APK' ? 'APK' : 'TIX');
-    const pos = v => (Number(v) >= 1 ? Math.floor(Number(v)) : null);
-    const def = (d, fb) => ({ price: pos(d?.price) || fb.price, currency: d?.currency ? cur(d.currency) : fb.currency });
-    const players = {};
-    for (const [id, p] of Object.entries(raw?.players || {})) {
-      const row = {};
-      if (pos(p?.price)) { row.price = pos(p.price); row.currency = cur(p.currency); }
-      if (pos(p?.discPrice)) { row.discPrice = pos(p.discPrice); row.discCurrency = cur(p.discCurrency || p.currency); }
-      if (p?.lv30) row.lv30 = true;
-      if (p?.fireNoDisc) row.fireNoDisc = true; // not signed 5% off → fired instead of listed (user 2026-11-06)
-      if (Object.keys(row).length) players[id] = row;
-    }
-    return {
-      defaults: {
-        sellable: def(raw?.defaults?.sellable, { price: 20, currency: 'APK' }),
-        stok: def(raw?.defaults?.stok, { price: pos(last?.spenderStockPrice) || 99999, currency: last?.spenderStockCurrency ? cur(last.spenderStockCurrency) : 'TIX' })
-      },
-      players
-    };
-  }
+  _normPricing(raw, last = null) { return normPricing(raw, last); }
 
   savePricing(raw = {}) {
     this.pricing = this._normPricing({ defaults: { ...this.pricing.defaults, ...(raw.defaults || {}) }, players: raw.players ?? this.pricing.players }, this.lastConfig);
@@ -323,15 +304,8 @@ class AutoTradeEngine {
   // row when we signed it; otherwise its locked salary is clearly under its value).
   _listPrice(p, accId) {
     // `p.stok`: the role the caller already knows (a drafted row); otherwise the role list
-    const kind = (p.stok ?? this._isStok(p)) ? 'stok' : 'sellable';
-    const own = this.pricing.players[p.id] || {};
     const row = this.state?.accounts?.[accId]?.players?.[p.id];
-    const salary = R.salaryOf(p), value = Number(p.baseSalary) || 0;
-    const discounted = row?.discounted ?? (salary > 0 && value > 0 && salary <= Math.floor(value * 0.96));
-    if (own.fireNoDisc && !discounted) return { fire: true, kind, discounted: false };
-    if (discounted && own.discPrice) return { price: own.discPrice, currency: own.discCurrency || own.currency || this.pricing.defaults[kind].currency, kind, discounted: true };
-    if (own.price) return { price: own.price, currency: own.currency, kind, discounted: Boolean(discounted) };
-    return { price: this.pricing.defaults[kind].price, currency: this.pricing.defaults[kind].currency, kind, discounted: Boolean(discounted), isDefault: true };
+    return listPrice(this.pricing, p, { stok: p.stok ?? this._isStok(p), discounted: row?.discounted });
   }
 
   // Stok, and Satılabilir players marked "Lv30+ only": signed only by Lv30+ accounts.

@@ -409,8 +409,10 @@ class InjuryGuard {
   // When nothing fits, the bench swap is the second choice.
   // By hand (Bag → Anesthesia): the injured starters of these accounts get a new player now;
   // `action` ('fire' | 'list') is what happens to the injured one (the user chose it there).
-  // `decisions` (decision table): Map "accountId:playerId" -> 'list' | 'fire' | 'none'; only those
-  // players are touched (an injured starter is replaced, a bench player just leaves).
+  // `decisions` (decision table): Map "accountId:playerId" -> 'list' | 'fire' | 'none', or
+  // { action, price, currency } with the price typed on the row (user 2026-12-11: every player its
+  // own price; without one the Auto Trade price); only those players are touched (an injured
+  // starter is replaced, a bench player just leaves).
   async replace(accountIds, action = this.settings().injuredAction, decisions = null) {
     const results = {};
     if (!this._replacing) this._claimed = new Set();
@@ -425,10 +427,12 @@ class InjuryGuard {
         let ok = true;
         if (decisions) {
           for (const p of all.filter(x => hurt(x))) {
-            const act = decisions.get(`${id}:${pid(p)}`);
+            const d = decisions.get(`${id}:${pid(p)}`);
+            const act = typeof d === 'string' ? d : d?.action;
             if (act !== 'list' && act !== 'fire') continue;
-            if (isStarter(p)) { if (!(await this._replaceOne(id, p, act))) ok = false; }
-            else if (!(await this._leaveBench(id, p, act))) ok = false;
+            const manual = d && typeof d === 'object' && Number(d.price) >= 1 ? { price: Math.floor(Number(d.price)), currency: d.currency === 'APK' ? 'APK' : 'TIX' } : null;
+            if (isStarter(p)) { if (!(await this._replaceOne(id, p, act, null, manual))) ok = false; }
+            else if (!(await this._leaveBench(id, p, act, manual))) ok = false;
           }
           if (!ok && this.settings().autoSwap && (await this._roster(id)).some(x => isStarter(x) && hurt(x))) ok = await this._swap(id).catch(() => false);
         } else {
@@ -445,13 +449,13 @@ class InjuryGuard {
   }
 
   // An injured bench player leaves by itself: listed at the Auto Trade price or fired.
-  async _leaveBench(id, p, action) {
+  async _leaveBench(id, p, action, manual = null) {
     const name = p.visualName || p.name;
     let t = null;
     try {
       t = await this._conn(id);
       if (action === 'list') {
-        const pr = this.priceOf?.({ id: pid(p), value: p.baseSalary, salary: salaryOf(p) }, id);
+        const pr = manual || this.priceOf?.({ id: pid(p), value: p.baseSalary, salary: salaryOf(p) }, id);
         if (!pr?.price) { this._log(id, 'warning', 'leaveFailed', { name, error: 'no price' }, `${name}: no Auto Trade price to list it at`); return false; }
         const r = await this._sell(t, pid(p), pr.price, pr.currency);
         if (!r?.success) { this._log(id, 'warning', 'leaveFailed', { name, error: r?.message || r?.error || '' }, `${name} could not be listed: ${r?.message || r?.error || 'refused'}`); return false; }
@@ -570,7 +574,7 @@ class InjuryGuard {
 
   // `injured` leaves (action 'fire' | 'list') and the best player takes `slot` (its old place; a
   // bench player standing in for it goes back to the bench).
-  async _replaceOne(id, injured, action, slotWas = null) {
+  async _replaceOne(id, injured, action, slotWas = null, manual = null) {
     const slot = slotWas || slotOf(injured);
     const name = injured.visualName || injured.name;
     let t = null;
@@ -613,7 +617,7 @@ class InjuryGuard {
           if (!r?.success) return `${name} could not be put on the market: ${r?.message || r?.error || 'refused'}`;
           this._log(id, 'info', 'injuredParked', { name, price: PARK_PRICE }, `${name} (injured) put on the market at ${PARK_PRICE} TIX to wait · Bag → Anesthesia`);
         } else if (action === 'list') {
-          const pr = this.priceOf?.({ id: pid(injured), value: injured.baseSalary, salary: salaryOf(injured) }, id);
+          const pr = manual || this.priceOf?.({ id: pid(injured), value: injured.baseSalary, salary: salaryOf(injured) }, id);
           if (!pr?.price) return `${name}: no Auto Trade price to list it at · it stays on the bench`;
           const r = await this._sell(t, pid(injured), pr.price, pr.currency);
           if (!r?.success) return `${name} could not be listed: ${r?.message || r?.error || 'refused'}`;

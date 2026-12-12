@@ -94,7 +94,7 @@ module.exports = function buildCards({ ROOT, CHECK_ONLY }) {
       directories: { output: OUT },
       files: ['dist/**/*', 'src/main/**/*', 'package.json'],
       win: { ...rootPkg.build.win, icon: absIcon },
-      nsis: { ...rootPkg.build.nsis, installerIcon: absIcon, uninstallerIcon: absIcon, shortcutName: productName },
+      nsis: { ...rootPkg.build.nsis, include: path.join(ROOT, 'build', 'installer.nsh'), installerIcon: absIcon, uninstallerIcon: absIcon, shortcutName: productName },
       afterPack
     }
   }).then(res => {

@@ -154,3 +154,11 @@ test('decisions: per player — the starter with "list" is replaced and listed, 
   assert.deepStrictEqual([sell.payload.playerId, sell.payload.price], ['hurt', 5000]);
   assert.ok(r.results.A);
 });
+
+test('decision table: a "list" row with a typed price (user 2026-12-11) is listed at that price, not the Auto Trade one', async () => {
+  const { svc, calls } = replaceWorld();
+  svc.priceOf = () => ({ price: 20, currency: 'APK' });
+  await svc.replace(['A'], 'fire', new Map([['A:hurt', { action: 'list', price: 1234, currency: 'TIX' }]]));
+  const sell = calls.find(c => c.event === 'market:sellPlayer');
+  assert.deepStrictEqual([sell.payload.playerId, sell.payload.price, sell.payload.paymentMode], ['hurt', 1234, 'TICKET']);
+});

@@ -2,6 +2,9 @@ const { GameSocket } = require('./game-socket.cjs');
 const { batchFor } = require('./batch-summary.cjs');
 const { handleInjury, InjuredError, injuryBlocked } = require('./injury-guard.cjs');
 const { WIDE, eachAtOnce, eachWithSocket } = require('./wide.cjs');
+const customer = require('./customer-guard.cjs');
+// routine step → Müşteri switch (customer-guard.cjs); 'tasks' only starts the day's tasks (no reward)
+const STEP_SWITCH = { signIn: 'signIn', signIn600: 'signIn600', donate: 'donate', friendly: 'friendly', group: 'group' };
 // The routine's day turns at 19:10 TR (16:10 UTC); it runs at 19:12. Its own copy: the market's listing
 // expiry moved to the real 19:05 (2026-11-17) and the saved cycle keys stay on 16:10 (DAY_MS below).
 // a random order (Fisher–Yates)
@@ -230,7 +233,7 @@ class DailyRoutineService {
       await this._leaveStaleParty(account, signal).catch(error => { if (error?.name === 'AbortError') throw error; });
       await this._donateLate(account, signal);
       const last = this.lastClaimCheck.get(account.id);
-      if (last == null || this.now() - last >= REWARD_CHECK_MS) await this._claimSafely(account, signal);
+      if ((last == null || this.now() - last >= REWARD_CHECK_MS) && customer.allows(account.id, 'tasks')) await this._claimSafely(account, signal);
       return null;
     }
     const cycle = this.cycle();
@@ -274,6 +277,8 @@ class DailyRoutineService {
         }]
       ];
       for (const [key, run] of steps) {
+        // a Müşteri account: a switched-off step is skipped (Müşteri page)
+        if (STEP_SWITCH[key] && !customer.allows(account.id, STEP_SWITCH[key])) { results[key] = 'off'; continue; }
         try {
           results[key] = await run();
         } catch (error) {
@@ -285,7 +290,7 @@ class DailyRoutineService {
       }
       // Collect what is finished by now (the Friendly Match task at least). A failure
       // here does not make the routine incomplete; the next check tries again.
-      try { await this._claimWith(account, main, userId, signal); } catch (error) {
+      try { if (customer.allows(account.id, 'tasks')) await this._claimWith(account, main, userId, signal); } catch (error) {
         if (error?.name === 'AbortError') throw error;
         this._log(account, 'error', 'dr.rewardsFailed', { error: error.message }, `Task rewards could not be claimed: ${error.message}`);
       }
@@ -320,8 +325,27 @@ class DailyRoutineService {
 
   // Daily task rewards (Claim All when several are ready, Obtain for a single one).
   // Manual use: the Auto Play page's "collect rewards" button, for any accounts.
+  // Müşteri page (customer-guard.cjs): Daily Sign-in and / or 600-Day Sign In of one account,
+  // without Auto Play. Both are idempotent ("already" when done today).
+  async signInsFor(accountId, { signIn = true, signIn600 = true } = {}) {
+    const account = this.store.getAccounts().find(a => a.id === accountId);
+    if (!account) throw new Error('Account not found.');
+    const session = await this.sessions.get(account, { owner: 'daily-routine' });
+    const { userId, cookieHeader: cookie } = session;
+    const out = {};
+    if (signIn) {
+      const main = await GameSocket.open({ createSocket: this.createSocket, cookie });
+      try { out.signIn = await this._signIn(account, main, userId, null); } finally { try { main.close(); } catch {} }
+    }
+    if (signIn600) out.signIn600 = await this._signIn600(account, userId, cookie);
+    this.live.delete(account.id);
+    this.onChanged?.();
+    return out;
+  }
+
   async claimRewards(accountIds) {
-    const accounts = this.store.getAccounts().filter(a => accountIds.includes(a.id));
+    const allowed = customer.filter(accountIds, 'tasks', 'Daily Routine');
+    const accounts = this.store.getAccounts().filter(a => allowed.includes(a.id));
     const out = {};
     await eachAtOnce(accounts, async account => { out[account.id] = await this._claimSafely(account, null); });
     return out;
@@ -984,7 +1008,7 @@ class DailyRoutineService {
     const users = prof.accounts || {};
     const byId = new Map((this.store.getAccounts?.() || []).map(a => [a.id, a]));
     const pool = (this.helpers.idle() || []).filter(h => byId.has(h.accountId) && !skip.has(h.accountId) && users[h.accountId]?.userId
-      && !this.live.has(h.accountId) && !injuryBlocked(h.accountId));
+      && !this.live.has(h.accountId) && !injuryBlocked(h.accountId) && customer.allows(h.accountId, 'group'));
     pool.sort((a, b) => Number(/pk limit/i.test(b.message)) - Number(/pk limit/i.test(a.message)));
     return pool.slice(0, n).map(h => byId.get(h.accountId));
   }

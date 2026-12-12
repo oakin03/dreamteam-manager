@@ -4,7 +4,6 @@ import InjuryMark from './InjuryMark';
 import { useGroupedRows, groupRowOf } from './AccountGroups';
 import { filOf } from '../i18n-fil';
 
-const api = window.dreamteam;
 const LEVELS = [1, 2, 3, 4];
 const TEXT = {
   tr: {
@@ -36,7 +35,7 @@ const TEXT = {
 const fill = (s, p = {}) => String(s).replace(/\{(\w+)\}/g, (_, k) => p[k] ?? '');
 const stars = n => `${n}★`;
 
-export default function SynthesisTab({ state, t, toast }) {
+export default function SynthesisTab({ state, t, toast, api = window.dreamteam }) {
   const x = TEXT[t.lang] || TEXT.en;
   const sy = state.synthesis || {};
   const run = sy.run;

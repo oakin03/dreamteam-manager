@@ -18,20 +18,30 @@ export const ROLE_COLORS = [
 const FIXED = [
   { id: 'main', name: 'Main', color: '#e5484d' },
   { id: 'main2', name: '2. Main', color: '#f76b15' },
-  { id: 'side', name: 'Side', color: '#8b8d98' }
+  { id: 'side', name: 'Side', color: '#8b8d98' },
+  { id: 'customer', name: 'Müşteri', color: '#1c2024' } // @strip(pro,basic,match)
 ];
-const DEFAULT_CUSTOM = [{ id: 'tournament', name: 'Turnuva', color: '#0091ff' }];
+const DEFAULT_CUSTOM = [];
+// The roles of 2026-12-12 became fixed too (user): never renamed or deleted, only recoloured. Found by
+// id or by name (an older install made them with a random id, e.g. Dummy); missing ones are added.
+// Keep in step with LOCKED_ROLES in main.cjs.
+const LOCKED = [
+  { id: 'tournament', name: 'Turnuva', color: '#0091ff' },
+  { id: 'spender', name: 'Harcayıcı', color: '#2e9e5b' },
+  { id: 'dummy', name: 'Dummy', color: '#e93d82' }
+];
+const normRole = n => String(n || '').trim().toLocaleLowerCase('tr-TR');
 
 export const ROLE_TEXT = {
   tr: {
     role: 'Rol', roles: 'Roller', manage: 'Rolleri düzenle', add: 'Rol ekle', newRole: 'Yeni rol', del: 'Sil', fixed: 'sabit', color: 'Renk', save: 'Kaydet', cancel: 'İptal',
-    hint: 'Main, 2. Main ve Side silinemez, adı değişmez; yalnızca rengi seçilir. Main dışındaki tüm roller diğer otomasyonlarda Side sayılır. 2. Main, Main hesap yokken main olarak çalışır.',
+    hint: '“sabit” yazan roller silinemez, adı değişmez; yalnızca rengi seçilir. Yeni rol ekleyip silebilirsin. Main dışındaki tüm roller diğer otomasyonlarda Side sayılır. 2. Main, Main hesap yokken main olarak çalışır.',
     startRoles: 'Rol seç', startBtn: 'Seçili rolleri başlat ({n})', startHint: 'Sadece seçtiğin rollerdeki hesaplar başlatılır; Side, Main ve 2. Main dışındaki bütün hesapları kapsar.', none: 'Rol seçilmedi',
     deleteAsk: '"{name}" rolü silinsin mi? Bu roldeki hesaplar Side olur.'
   },
   en: {
     role: 'Role', roles: 'Roles', manage: 'Edit roles', add: 'Add role', newRole: 'New role', del: 'Delete', fixed: 'fixed', color: 'Colour', save: 'Save', cancel: 'Cancel',
-    hint: 'Main, 2. Main and Side cannot be deleted or renamed; only their colour is chosen. Every role but Main counts as Side for the other automations. 2. Main works as the main account while there is no Main.',
+    hint: 'The roles marked “fixed” cannot be deleted or renamed; only their colour is chosen. You can add and delete new roles. Every role but Main counts as Side for the other automations. 2. Main works as the main account while there is no Main.',
     startRoles: 'Pick roles', startBtn: 'Start selected roles ({n})', startHint: 'Only the accounts in the roles you pick are started; Side covers every account except Main and 2. Main.', none: 'No role picked',
     deleteAsk: 'Delete the role "{name}"? Its accounts become Side.'
   },
@@ -45,7 +55,11 @@ export function roleDefs(settings) {
   const byId = Object.fromEntries((saved || []).map(r => [r.id, r]));
   const fixed = FIXED.map(r => ({ ...r, color: byId[r.id]?.color || r.color, fixed: true }));
   const custom = (saved ? saved.filter(r => !FIXED.some(f => f.id === r.id)) : DEFAULT_CUSTOM).map(r => ({ ...r, fixed: false }));
-  return [...fixed, ...custom];
+  const locked = LOCKED.map(l => {
+    const i = custom.findIndex(r => r.id === l.id || normRole(r.name) === normRole(l.name));
+    return i < 0 ? { ...l, fixed: true } : { ...custom.splice(i, 1)[0], fixed: true };
+  });
+  return [...fixed, ...locked, ...custom];
 }
 
 // The role of an account: Main / 2. Main from the profile, else its own, else Side.

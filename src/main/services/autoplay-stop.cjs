@@ -10,7 +10,11 @@
 // and starts them again (exactly like a schedule made by hand).
 // Third line: daily PVP. settings.dailyPvp = { enabled (default true), at (default 05:01) },
 // settings.dailyPvpState = { date }; same mechanism with the "PVP Arena" task.
+// Every day at 19:02 TR (user 2026-12-12) a daily PVP task still not finished is cleaned up (both
+// arena sessions are over by then), so a stuck one never keeps the next day's PVP from starting.
+// settings.dailyPvpCleanState = { date }
 const ACTIVE = ['running', 'preparing', 'starting'];
+const PVP_CLEAN_AT = '19:02';
 const CATCH_UP_MIN = 10; // a stop time is still honoured this many minutes late (app started late)
 
 function trClock(now = Date.now()) {
@@ -25,8 +29,8 @@ function due(clock, hhmm, doneDate) {
 }
 
 class AutoPlayStop {
-  constructor({ store, engine, activity, onChanged, onAttention, scheduleTournament = null, schedulePvp = null, now = () => Date.now() }) {
-    Object.assign(this, { store, engine, activity, onChanged, onAttention, scheduleTournament, schedulePvp, now });
+  constructor({ store, engine, activity, onChanged, onAttention, scheduleTournament = null, schedulePvp = null, cleanPvp = null, now = () => Date.now() }) {
+    Object.assign(this, { store, engine, activity, onChanged, onAttention, scheduleTournament, schedulePvp, cleanPvp, now });
     this.timer = null;
   }
   start() { if (!this.timer) { this.timer = setInterval(() => this.tick().catch(() => {}), 15000); this.timer.unref?.(); this.tick().catch(() => {}); } }
@@ -34,7 +38,7 @@ class AutoPlayStop {
   _cfg() { return { enabled: false, stopAt: '14:55', resumeEnabled: false, resumeAt: '16:00', ...(this.store.getSettings().autoPlayStop || {}) }; }
   _state() { return { stopDate: null, resumeDate: null, stopped: [], ...(this.store.getSettings().autoPlayStopState || {}) }; }
   _save(state) { this.store.saveSettings({ ...this.store.getSettings(), autoPlayStopState: state }); this.onChanged?.(); }
-  _tnCfg() { return { enabled: true, at: '15:48', ...(this.store.getSettings().dailyTournament || {}) }; } // @strip(match)
+  _tnCfg() { return { enabled: true, at: '15:48', ...(this.store.getSettings().dailyTournament || {}) }; }
   _pvpCfg() { return { enabled: true, at: '05:01', ...(this.store.getSettings().dailyPvp || {}) }; }
 
   // A daily line (tournament registration, PVP): independent of the Auto Play stop
@@ -53,14 +57,29 @@ class AutoPlayStop {
     }
     this.onChanged?.();
   }
-  tickTournament() { return this._dailyLine({ cfg: this._tnCfg(), stateKey: 'dailyTournamentState', start: this.scheduleTournament, code: 'ap.dailyTournament', label: 'tournament registration' }); } // @strip(match)
+  tickTournament() { return this._dailyLine({ cfg: this._tnCfg(), stateKey: 'dailyTournamentState', start: this.scheduleTournament, code: 'ap.dailyTournament', label: 'tournament registration' }); }
   tickPvp() { return this._dailyLine({ cfg: this._pvpCfg(), stateKey: 'dailyPvpState', start: this.schedulePvp, code: 'ap.dailyPvp', label: 'PVP' }); }
+
+  async tickPvpClean() {
+    if (!this.cleanPvp) return;
+    const clock = trClock(this.now());
+    if (!due(clock, PVP_CLEAN_AT, this.store.getSettings().dailyPvpCleanState?.date)) return;
+    this.store.saveSettings({ ...this.store.getSettings(), dailyPvpCleanState: { date: clock.date } });
+    try {
+      const n = await this.cleanPvp();
+      if (n) this._log('warning', 'ap.pvpCleaned', { count: n, time: PVP_CLEAN_AT }, `${PVP_CLEAN_AT} (TR): ${n} unfinished daily PVP task(s) cleaned up`);
+    } catch (error) {
+      this._log('error', 'ap.pvpCleanFailed', { error: error.message }, `Daily PVP clean-up failed: ${error.message}`);
+    }
+    this.onChanged?.();
+  }
 
   _log(level, code, params, message) { this.activity.add({ level, accountId: null, accountName: '', taskName: 'Auto Play', code, params, message }); }
 
   async tick() {
-    await this.tickTournament().catch(() => {}); // @strip(match)
+    await this.tickTournament().catch(() => {});
     await this.tickPvp().catch(() => {});
+    await this.tickPvpClean().catch(() => {});
     const cfg = this._cfg();
     const clock = trClock(this.now());
     const state = this._state();

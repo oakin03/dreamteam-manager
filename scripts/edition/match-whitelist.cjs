@@ -2,9 +2,10 @@
 // edition it starts from an empty folder and copies the files listed here; unlike it, it reuses the
 // full app's entry files (main.cjs, preload.cjs, App.jsx …) cut down by their @strip(match) /
 // @only(match) markers (strip.cjs). Every other service, page and script is simply not there.
-// Pages: Ana Sayfa, Hesaplar, Auto Play, Günlük İşler, Kartlar, Çanta (only Anestezi), Aktivite,
-// Ayarlar, Rehber. Left out: Auto Trade, Kart Fabrikası, Auto Buy, Scout Avcısı, Ofis, Turnuva (+OTS),
-// TK/APK aktarımı, Oyuncular, Draft, Ekipman, the rest of Çanta, Pazar, Trading Hall, Sosyal and the
+// Pages: Ana Sayfa, Hesaplar, Auto Play, Günlük İşler, Kartlar, Çanta (only Anestezi, all of it),
+// Turnuva (+ Canlı, Seviye kontrolü, OTS), Scout Avcısı (+ Scout), Ekipman (+ Skills), Aktivite, Ayarlar,
+// Rehber (user 2026-12-11). Left out: Auto Trade, Kart Fabrikası, Auto Buy, Ofis, TK/APK aktarımı,
+// Oyuncular, Draft, the rest of Çanta, Pazar, Trading Hall, Sosyal and the
 // owner's license panel.
 // Checks (build-public.cjs match, also in --check mode, and tests/match-edition.test.cjs):
 //   - the require graph of main.cjs / preload.cjs and the import graph of main.jsx, both AFTER the
@@ -29,10 +30,11 @@ const MAIN = [
   ...['account-profile-service', 'account-records', 'activate-service', 'activity', 'ascent-days', 'autoplay-stop', 'batch-summary',
     'browser-service', 'cards-service', 'chat-service', 'cheer-service', 'credentials', 'daily-batch', 'daily-reward-service',
     'daily-routine-service', 'daily-slot-service', 'daily-summary', 'data-cleanup', 'friend-network', 'game-events', 'game-health',
-    'game-sessions', 'game-socket', 'goup-service', 'http-login', 'injury-guard', 'injury-service', 'license', 'match-control',
-    'match-start-gate', 'office-service', 'prop-service', 'proving-service', 'pvp-service', 'quiz-service', 'run-summary', 'scheduler',
+    'game-sessions', 'game-socket', 'customer-guard', 'goup-service', 'http-login', 'injury-guard', 'injury-service', 'license', 'market-pages', 'market-service', 'match-control',
+    'match-start-gate', 'office-service', 'ots-service', 'owned-swap', 'buy-service', 'end-time', 'equipment-service',
+    'players-service', 'scout-hunter', 'scout-service', 'skills-service', 'trade-game-client', 'trade-pricing', 'trade-rules', 'prop-service', 'proving-service', 'pvp-service', 'quiz-service', 'run-summary', 'scheduler',
     'secret-arena-service', 'signup-service', 'sio', 'store', 'synthesis-rules', 'synthesis-service', 'task-engine', 'task-registry',
-    'tower-service', 'wide'].map(S)
+    'tournament-level-service', 'tournament-live', 'tournament-service', 'tower-service', 'wide'].map(S)
 ];
 // main-process files that are not code
 const MAIN_ASSETS = ['src/main/license.html', 'src/main/assets/icon.png', 'src/main/assets/icon.ico', 'src/main/assets/tray.png',
@@ -54,7 +56,7 @@ const RENDERER = [
   ...['AccountAvatar.jsx', 'AccountGroups.jsx', 'AccountRoles.jsx', 'AccountsOpen.jsx', 'ActivateTab.jsx', 'AutoPlayStopBar.jsx',
     'BagInjury.jsx', 'CardsPage.jsx', 'DailyPage.jsx', 'DailySummary.jsx', 'GuidePage.jsx', 'HomePage.jsx', 'InjuryMark.jsx', 'PvpPage.jsx',
     'PvpPanel.jsx', 'RatingBadge.jsx', 'ResetProgress.jsx', 'RotationPanel.jsx', 'SettingsExtras.jsx', 'SignupPanel.jsx', 'SortTable.jsx',
-    'SynthesisTab.jsx', 'TowerPage.jsx', 'guide-en.js', 'guide-tr.js', 'roleColors.js', 'ui.jsx', 'useDismiss.js'].map(C)
+    'SynthesisTab.jsx', 'OtsTab.jsx', 'BuyParts.jsx', 'EndTime.jsx', 'EquipmentBulk.jsx', 'EquipmentPage.jsx', 'HunterPage.jsx', 'PricingTab.jsx', 'SkillsTab.jsx', 'TournamentLevelTab.jsx', 'TournamentLiveTab.jsx', 'TowerPage.jsx', 'guide-en.js', 'guide-tr.js', 'roleColors.js', 'ui.jsx', 'useDismiss.js'].map(C)
 ];
 // build tools staged next to the sources (never packaged: electron-builder takes dist + src/main)
 const BUILD_ONLY = ['vite.config.js'];
@@ -64,41 +66,40 @@ const STRIPPED = f => /\.(cjs|js|jsx|mjs)$/.test(f);
 // None of these may be in the stripped staged source (main + renderer + task) of this edition.
 const FORBIDDEN = [
   // left-out services (as required: services/<name>) and their classes (as made: new <Class>( )
-  ...['alliance-service', 'apk-transfer-service', 'auto-draft', 'auto-trade-engine', 'bag-service', 'big3-auto', 'buy-service',
-    'card-factory-service', 'draft-service', 'equipment-service', 'labor-service', 'license-admin', 'market-pages', 'market-service', 'mcp-sync',
-    'ots-service', 'owned-swap', 'players-service', 'rosters-service', 'scout-hunter', 'scout-service', 'skills-service', 'social-service',
-    'split-roles', 'tk-transfer-service', 'tournament-level-service', 'tournament-live', 'tournament-service', 'trade-game-client', 'trade-rules',
+  ...['alliance-service', 'apk-transfer-service', 'auto-draft', 'auto-trade-engine', 'bag-service', 'big3-auto',
+    'card-factory-service', 'draft-service', 'labor-service', 'license-admin', 'mcp-sync',
+    'rosters-service', 'social-service',
+    'split-roles', 'tk-transfer-service',
     'trading-hall-service', 'value-predict-service', 'watch-alerts'].map(n => `services/${n}`),
-  ...['AllianceService', 'ApkTransferService', 'AutoDraftService', 'AutoTradeEngine', 'BagService', 'Big3Auto', 'BuyService', 'CardFactoryService',
-    'CardFactoryMulti', 'DraftService', 'EquipmentService', 'LaborService', 'MarketService', 'OtsService', 'OwnedSwap', 'PlayersService',
-    'RostersService', 'ScoutHunter', 'ScoutService', 'SkillsService', 'SocialService', 'TkTransferService', 'TournamentLevelService',
-    'TournamentLive', 'TournamentService', 'TradeGameAccount', 'TradingHallService', 'ValuePredictService'].map(n => `new ${n}(`),
+  ...['AllianceService', 'ApkTransferService', 'AutoDraftService', 'AutoTradeEngine', 'BagService', 'Big3Auto', 'CardFactoryService',
+    'CardFactoryMulti', 'DraftService', 'LaborService',
+    'RostersService', 'SocialService', 'TkTransferService', 'TradingHallService', 'ValuePredictService'].map(n => `new ${n}(`),
   // left-out pages / tabs
-  ...['AllianceTab', 'ApkTransferTab', 'AutoBuyPage', 'AutoTradePage', 'BagLabor', 'BagPage', 'BattlePassTab', 'Big3AutoTab', 'BuyParts',
-    'CardFactoryPage', 'DraftPage', 'EquipmentBulk', 'EquipmentPage', 'HunterPage', 'MultiPick', 'OfficePage', 'OtsTab', 'PlayersPage',
-    'RostersTab', 'SkillsTab', 'SocialPage', 'TkTransferPage', 'TournamentLevelTab', 'TournamentLiveTab', 'ValuePredictPage', 'TradeAccountModal'],
+  ...['AllianceTab', 'ApkTransferTab', 'AutoBuyPage', 'AutoTradePage', 'BagLabor', 'BagPage', 'BattlePassTab', 'Big3AutoTab',
+    'CardFactoryPage', 'DraftPage', 'MultiPick', 'OfficePage', 'PlayersPage',
+    'RostersTab', 'SocialPage', 'TkTransferPage', 'ValuePredictPage', 'TradeAccountModal'],
   // their IPC channels (as the source writes them) and the renderer API objects. (alliance:, big3: and
   // market: are left out of this list: the game's own socket events use them too, e.g. the daily
   // donation, Big 3 Magic Team and the injured player's sale)
-  ...['auto-trade', 'buy', 'vp', 'apk', 'tk', 'office', 'skills', 'social', 'draft', 'auto-draft', 'rosters', 'tlive', 'ots',
-    'hunter', 'labor', 'bag', 'players', 'scout', 'market', 'card-factory', 'equipment', 'tournament-level', 'tournament', 'trade'].map(p => `ipcMain.handle('${p}:`),
-  ...['auto-trade', 'buy', 'vp', 'apk', 'tk', 'office', 'skills', 'social', 'draft', 'auto-draft', 'rosters', 'tlive', 'ots',
-    'hunter', 'labor', 'bag', 'players', 'scout', 'market', 'card-factory', 'equipment', 'tournament-level', 'tournament', 'trade'].map(p => `ipcRenderer.invoke('${p}:`),
-  'injury:parked-fire', 'injury:parked-relist', 'parkedFire', 'parkedRelist', 'onAutoTradeHotkey',
-  ...['autoTrade', 'cardFactory', 'tkTransfer', 'apkTransfer', 'market', 'buy', 'hunter', 'scout', 'trade', 'tournament', 'tournamentLevel', 'tlive',
-    'ots', 'office', 'alliance', 'big3', 'skills', 'social', 'players', 'rosters', 'valuePredict', 'draft', 'autoDraft', 'equipment', 'bag', 'labor']
+  ...['auto-trade', 'vp', 'apk', 'tk', 'office', 'social', 'draft', 'auto-draft', 'rosters',
+    'labor', 'bag', 'market', 'card-factory', 'trade'].map(p => `ipcMain.handle('${p}:`),
+  ...['auto-trade', 'vp', 'apk', 'tk', 'office', 'social', 'draft', 'auto-draft', 'rosters',
+    'labor', 'bag', 'market', 'card-factory', 'trade'].map(p => `ipcRenderer.invoke('${p}:`),
+  'onAutoTradeHotkey',
+  ...['autoTrade', 'cardFactory', 'tkTransfer', 'apkTransfer', 'market', 'trade',
+    'office', 'alliance', 'big3', 'social', 'rosters', 'valuePredict', 'draft', 'autoDraft', 'bag', 'labor']
     .map(n => `api.${n}.`),
-  // the scheduled jobs of left-out systems (Auto Play's daily tournament registration, the market jobs)
-  "'tournament-register'", "'market-claim'", "'market-relist'", 'addDailyTournamentSchedule', 'tickTournament', "'dailyTournament'",
+  // the scheduled jobs of left-out systems (the market jobs)
+  "'market-claim'", "'market-relist'",
   // the owner license panel and its token
   'licenseAdmin', 'LicenseAdmin', 'LicensePanel', 'ADMIN_TOKEN', 'license-admin-secret'
 ];
 // None of these may be in the built page (dist/assets/*.js): left-out pages' IPC channels.
 // (channel names as the minified bundle writes a string: "market:…")
 const FORBIDDEN_BUNDLE = [
-  ...['auto-trade:', 'card-factory:', 'tk:', 'apk:', 'market:', 'buy:', 'hunter:', 'scout:', 'draft:', 'auto-draft:', 'equipment:', 'tournament:',
-    'tournament-level:', 'tlive:', 'ots:', 'office:', 'alliance:', 'big3:', 'skills:', 'social:', 'players:', 'rosters:', 'vp:', 'bag:', 'labor:',
-    'trade:', 'injury:parked-fire', 'injury:parked-relist', 'tournament-register', 'market-claim', 'market-relist'].map(c => `"${c}`),
+  ...['auto-trade:', 'card-factory:', 'tk:', 'apk:', 'market:', 'draft:', 'auto-draft:',
+    'office:', 'alliance:', 'big3:', 'social:', 'rosters:', 'vp:', 'bag:', 'labor:',
+    'trade:', 'market-claim', 'market-relist'].map(c => `"${c}`),
   'licenseAdmin', 'LicensePanel'
 ];
 

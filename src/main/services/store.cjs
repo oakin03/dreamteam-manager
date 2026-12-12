@@ -51,6 +51,11 @@ class AppStore {
       cards: path.join(baseDir, 'cards.json'),
       cardRoles: path.join(baseDir, 'card-roles.json'),
       cardMetadata: path.join(baseDir, 'card-metadata.json'),
+      customerCards: path.join(baseDir, 'customer-cards.json'), // @strip(pro,basic,match)
+      customerCardRoles: path.join(baseDir, 'customer-card-roles.json'), // @strip(pro,basic,match)
+      customerCardMetadata: path.join(baseDir, 'customer-card-metadata.json'), // @strip(pro,basic,match)
+      customerSynthesis: path.join(baseDir, 'customer-synthesis.json'), // @strip(pro,basic,match)
+      customerCardSettings: path.join(baseDir, 'customer-card-settings.json'), // @strip(pro,basic,match)
       autoTrade: path.join(baseDir, 'auto-trade.json'),
       dailyRewards: path.join(baseDir, 'daily-rewards.json'),
       tournamentReport: path.join(baseDir, 'tournament-report.json'),

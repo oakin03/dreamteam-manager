@@ -3,10 +3,12 @@
   "excludedByEdition": {
     "full": [],
     "pro": [
-      "licenses"
+      "licenses",
+      "customer"
     ],
     "basic": [
       "licenses",
+      "customer",
       "autobuy",
       "scoutHunter",
       "rotation",
@@ -16,17 +18,15 @@
     ],
     "match": [
       "licenses",
+      "customer",
       "social",
       "autotrade",
       "cardfactory",
       "autobuy",
-      "hunter",
       "office",
-      "tournament",
       "tktransfer",
       "players",
       "draft",
-      "equipment",
       "market",
       "trade"
     ]

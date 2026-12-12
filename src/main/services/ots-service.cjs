@@ -1,5 +1,6 @@
 const { GameSocket } = require('./game-socket.cjs');
 const { eachAtOnce, WIDE } = require('./wide.cjs');
+const customer = require('./customer-guard.cjs');
 
 // OTS — Occupy The Stadium (alliance vs alliance war, user 2026-12-03). Read from the game client
 // and anonymous reads on 2026-12-03; the queue events below are from the client JS only (not tried
@@ -327,7 +328,7 @@ class OtsService {
         return { list, seated };
       });
       this.seated = rankings.seated.map(({ members, ...rest }) => rest);
-      const parts = participantsOf(rankings.seated, ours);
+      const parts = participantsOf(rankings.seated, ours).filter(p => customer.allows(p.accountId, 'ots'));
       this._setParticipants(parts);
       this._warFrom(out.arena, out.matches.map(x => x.am).filter(Boolean));
       this.scannedAt = this.now();

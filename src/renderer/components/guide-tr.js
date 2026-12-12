@@ -7,7 +7,7 @@ export const GUIDE_TR = {
   empty: "Aramaya uyan konu yok.",
   head: { what: "Ne işe yarar?", steps: "Adım adım", buttons: "Düğmeler ve alanlar", rules: "Nasıl çalışır?", tips: "İpuçları", problems: "Sorun olursa" },
   intro: "DreamTeam Manager, oyundaki tekrar eden işleri senin yerine yapar: maç oynatır, günlük görevleri bitirir, Scout'tan oyuncu alıp hesaplar arasında takas eder, pazardaki satışları toplar, PVP / Kule / Go-up gibi modları oynar. İşlerin çoğu tarayıcı açmadan, arka planda yapılır ve yapılan her şey Aktivite sayfasına yazılır. Yeni başlıyorsan önce “İlk adımlar” ve “Temel kavramlar” bölümlerini oku.", // @strip(match)
-  //@only(match) intro: "DreamTeam Match and Cards, oyundaki tekrar eden işleri senin yerine yapar: maç oynatır, günlük görevleri bitirir, PVP / Kule / Go-up / Daily Boss gibi modları oynar, kartlarını sentezler ve aktif eder. İşlerin çoğu tarayıcı açmadan, arka planda yapılır ve yapılan her şey Aktivite sayfasına yazılır. Yeni başlıyorsan önce “İlk adımlar” ve “Temel kavramlar” bölümlerini oku.",
+  //@only(match) intro: "DreamTeam Match and Cards, oyundaki tekrar eden işleri senin yerine yapar: maç oynatır, günlük görevleri bitirir, PVP / Kule / Go-up / Daily Boss gibi modları oynar, turnuvalara kaydeder, kartlarını sentezler ve aktif eder. İşlerin çoğu tarayıcı açmadan, arka planda yapılır ve yapılan her şey Aktivite sayfasına yazılır. Yeni başlıyorsan önce “İlk adımlar” ve “Temel kavramlar” bölümlerini oku.",
   sections: [
     {
       id: "start", icon: "🚀", name: "İlk adımlar",
@@ -21,8 +21,7 @@ export const GUIDE_TR = {
         "Kartlar sayfasında “Yenile” ile ana hesabın kartlarını tara, sonra Oyuncu Listesi'nden oyunculara Kart / Satılabilir / Stok rollerini ver. Auto Trade neyi alacağına bu rollere bakarak karar verir.", // @strip(match)
         //@only(match) "Kartlar sayfasında “Yenile” ile ana hesabın kartlarını tara; Sentez ve Aktive et ana hesapla çalışır.",
         "Auto Play sayfasında hesapları seçip “Seçilileri Başlat”a bas: hesaplar maç oynamaya ve günlük rutini yapmaya başlar.",
-        "Günlük plan anahtarlarını (Auto Play'in günlük durması, turnuva kaydı, PVP) açarsan bunlar her gün kendiliğinden yapılır.", // @strip(basic,match)
-        //@only(match) "Günlük plan anahtarlarını (Auto Play'in günlük durması, PVP) açarsan bunlar her gün kendiliğinden yapılır.",
+        "Günlük plan anahtarlarını (Auto Play'in günlük durması, turnuva kaydı, PVP) açarsan bunlar her gün kendiliğinden yapılır.", // @strip(basic)
         "Bir şey ters giderse ilk bakılacak yer Aktivite sayfasıdır."
       ],
       buttons: [], rules: [],
@@ -119,12 +118,12 @@ export const GUIDE_TR = {
       ],
       buttons: [
         ["Hesapları aç / Tarayıcıda aç","Üstteki “Hesapları aç” seçtiğin hesapları (arama, Tümünü seç), satırdaki ↗ düğmesi o hesabı görünür tarayıcıda kayıtlı şifreyle açar. “Aynı anda” kadar pencere açık kalır, birini kapatınca sıradaki açılır; açık hesabın diğer işleri (Auto Play vb.) pencere kapanana kadar bekler. “Durdur” sırayı boşaltır ve pencereleri kapatır."],
-        ["Hesap Ekle", "Kullanıcı adı ve şifreyle yeni hesap ekler."],
+        ["Hesap Ekle", "Kullanıcı adı ve şifreyle yeni hesap ekler; rolünü de seçersin (varsayılan Side). Müşteri rolündeki hesaplar listelerde her zaman Main'in hemen altında görünür."],
         ["Düzenle / Sil", "Hesap bilgisini değiştirir ya da hesabı kaldırır."],
         ["Ana Yap", "Bu hesabı ana hesap yapar."],
         ["Yenile", "Seviye, TK, APK ve TIX'i oyundan yeniden okur."],
         ["Roller", "Rol ekler, siler ve rengini seçer. Main, 2. Main ve Side sabittir; silinmez, adı değişmez."],
-        ["Hesap oluştur", "Ön ek, hesap sayısı, ortak şifre ve logo sorar; hesapları toplu açar (aşağıda)."] // @strip(basic)
+        ["Hesap oluştur", "Ön ek, hesap sayısı, ortak şifre, logo ve yeni hesapların rolünü (varsayılan Side) sorar; hesapları toplu açar (aşağıda)."] // @strip(basic)
       ],
       rules: [
         "Şifreler bu bilgisayarda şifrelenmiş olarak saklanır.",
@@ -141,6 +140,21 @@ export const GUIDE_TR = {
         ["Bir hesap sürekli tarayıcıyla açılıyor", "Üst üste 3 hatadan sonra hesap kendiliğinden yeniden tarayıcısız girişi dener. Şifrenin doğru olduğunu Düzenle'den kontrol et."]
       ]
     },
+    // @strip-begin(pro,basic,match)
+    {
+      id: "customer", icon: "🛡️", name: "Müşteri",
+      what: "Müşteri rolündeki hesapların XP kazanmaması için: maç oynatan ya da XP veren her özellik bu hesaplarda kapalıdır, açmak istediğini bu sayfadan açarsın. Seçimler kaydedilmez; uygulama her açıldığında varsayılanlara döner.",
+      steps: ["Hesaplar sayfasında hesaba Müşteri rolünü ver (sabit rol).","Müşteri sayfasında bu hesaplarda çalışacak özellikleri işaretle; varsayılan olarak yalnızca Daily Reward, Daily Sign-in ve 600-Day Sign In açıktır.","Turnuvaya girecek müşteri varsa “Turnuva kaydı”nı aç ve hesabı turnuva kaydı listesine ekle."],
+      buttons: [
+        ["Anahtarlar","Daily Reward, Daily Sign-in, 600-Day Sign In, günlük görev ödülleri, Friendly / Group Match, turnuva kaydı, PVP, Kule, Go-up, Boss / Ascent / Professional / Magic, Big 3 antrenmanı, OTS, Daily Quiz, Daily Slot, Cheer, Draft, ittifak bağışı. Kapalı olan müşteri hesabında hiç çalışmaz."],
+        ["İmzaları şimdi yap","Daily Sign-in ve 600-Day Sign In'i (açıksa) bütün müşteri hesaplarında hemen yapar; bugün yapılmışsa “bugün yapılmış” yazar."],
+        ["Kartlar sekmesi","Kartlar sayfasının müşteri kopyası: Takımlar, Oyuncu Listesi, Sentez, Aktive Et. Ana Hesap yerine seçtiğin müşteri hesabında çalışır, kendi rolleri ve verileri vardır; senin Kartlar sayfanla aynı anda çalışabilir."],
+        ["Müşteri hesapları tablosu","Daily Reward kademesi ve sayacı, son imzaların sonucu ve Auto Play'in çalışıp çalışmadığı."]
+      ],
+      rules: ["Daily Reward 6 kademeyi Auto Play olmadan da kendi sayacıyla toplar (XP vermez).","Daily Sign-in ve 600-Day Sign In her gün 19:12'de yapılır; uygulama 19:12'den sonra açıldıysa açıldıktan 1 dakika sonra.","Auto Play müşteri hesabında yalnızca hesabın kendi Play tuşuyla başlar; “Tümünü başlat”, seçili / grup / rol başlatma onu atlar.","Kapalı bir özellik müşteri hesabında oyuna hiç gönderilmez: toplu işler müşteriyi atlar (Aktivite'ye tek satır), elle seçilse bile oyun isteği engellenir."],
+      tips: [], problems: []
+    },
+    // @strip-end
     // @strip-begin(match)
     {
       id: "social", icon: "💬", name: "Sosyal",
@@ -190,8 +204,8 @@ export const GUIDE_TR = {
         ["Görevleri yenile", "Görevler sütununu oyundan yeniden okur."],
         ["Zamanla", "Bir görevi ileri bir saate kurar (bkz. Zamanlanmış görevler)."], // @strip(basic)
         ["Günlük plan · Günlük durdurma", "Her gün seçtiğin saatte (varsayılan 14:55, turnuvadan önce) bütün Auto Play'leri durdurur; istersen başka bir saatte aynı hesaplarda yeniden başlatır."], // @strip(basic)
-        ["Günlük plan · Turnuva", "Her gün seçtiğin saatte (varsayılan 15:48) turnuva kaydını yapar."], // @strip(basic,match)
-        ["Günlük plan · PVP", "Her gün seçtiğin saatte (varsayılan 05:01) PVP Arena görevini başlatır."], // @strip(basic)
+        ["Günlük plan · Turnuva", "Her gün seçtiğin saatte (varsayılan 15:48) turnuva kaydını yapar."], // @strip(basic)
+        ["Günlük plan · PVP", "Her gün seçtiğin saatte (varsayılan 05:01) PVP Arena görevini başlatır. Her gün 19:02'de (TR) bitmemiş kalan günlük PVP görevi temizlenir; takılı bir görev ertesi günün PVP'sini engellemez."], // @strip(basic)
         ["Daily Reward anahtarı", "Açıkken Stadyumdaki Daily Reward hediyesi Auto Play çalışmayan hesaplarda da süresi dolunca toplanır. Hepsi için tek bir lider hesap (Main / 2. Main değil; hesap sırasında ilk uygun hesap) sıradaki kademenin süresini bekler; süre dolunca bütün hesaplarda aynı anda toplanır (en fazla 200 hesap aynı anda). Zamanlayıcısı liderden farklı olan hesabın (elle toplanmış, bekleme süresi, başka kademe, maçta, hata) geri uyuşana kadar kendi bekleyicisi olur."]
       ],
       rules: [
@@ -203,8 +217,7 @@ export const GUIDE_TR = {
         "Günlük PK sınırı dolunca Hızlı Oyun o hesapta 19:00'daki sıfırlamaya kadar bekler.",
         "Daily Reward günde 6 kademedir; tabloda “4/6 01:23:45” gibi (sıradaki kademe ve kalan süre) görünür, 6/6 olunca 19:00 beklenir.",
         "İttifak bağışı günde bir kez yapılır; TK yetmezse ya da hesap ittifaka yeni katıldıysa o gün atlanır.",
-        "Üç günlük plan satırı birbirinden bağımsızdır; Turnuva ve PVP satırları ilgili sayfada en son seçtiğin hesapları kullanır.", // @strip(basic,match)
-        //@only(match) "İki günlük plan satırı birbirinden bağımsızdır; PVP satırı PVP sekmesinde en son seçtiğin hesapları kullanır.",
+        "Üç günlük plan satırı birbirinden bağımsızdır; Turnuva ve PVP satırları ilgili sayfada en son seçtiğin hesapları kullanır.", // @strip(basic)
         "İlk beşte boş pozisyon yüzünden Hızlı Oyun başlamazsa oyunun “Auto Lineup”ı çağrılır ve sıradaki denemede maç başlar."
       ],
       tips: [
@@ -220,7 +233,7 @@ export const GUIDE_TR = {
     {
       id: "schedule", icon: "⏰", name: "Zamanlanmış görevler",
       what: "Bir işi ileri bir saate kurmanı sağlar: turnuva kaydı, pazar satışlarını toplama, dünkü ilanları tekrar listeleme ya da PVP Arena.", // @strip(match)
-      //@only(match) what: "Bir işi ileri bir saate kurmanı sağlar: PVP Arena ya da Go-up.",
+      //@only(match) what: "Bir işi ileri bir saate kurmanı sağlar: turnuva kaydı, PVP Arena ya da Go-up.",
       steps: [
         "Auto Play sayfasında “Zamanla”ya bas.",
         "Görevi, saati, hesapları ve “Aynı anda / Sırayla” seçeneğini seç, kaydet.",
@@ -228,14 +241,14 @@ export const GUIDE_TR = {
       ],
       buttons: [
         ["Görev", "Turnuva kaydı, Pazar: satışları topla, Pazar: dünkü ilanları tekrar listele, PVP Arena."], // @strip(match)
-        //@only(match) ["Görev", "PVP Arena, Go-up."],
+        //@only(match) ["Görev", "Turnuva kaydı, PVP Arena, Go-up."],
         ["Aynı anda / Sırayla", "Hesaplar birlikte mi, yoksa aralarında bekleyerek tek tek mi çalışsın."]
       ],
       rules: [
         "Saat gelince seçili hesaplarda çalışan işler durdurulur, hazırlık süresi kadar beklenir, görev yapılır; bitince durdurulan işler kendiliğinden yeniden başlar.",
         "Uygulama görev sırasında kapanırsa, açılınca durdurulmuş işler yeniden başlatılır.",
         "Günlük plandaki turnuva ve PVP satırları her gün buraya tek seferlik görev ekler." // @strip(match)
-        //@only(match) "Günlük plandaki PVP satırı her gün buraya tek seferlik görev ekler."
+        //@only(match) "Günlük plandaki turnuva ve PVP satırları her gün buraya tek seferlik görev ekler."
       ],
       tips: [], problems: []
     },
@@ -415,8 +428,7 @@ export const GUIDE_TR = {
         ["Prop · toplu seçim", "Soldaki kutularla hesapları seç (ya da “Tümünü seç”), “Seçilenlere bas” hepsinde aynı anda prop basmayı başlatır; “Seçilenleri durdur” çalışanları durdurur."],
         ["Daily Quiz", "Bütün hesapların quizi aynı anda kartlarda görünür; bilinen sorular otomatik cevaplanır, yeni soruyu sen cevaplarsın (8–9 sn içinde seçmezsen rastgele)."],
         ["Cheer", "Bir ya da birden çok hedef hesap ve Cheer atacak hesapları seçersin. Atan hesaplar hedeflere sırayla dağılır (biri ona, biri ona); her hedefe 2. yarı (3. periyot) başlayınca atılır, morali 200 olunca o hedef için durur. Bir hesap bir maçta bir kez, günde yaklaşık 3 kez Cheer atabilir."],
-        ["Rotasyon","Auto Play dışındaki maç modlarında (Turnuva, Daily Boss, Kule, Professional, Go-up, Elite Ascent, Big 3 Magic Team, PVP, Secret Arena, OTS) oyuncuları senin planınla değiştirir, molaları kullanır ve rakibe göre taktik değiştirir. Her mod ayrı ayrı açılıp kapatılır (varsayılan hepsi açık, OTS kapalı); her modun yanındaki rol düğmeleriyle o modda hangi hesap rollerinin rotasyon yapacağı seçilir (Dummy rolü varsayılan kapalı). “Şu an yönetilen maçlar” tablosunda skor, periyot, değişiklik / mola / taktik sayısı görünür; “Bu maçta durdur” yalnızca o maçı bırakır."], // @strip(basic,match)
-        //@only(match) ["Rotasyon","Auto Play dışındaki maç modlarında (Daily Boss, Kule, Professional, Go-up, Elite Ascent, Big 3 Magic Team, PVP, Secret Arena) oyuncuları senin planınla değiştirir, molaları kullanır ve rakibe göre taktik değiştirir. Her mod ayrı ayrı açılıp kapatılır (varsayılan hepsi açık); her modun yanındaki rol düğmeleriyle o modda hangi hesap rollerinin rotasyon yapacağı seçilir (Dummy rolü varsayılan kapalı). “Şu an yönetilen maçlar” tablosunda skor, periyot, değişiklik / mola / taktik sayısı görünür; “Bu maçta durdur” yalnızca o maçı bırakır."],
+        ["Rotasyon","Auto Play dışındaki maç modlarında (Turnuva, Daily Boss, Kule, Professional, Go-up, Elite Ascent, Big 3 Magic Team, PVP, Secret Arena, OTS) oyuncuları senin planınla değiştirir, molaları kullanır ve rakibe göre taktik değiştirir. Her mod ayrı ayrı açılıp kapatılır (varsayılan hepsi açık, OTS kapalı); her modun yanındaki rol düğmeleriyle o modda hangi hesap rollerinin rotasyon yapacağı seçilir (Dummy rolü varsayılan kapalı). “Şu an yönetilen maçlar” tablosunda skor, periyot, değişiklik / mola / taktik sayısı görünür; “Bu maçta durdur” yalnızca o maçı bırakır."], // @strip(basic)
         ["Chat", "Mesaj listesini sırayla, her mesajı kendi hesabından, en az 11 sn arayla genel sohbete yazar; döngü sayısı ya da sonsuz."]
       ],
       rules: [
@@ -504,7 +516,6 @@ export const GUIDE_TR = {
       problems: []
     },
     // @strip-end
-    // @strip-begin(match)
     {
       id: "tournament", icon: "🏆", name: "Turnuva",
       what: "Seçili hesapları seviyelerine uygun günün turnuvasına kaydeder. Bugünün kaydı kapandıysa yeni kaydın açılmasını bekler.",
@@ -525,7 +536,6 @@ export const GUIDE_TR = {
       tips: ["Tablolarda turnuvanın adı yazar; seviye aralığı Lv sütunundadır."],
       problems: []
     },
-    // @strip-end
     // @strip-begin(match)
     {
       id: "tktransfer", icon: "💸", name: "TK Aktarımı",
@@ -553,7 +563,7 @@ export const GUIDE_TR = {
       what: "Seçili hesapların APK'sını, TIX'ini ya da ikisini pazar üzerinden tek bir hesapta (main) toplar. TK Aktarımı sayfasının ikinci sekmesidir.",
       steps: [
         "TK / APK Aktarımı sayfasında “APK / TIX Aktarımı” sekmesini aç.",
-        "Kullanılacak hesapları seç. Main seçili değilse “Aktarılacak hesap”tan APK'nın toplanacağı hesabı seç.",
+        "Kullanılacak hesapları seç. “Aktarılacak hesap”tan APK / TIX'in toplanacağı hesabı seç (varsayılan Main). Müşteriyi seçersen Main'in APK / TIX'i de müşteriye aktarılır.",
         "Ne aktarılacağını seç (APK, TIX ya da ikisi), en az APK / TIX değerini ve main'in alacağı oyuncuların en yüksek maaşını (varsayılan 50 TK) gir.",
         "“Aktarımı başlat”a bas; canlı durumdan ve sonra rapordan takip et."
       ],
@@ -574,7 +584,6 @@ export const GUIDE_TR = {
       problems: [["“Oyuncu bulunamadı”", "Scout'larda ve Harcayıcılarda maaş sınırının altında oyuncu kalmadı. Sınırı biraz yükselt ya da Scout'lar yenilenince tekrar dene."], ["“Main kadrosu dolu”", "Main'de en az 1 boş yer aç ve tekrar başlat."]]
     },
     // @strip-end
-    // @strip-begin(match)
     {
       id: "scout", icon: "🔍", name: "Scout",
       what: "Hesapların Scout listesini gösterir: fiyat, rol ve kart durumu. İstediğin oyuncuyu buradan alabilirsin.",
@@ -589,7 +598,6 @@ export const GUIDE_TR = {
       tips: ["Auto Trade'in aldığı oyuncular burada “Alındı” görünür."],
       problems: []
     },
-    // @strip-end
     // @strip-begin(match)
     {
       id: "players", icon: "📈", name: "Oyuncular",
@@ -674,7 +682,7 @@ export const GUIDE_TR = {
       tips: ["Sentez özetinde yeşil sayı başarılı, kırmızı sayı başarısız denemelerdir."],
       problems: [["Auto Trade listede olmayan bir oyuncuyu alıyor", "“Listede olmayan ama rolü olan oyuncular” tablosunda o oyuncunun rolünü kaldır."]] // @strip(match)
     },
-    // @strip-begin(basic,match)
+    // @strip-begin(basic)
     {
       id: "hunter", icon: "🎯", name: "Scout Avcısı",
       what: "Auto Buy gibi durmadan çalışır ve başka hiçbir işi durdurmaz. Hesaplarının ve arkadaşlarının Scout'larında listendeki oyuncuları bulur, alır ve hemen Auto Trade fiyatlandırmasındaki fiyatla pazara koyar.",
@@ -683,9 +691,10 @@ export const GUIDE_TR = {
         ["Mainden aldıklarını yan hesaba aktar","Varsayılan açık. Main bir oyuncu alınca oyuncu takasla bir yan hesaba verilir (önce Harcayıcılar, sonra diğer yan hesaplar; kadrosu dolu ya da oyuncuya zaten sahip olan hesap atlanır) ve pazara o yan hesap Auto Trade fiyatından koyar. Takas olmazsa Main kendisi listeler."],
         ["Günlük yenileme haklarını kullan","Varsayılan kapalı. Açınca hangi hesaplarda kullanılacağını sorar (Tümünü seç düğmesi var). Seçili hesabın kendi Scout'unda listedeki oyunculardan biri yoksa günlük ücretsiz hakla Scout yenilenir ve yeni liste hemen kontrol edilir."],
         ["Callback eşyalarını kullan","Varsayılan kapalı. Açınca hangi hesaplarda kullanılacağını sorar. Seçili hesapta ücretsiz haklar bittikten sonra Callback eşyasıyla Scout yenilenir; eşya bitene kadar kullanılır."],
+        ["Fiyatlandırma sekmesi","Auto Trade’in “Otomatik Fiyatlandırma” tablosunun aynısı: Satılabilir ve Stok rolündeki oyuncuların varsayılan fiyatı, oyuncu başına normal ve %5 indirimli fiyat, “İndirimsizse kov” ve “Sadece Lv30+”. Scout Avcısı ve Anestezi’nin “Pazara at”ı bu fiyatları kullanır; fiyatı girilmemiş oyuncu sayısı sekmenin yanında görünür. Değişiklik hemen kaydedilir."],
         ["✎ (fiyat)","Oyuncunun normal ve %5 indirimli fiyatını, “indirimsizse kov” seçeneğiyle birlikte buradan değiştirir. Fiyat Auto Trade fiyatlandırmasına yazılır; Auto Trade de aynı fiyatı kullanır."],
         ["Planlar","Oyuncu listesi tektir ve bütün planlarda aynıdır; tikler plana göre değişir. Scout Avcısı yalnızca aktif (seçili) planın tikli oyuncularını alır; çalışırken plan değiştirilirse sonraki taramadan itibaren geçerli olur. Scout butonuyla ya da arama kutusundan eklenen oyuncu bütün planlara girer, yalnızca aktif planda tikli gelir. Silinen oyuncu bütün planlardan çıkar. “Yeni plan ekle” aktif planın tiklerini kopyalayıp “Plan N” oluşturur ve onu aktif yapar; “Adını değiştir” planın adını değiştirir, “Planı sil” aktif planı siler (son plan silinemez, oyuncular listede kalır). Listenin başındaki “Tümünü seç / Tümünü kaldır” aktif planın bütün tiklerini değiştirir. Kaydet butonu yoktur; her değişiklik hemen kaydedilir ve hatırlanır."],
-        ["Lv30+ hesap alsın","Oyuncuyu yalnızca 30. seviye ve üstü bir hesap alır (%5 maaş indirimi şansı)."],
+        ["Lv30+ hesap alsın","Oyuncuyu yalnızca 30. seviye ve üstü bir hesap alır (%5 maaş indirimi şansı). Oyuncu kendi hesabımızın Scout'undaysa ve başka hiçbir Lv30+ hesap alamıyorsa ana hesap o hesabı arkadaş ekleyip alır; arkadaşlık kalır."],
         ["Adet","Bu oyuncudan en fazla kaç tane alınacağı; boş bırakılırsa sınırsız."],
         ["Bekleyenler","Arkadaş Scout'undan oyuncu yalnızca Scout yenilenmeden önceki son 10 dakikada alınabilir (Scout 30 dakikada bir yenilenir; oyun aksi halde “yalnızca son 10 dakikada imzalayabilirsin” diye reddeder). Listendeki oyuncu bu aralık dışında görülünce burada bekler: oyuncu, Scout sahibi, alacak hesap ve pencereye kalan süre. Yenilenme zamanı oyundan bir kez okunur, sonra tek bir zamanlayıcı sayar (sürekli sorgu yok, çok hesapta da hafif). Pencere açılınca Scout bir kez okunur: oyuncu hâlâ varsa alınıp her zamanki gibi listelenir, yoksa ya da Scout yenilendiyse tablodan çıkar."],
         ["Start · rol seçimi","Sayfada rol bazında (Main, 2. Main, Harcayıcı, Side, Turnuva, Dummy…) iki seçim hep görünür; her değişiklik hemen kaydedilir (çalışırken de geçerli olur), Başlat menü açmadan kayıtlı seçimle başlar, iki listede de en az bir rol gerekir: hangi rollerle çalışılacağı (Scout'ları izlenir, oyuncuyu onlar alır) ve hangi rollerin pazara listeleyebileceği. Role sonradan eklenen hesap da katılır. Listeleyemeyen bir hesap aldığı oyuncuyu takasla (Main → yan hesap ile aynı takas) TK'sı en yüksek listeleyiciye verir, o koyar; takas onun TK'sını düşürdüğü için sıradaki oyuncu bir sonraki en zengin hesaba gider."],
@@ -719,14 +728,13 @@ export const GUIDE_TR = {
         ["Anestezi · Sakat hesapları sırayla aç","İlk beşinde sakat oyuncu olan hesapları (ya da seçtiğin satırların hesaplarını) görünür tarayıcıda, kayıtlı şifreyle açar; “Aynı anda” kadar pencere açık kalır, birini kapatınca sıradaki açılır. Açık hesabın diğer işleri pencere kapanana kadar bekler, böylece uygulama oturumu kapatmaz. “Durdur” sırayı boşaltır ve açık pencereleri kapatır."],
         ["Anestezi · Yedekle değiştir","Seçili hesaplarda ilk beşteki sakat oyuncuyu yedekteki sağlam bir oyuncuyla değiştirir (o mevkiyi oynayabilen önce). Oyuncu iyileşince ilk beşe geri konur."],
         ["Anestezi · Karar tablosu","Her sakat oyuncunun satırında değer, maaş, Base ve Auto Trade pazar fiyatı görünür; satırdan “pazara at / kov / hiçbir şey” seçilir. “S- ve üzeri → pazara at, diğerleri → kov” gibi toplu kural düğmeleri seçili satırlara (seçili yoksa hepsine) uygulanır; not sırası D- … S+. “Kararları uygula” ilk beşteki sakatın yerine yeni oyuncu alır (önce kendi Scout'u; arkadaş Scout'u yalnızca yenilenmeye son 10 dakika kala alınabildiği için, uygun oyuncu yalnızca onlardaysa kayda “ilk pencere N dk sonra” yazılır ve yedekle değiştirme denenir), yedekteki sakatı doğrudan pazara koyar ya da kovar."], // @strip(match)
-        //@only(match) ["Anestezi · Karar tablosu","Her sakat oyuncunun satırında değer, maaş ve Base görünür; satırdan “kov / hiçbir şey” seçilir. “Hepsi → kov” ve “Hepsi → hiçbir şey” düğmeleri seçili satırlara (seçili yoksa hepsine) uygulanır. “Kararları uygula” ilk beşteki sakatın yerine yeni oyuncu alır (önce kendi Scout'u; arkadaş Scout'u yalnızca yenilenmeye son 10 dakika kala alınabildiği için, uygun oyuncu yalnızca onlardaysa kayda “ilk pencere N dk sonra” yazılır ve yedekle değiştirme denenir), yedekteki sakatı doğrudan kovar."],
+        //@only(match) ["Anestezi · Karar tablosu","Her sakat oyuncunun satırında değer, maaş, Base ve pazar fiyatı görünür; satırdan “pazara at / kov / hiçbir şey” seçilir. Bu sürümde oyunculara otomatik pazar fiyatı verilmediği için fiyat sütunu boş kalır ve “pazara at” fiyatsız oyuncuyu yedekte bırakır (kayda yazılır); sakatı pazarda bekletmek için “Yerine Scout'tan al”daki 999999 TIX seçeneğini kullan. “S- ve üzeri → pazara at, diğerleri → kov” gibi toplu kural düğmeleri seçili satırlara (seçili yoksa hepsine) uygulanır; not sırası D- … S+. “Kararları uygula” ilk beşteki sakatın yerine yeni oyuncu alır (önce kendi Scout'u; arkadaş Scout'u yalnızca yenilenmeye son 10 dakika kala alınabildiği için, uygun oyuncu yalnızca onlardaysa kayda “ilk pencere N dk sonra” yazılır ve yedekle değiştirme denenir), yedekteki sakatı doğrudan pazara koyar ya da kovar."],
         ["Anestezi · Otomatik ayarlar","“Sakat ilk beş oyuncuyu sağlam yedekle otomatik değiştir” varsayılan açık. “Anesteziyi otomatik kullan” varsayılan kapalı; açınca hangi hesaplarda kullanılacağını sorar. Bir maç sakatlık yüzünden başlamazsa uygulama bunları kendisi dener."]
       ],
       rules: ["Sakatlık: ilk beşte iyileştirilmemiş sakat oyuncu varken oyun hiçbir maçı başlatmaz. Uygulama bunu tanır; hatayı bir kez kaydeder, önce otomatik çözüm dener (yedekle değiştirme, açıksa Anestezi). Çözemezse o hesabın Auto Play'i hata vererek durur: satırında kırmızı “Sakat oyuncu” ve “Anesteziye git” düğmesi görünür, ekranda da duran hesapları listeleyen bir uyarı açılır. İyileştirdikten ya da ilk beşe sağlıklı oyuncu koyduktan sonra Auto Play'i tekrar başlat.", "Uygulamanın kullandığı eşyaların bitiş saati saklanır, kalan süre giriş yapmadan görünür.","Okuma ve kullanma bütün hesaplarda aynı anda yapılır (141 hesabın çantası ~2–3 saniyede okunur). Tarayıcı açılmadığı için RAM harcamaz; PVP, Go-up, Boss, Ofis, Kadrolar, Pazar, Cheer ve Slot da artık böyle çalışır."], // @strip(match)
       //@only(match) rules: ["Sakatlık: ilk beşte iyileştirilmemiş sakat oyuncu varken oyun hiçbir maçı başlatmaz. Uygulama bunu tanır; hatayı bir kez kaydeder, önce otomatik çözüm dener (yedekle değiştirme, açıksa Anestezi). Çözemezse o hesabın Auto Play'i hata vererek durur: satırında kırmızı “Sakat oyuncu” ve “Anesteziye git” düğmesi görünür, ekranda da duran hesapları listeleyen bir uyarı açılır. İyileştirdikten ya da ilk beşe sağlıklı oyuncu koyduktan sonra Auto Play'i tekrar başlat.", "Okuma ve kullanma bütün hesaplarda aynı anda yapılır. Tarayıcı açılmadığı için RAM harcamaz."],
       tips: [], problems: []
     },
-    // @strip-begin(match)
     {
       id: "equipment", icon: "🧤", name: "Ekipman",
       what: "Seçtiğin hesabın çantasındaki ekipman ve malzemeleri gösterir; Convert, Craft, Enchant, Enhance, Refine, Koleksiyon ve Yetenekler işlerini oyunu açmadan yapar.",
@@ -760,7 +768,6 @@ export const GUIDE_TR = {
       tips: ["Güçlendirmenin başarısız olması oyunun normal şansıdır, hata değildir."],
       problems: []
     },
-    // @strip-end
     // @strip-begin(match)
     {
       id: "market", icon: "🏪", name: "Pazar",

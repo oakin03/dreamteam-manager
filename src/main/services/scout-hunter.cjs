@@ -37,9 +37,12 @@ const SUMMARY_EVERY_MS = 30 * 60 * 1000;
 //   "Lv30+" off: the board's owner when it is our account and has the TK; else one of our accounts
 //     that is its friend and has the TK; else (owner is ours) a new friendship: one of our accounts
 //     with the TK befriends it (Main's friends list is never changed).
-//   "Lv30+" on: the same, only accounts of level 30+ (the 5% salary cut chance).
+//   "Lv30+" on: the same, only accounts of level 30+ (the 5% salary cut chance). Last resort (user
+//     2026-12-12): no other Lv30+ account can befriend and sign it → Main befriends the owner and
+//     signs; that friendship stays.
 //   A board of someone else with no fitting friend of ours: not signed, a warning is shown.
-//   Main may sign over its existing friendships and its own board.
+//   Main may sign over its existing friendships and its own board; it makes a new friendship only
+//     in the Lv30+ last resort above.
 // An account Auto Trade is using, or whose Auto Play runs in the browser, is not used.
 //
 // Friend Scouts (game update 2026-12): a friend's board can be signed from only in the LAST 10 minutes
@@ -559,12 +562,23 @@ class ScoutHunter {
         for (const [id, st] of await this._stats(pool)) info.set(id, st);
         for (const id of pool) await can(id);
         const ok = pool.filter(id => info.get(id) && info.get(id).funds >= price && !info.get(id).ids.has(f.agent.id) && info.get(id).total < 11 && fits(id)).sort((a, b) => info.get(b).funds - info.get(a).funds);
-        if (ok.length) {
-          await this.friendNet._befriend(ok[0], ownerAcc);
-          this.friendsBy.get(ok[0])?.add(f.ownerUser);
-          this.friendsBy.get(ownerAcc)?.add(this._userId(ok[0]));
-          this._log('info', 'befriended', { buyer: this._name(ok[0]), owner: this._name(ownerAcc) }, `${this._name(ok[0])} and ${this._name(ownerAcc)} became friends to sign ${f.agent.name}`, ok[0]);
-          buyer = ok[0]; via = 'friend';
+        const befriend = async id => {
+          await this.friendNet._befriend(id, ownerAcc);
+          if (!this.friendsBy.has(id)) this.friendsBy.set(id, new Set());
+          this.friendsBy.get(id).add(f.ownerUser);
+          this.friendsBy.get(ownerAcc)?.add(this._userId(id));
+          this._log('info', 'befriended', { buyer: this._name(id), owner: this._name(ownerAcc) }, `${this._name(id)} and ${this._name(ownerAcc)} became friends to sign ${f.agent.name}`, id);
+          buyer = id; via = 'friend';
+        };
+        if (ok.length) await befriend(ok[0]);
+        // Lv30+ last resort (user 2026-12-12): no other Lv30+ account could take it (none, short of
+        // TK, full…) → Main befriends the owner and signs it; the friendship stays
+        else if (lv30) {
+          const main = this._mainId();
+          if (main && workSet.has(main) && !(this.friendsBy.get(main)?.has(f.ownerUser)) && (this.friendsBy.get(main)?.size || 0) < MAX_FRIENDS - 1) {
+            if (!info.has(main)) for (const [id, st] of await this._stats([main])) info.set(id, st);
+            if (await can(main)) await befriend(main);
+          }
         }
       }
     }

@@ -3,7 +3,6 @@ import SortTable from './SortTable';
 import { filOf } from '../i18n-fil';
 import InjuryMark from './InjuryMark';
 
-const api = window.dreamteam;
 const fill = (s, p = {}) => String(s).replace(/\{(\w+)\}/g, (_, k) => p[k] ?? '');
 const LEVELS = [5, 4, 3, 2, 1];
 const TEXT = {
@@ -44,7 +43,7 @@ function rowsOf(players, levels) {
   return out.sort((a, b) => b.target - a.target || String(a.team).localeCompare(String(b.team)) || String(a.name).localeCompare(String(b.name)));
 }
 
-export default function ActivateTab({ state, t, toast }) {
+export default function ActivateTab({ state, t, toast, api = window.dreamteam }) {
   const x = TEXT[t.lang] || TEXT.en;
   const ac = state.activate || {};
   const running = Boolean(ac.running);

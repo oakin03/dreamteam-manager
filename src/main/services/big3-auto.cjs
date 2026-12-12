@@ -1,5 +1,6 @@
 const { GameSocket } = require('./game-socket.cjs');
 const { WIDE, eachAtOnce, eachWithSocket } = require('./wide.cjs');
+const customer = require('./customer-guard.cjs');
 const { nextReset } = require('./cheer-service.cjs');
 
 // Office → Big 3, set up and trained by itself (user 2026-11-09).
@@ -65,7 +66,7 @@ class Big3Auto {
   _settings() { return this.store.getSettings?.() || {}; }
   enabled() { return this._settings().big3Train !== false; }
   bonusOf(id) { const b = this._settings().big3Bonus || {}; return b[id] === 'defense' ? 'defense' : 'offense'; }
-  _accountsList() { return (this.store.getAccounts?.() || []).filter(a => !a.signupPending); }
+  _accountsList() { return (this.store.getAccounts?.() || []).filter(a => !a.signupPending && customer.allows(a.id, 'big3')); }
   _account(id) { return this._accountsList().find(a => a.id === id) || null; }
   _userId(id) { return this.store.getAccountProfile?.()?.accounts?.[id]?.userId || null; }
   _log(id, level, code, params, message) {

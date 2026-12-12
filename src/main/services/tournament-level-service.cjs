@@ -9,6 +9,7 @@
 //    the rest stay registered; with more fitting ones they are taken in the account order.
 // Only tournaments still in REGISTRATION are touched. Quit is used here and nowhere else.
 const { autoRegister } = require('./game-socket.cjs');
+const customer = require('./customer-guard.cjs');
 const { SOCKET_URL, EVENT_SOCKET_PATH, MAIN_SOCKET_PATH, emitAck, waitForConnect, normalizeEvent, fitsLevel } = require('./tournament-service.cjs');
 
 const AUTO_MS = 30 * 60 * 1000;
@@ -129,6 +130,7 @@ class TournamentLevelService {
     const sockets = [];
     try {
       const authOut = await this.tournament._login(pair.out.account, new AbortController().signal);
+      if (!customer.allows(pair.in.account?.id || pair.in.id, 'tournament')) throw new Error('Müşteri account: Tournament is switched off (Müşteri page)');
       const authIn = await this.tournament._login(pair.in.account, new AbortController().signal);
       const sOut = this._socket(EVENT_SOCKET_PATH, authOut.cookieHeader); sockets.push(sOut);
       const sIn = this._socket(EVENT_SOCKET_PATH, authIn.cookieHeader); sockets.push(sIn);

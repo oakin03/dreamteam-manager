@@ -1329,3 +1329,6 @@ tr.b3-broken td{background:color-mix(in srgb, var(--bg-fff0ee) 70%, transparent)
 
 /* Kartlar edition (CardsApp.jsx): no sidebar, the Cards page uses the whole window */
 .shell.cards-only{grid-template-columns:1fr}
+
+/* Anestezi decision table: a price box + APK/TIX on every injured row (user 2026-12-11) */
+.inj-price{display:inline-flex;align-items:center;gap:4px;justify-content:flex-end}.inj-price input{width:84px;height:24px}.inj-price .currency-toggle button{height:24px;padding:0 6px;font-size:10px}

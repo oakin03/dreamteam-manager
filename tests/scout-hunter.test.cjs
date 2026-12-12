@@ -96,6 +96,21 @@ test('scout hunter: own board without TK and no friend → an account with the T
   assert.deepEqual(h.signed, [['C', 'uA', 'p1']]);
 });
 
+test('scout hunter: Lv30+ on our board, Main is the only Lv30+ that can sign → Main befriends the owner and signs', async () => {
+  const h = setup({ accounts: [{ id: 'A', level: 15 }, { id: 'B', level: 35 }, { id: 'M', level: 40 }], boards: { uA: [P('p1')] }, friends: {}, funds: { A: 1000, B: 10, M: 5000 }, watch: [W('p1', true)] });
+  await h.svc.tick();
+  clearInterval(h.svc.timer);
+  assert.deepEqual(h.befriended, [['M', 'A']]);
+  assert.deepEqual(h.signed, [['M', 'uA', 'p1']]);
+});
+
+test('scout hunter: Lv30+ on our board, another Lv30+ can sign → it befriends, not Main', async () => {
+  const h = setup({ accounts: [{ id: 'A', level: 15 }, { id: 'B', level: 35 }, { id: 'M', level: 40 }], boards: { uA: [P('p1')] }, friends: {}, funds: { A: 1000, B: 1000, M: 5000 }, watch: [W('p1', true)] });
+  await h.svc.tick();
+  clearInterval(h.svc.timer);
+  assert.deepEqual(h.befriended, [['B', 'A']]);
+});
+
 test('scout hunter: refresh options are off by default — no callback is spent', async () => {
   const h = setup({ accounts: [{ id: 'A', level: 15 }], boards: { uA: [P('zz')] }, friends: {}, funds: { A: 1000 }, watch: [W('p1')], attempts: { uA: 3 }, items: { uA: 5 }, after: { uA: [P('p1')] } });
   assert.deepEqual(h.svc.snapshot().refresh, { free: false, items: false, freeAccounts: [], itemAccounts: [] });

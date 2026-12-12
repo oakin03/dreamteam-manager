@@ -110,7 +110,7 @@ module.exports = function buildMatch({ ROOT, CHECK_ONLY }) {
       extraResources: rootPkg.build.extraResources,
       asarUnpack: rootPkg.build.asarUnpack,
       win: { ...rootPkg.build.win, icon: absIcon },
-      nsis: { ...rootPkg.build.nsis, installerIcon: absIcon, uninstallerIcon: absIcon, shortcutName: PRODUCT_NAME },
+      nsis: { ...rootPkg.build.nsis, include: path.join(ROOT, 'build', 'installer.nsh'), installerIcon: absIcon, uninstallerIcon: absIcon, shortcutName: PRODUCT_NAME },
       afterPack
     }
   }).then(res => {

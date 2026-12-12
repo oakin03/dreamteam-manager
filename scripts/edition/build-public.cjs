@@ -130,7 +130,7 @@ const afterPack = require('./afterPack.cjs').default;
 const absIcon = path.join(ROOT, 'build', 'icon.ico');
 const meta = EDITION_META[EDITION];
 const win = { ...rootPkg.build.win, icon: absIcon };
-const nsis = { ...rootPkg.build.nsis, installerIcon: absIcon, uninstallerIcon: absIcon, shortcutName: meta.productName };
+const nsis = { ...rootPkg.build.nsis, include: path.join(ROOT, 'build', 'installer.nsh'), installerIcon: absIcon, uninstallerIcon: absIcon, shortcutName: meta.productName };
 
 builder.build({
   projectDir: STAGE,

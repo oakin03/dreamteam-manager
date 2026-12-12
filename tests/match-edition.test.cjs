@@ -20,13 +20,14 @@ const loadGuide = rel => {
 test('match whitelist: the require / import graphs (markers applied) are exactly the listed files', () => {
   assert.deepEqual(W.checkGraphs(ROOT), []);
   const reqs = W.requireGraph(ROOT, ['src/main/main.cjs', 'src/main/preload.cjs']);
-  for (const name of ['auto-trade-engine', 'card-factory-service', 'market-service', 'trading-hall-service', 'tournament-service', 'ots-service',
-    'draft-service', 'equipment-service', 'scout-service', 'scout-hunter', 'social-service', 'tk-transfer-service', 'apk-transfer-service', 'buy-service',
-    'players-service', 'bag-service', 'big3-auto', 'license-admin'])
+  for (const name of ['auto-trade-engine', 'card-factory-service', 'trading-hall-service',
+    'draft-service', 'social-service', 'tk-transfer-service', 'apk-transfer-service', 'bag-service', 'big3-auto', 'license-admin'])
     assert.ok(!reqs.some(f => f.includes(name)), name);
   // what the edition is for is there
   for (const name of ['task-engine', 'pvp-service', 'tower-service', 'goup-service', 'proving-service', 'quiz-service', 'synthesis-service',
-    'activate-service', 'injury-guard', 'signup-service', 'browser-service', 'match-control', 'daily-batch'])
+    'activate-service', 'injury-guard', 'signup-service', 'browser-service', 'match-control', 'daily-batch',
+    'tournament-service', 'tournament-live', 'tournament-level-service', 'ots-service', 'market-service',
+    'scout-hunter', 'scout-service', 'equipment-service', 'skills-service', 'players-service', 'buy-service', 'trade-pricing'])
     assert.ok(reqs.some(f => f.includes(name)), name);
 });
 
@@ -34,13 +35,13 @@ test('match whitelist: no forbidden token in the stripped source; a foreign file
   assert.deepEqual(W.checkForbidden(ROOT), []);
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-match-stage-'));
   const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(stage, rel)), { recursive: true }); fs.writeFileSync(path.join(stage, rel), text); };
-  put('src/main/main.cjs', "const { MarketService } = require('./services/market-service.cjs');\nconst m = new MarketService({});\nipcMain.handle('tournament:start', () => {});\n");
-  put('src/main/services/market-service.cjs', 'module.exports = {};\n');
+  put('src/main/main.cjs', "const { SocialService } = require('./services/social-service.cjs');\nconst m = new SocialService({});\nipcMain.handle('market:scan', () => {});\n");
+  put('src/main/services/social-service.cjs', 'module.exports = {};\n');
   put('package.json', '{}');
-  assert.deepEqual(W.checkStage(stage), ['stage: src/main/services/market-service.cjs is not in the match whitelist']);
+  assert.deepEqual(W.checkStage(stage), ['stage: src/main/services/social-service.cjs is not in the match whitelist']);
   const hits = W.checkForbidden(stage);
-  for (const t of ['services/market-service', 'new MarketService(', "ipcMain.handle('tournament:"]) assert.ok(hits.some(h => h.includes(t)), t);
-  put('dist/assets/x.js', 'const a="auto-trade:start",b="tournament-register";');
+  for (const t of ['services/social-service', 'new SocialService(', "ipcMain.handle('market:"]) assert.ok(hits.some(h => h.includes(t)), t);
+  put('dist/assets/x.js', 'const a="auto-trade:start",b="market-claim";');
   assert.equal(W.checkBundle(path.join(stage, 'dist')).length, 2);
   fs.rmSync(stage, { recursive: true, force: true });
 });
@@ -49,49 +50,56 @@ test('match: no IPC channel of a left-out system in main / preload, the game eve
   const main = stripped('src/main/main.cjs');
   const preload = stripped('src/main/preload.cjs');
   const channels = src => [...src.matchAll(/(?:ipcMain\.handle|ipcRenderer\.invoke)\('([\w-]+):/g)].map(m => m[1]);
-  const left = new Set(['auto-trade', 'card-factory', 'market', 'trade', 'buy', 'hunter', 'scout', 'tournament', 'tournament-level', 'tlive', 'ots', 'office',
-    'alliance', 'big3', 'skills', 'social', 'players', 'rosters', 'vp', 'draft', 'auto-draft', 'equipment', 'bag', 'labor', 'tk', 'apk', 'licenseAdmin']);
+  const left = new Set(['auto-trade', 'card-factory', 'market', 'trade', 'office',
+    'alliance', 'big3', 'social', 'rosters', 'vp', 'draft', 'auto-draft', 'bag', 'labor', 'tk', 'apk', 'licenseAdmin']);
   for (const c of [...channels(main), ...channels(preload)]) assert.ok(!left.has(c), c);
-  for (const c of ['accounts', 'tasks', 'schedules', 'pvp', 'tower', 'goup', 'boss', 'ascent', 'synthesis', 'activate', 'cards', 'injury', 'signup', 'quiz'])
+  for (const c of ['accounts', 'tasks', 'schedules', 'pvp', 'tower', 'goup', 'boss', 'ascent', 'synthesis', 'activate', 'cards', 'injury', 'signup', 'quiz', 'tournament', 'tournament-level', 'tlive', 'ots',
+    'hunter', 'scout', 'buy', 'players', 'equipment', 'skills', 'pricing'])
     assert.ok(channels(preload).includes(c), c);
-  assert.ok(!/injury:parked-(fire|relist)/.test(main + preload));
+  // Auto Buy's own watch list / automatic run stay out (only the bought table Scout Avcısı lists to)
+  assert.ok(!/buy:(start-auto|add-watch|set-config)/.test(main + preload));
+  // Anestezi is whole (user 2026-12-11): the parked players are fired / listed again over the Market service
+  assert.ok(/injury:parked-fire/.test(main) && /injury:parked-relist/.test(preload) && /market = new MarketService\(/.test(main));
   assert.ok(/PRODUCT_NAME = 'DreamTeam Match and Cards'/.test(main) && /com\.dreamteam\.automator\.match/.test(main));
 });
 
-test('match: Auto Play has no tournament / market job (daily plan, scheduler, rotation)', () => {
-  assert.ok(!/tournament-register|market-claim|market-relist/.test(stripped('src/main/services/scheduler.cjs')));
-  assert.ok(!/tickTournament|dailyTournament'/.test(stripped('src/main/services/autoplay-stop.cjs')));
+test('match: Auto Play has the tournament registration, no market job; rotation has every mode', () => {
+  const sched = stripped('src/main/services/scheduler.cjs');
+  assert.ok(/tournament-register/.test(sched) && !/market-claim|market-relist/.test(sched));
+  assert.ok(/tickTournament/.test(stripped('src/main/services/autoplay-stop.cjs')));
   const bar = stripped('src/renderer/components/AutoPlayStopBar.jsx');
-  assert.ok(!/saveTn|tnEnable\}/.test(bar) && /ap-plan-grid two/.test(bar));
+  assert.ok(/saveTn/.test(bar) && !/ap-plan-grid two/.test(bar));
   const main = stripped('src/main/main.cjs');
-  assert.ok(!/addDailyTournamentSchedule|registerBuiltin\('(tournament-register|market-claim|market-relist)'/.test(main));
-  assert.ok(/id === 'pvp-arena' \|\| id === 'goup'/.test(main));
-  assert.ok(/mode !== 'tournament' && mode !== 'ots'/.test(main));
-  assert.ok(/filter\(m => m !== 'tournament' && m !== 'ots'\)/.test(stripped('src/renderer/components/RotationPanel.jsx')));
+  assert.ok(/addDailyTournamentSchedule/.test(main) && /registerBuiltin\('tournament-register'/.test(main));
+  assert.ok(!/registerBuiltin\('(market-claim|market-relist)'/.test(main));
+  assert.ok(!/mode !== 'tournament' && mode !== 'ots'/.test(main) && /tournamentLive\.rotationOn/.test(main));
+  assert.ok(!/m !== 'tournament'/.test(stripped('src/renderer/components/RotationPanel.jsx')));
   // the full edition keeps all of it
   assert.ok(/tournament-register/.test(fs.readFileSync(path.join(ROOT, 'src/main/services/scheduler.cjs'), 'utf8')));
 });
 
 test('match: only its pages in the menu, the Bag is only Anestezi, the summary only its systems', () => {
   const out = features.excludedByEdition.match;
-  for (const id of ['licenses', 'social', 'autotrade', 'cardfactory', 'autobuy', 'hunter', 'office', 'tournament', 'tktransfer', 'players', 'draft', 'equipment', 'market', 'trade'])
+  for (const id of ['licenses', 'social', 'autotrade', 'cardfactory', 'autobuy', 'office', 'tktransfer', 'players', 'draft', 'market', 'trade'])
     assert.ok(out.includes(id), id);
-  for (const id of ['home', 'accounts', 'autoplay', 'daily', 'cards', 'bag', 'activity', 'guide', 'settings']) assert.ok(!out.includes(id), id);
+  for (const id of ['home', 'accounts', 'autoplay', 'daily', 'cards', 'bag', 'tournament', 'hunter', 'equipment', 'activity', 'guide', 'settings']) assert.ok(!out.includes(id), id);
   const app = stripped('src/renderer/App.jsx');
   assert.ok(/<InjuryTab state=\{state\}/.test(app) && !/BagPage|TradeAccountModal|AutoTradePage|onAutoTradeHotkey\?\.\(/.test(app));
   const inj = stripped('src/renderer/components/BagInjury.jsx');
-  assert.ok(!/parkedFire|parkedRelist|value="list"/.test(inj));
+  assert.ok(/parkedFire/.test(inj) && /parkedRelist/.test(inj) && /value="list"/.test(inj));
+  assert.ok(/<TournamentRegister/.test(app) && /<OtsTab/.test(app) && /<TournamentLiveTab/.test(app));
   const ds = stripped('src/renderer/components/DailySummary.jsx');
-  assert.ok(!/\['(market|trade|draft|equipment)', \[|'tournamentRegistered'|'draftPicks'/.test(ds));
+  assert.ok(!/\['(market|trade|draft|equipment)', \[|'draftPicks'/.test(ds) && /'tournamentRegistered'/.test(ds));
 });
 
 test('match guide: only the sections of its pages, no link to a left-out page', () => {
   for (const f of ['guide-tr.js', 'guide-en.js']) {
     const g = loadGuide(`src/renderer/components/${f}`);
     const ids = g.sections.map(s => s.id);
-    assert.deepEqual(ids, ['start', 'concepts', 'general', 'home', 'accounts', 'autoplay', 'schedule', 'pvp', 'tower', 'daily', 'cards', 'bag', 'activity', 'settings', 'troubleshoot'], f);
-    const text = JSON.stringify(g);
-    for (const w of ['Auto Trade', 'Trading Hall', 'Kart Fabrikası', 'Card Factory', 'Auto Buy', 'Harcayıcı', 'Spender', 'X2 EXP', 'OTS']) assert.ok(!text.includes(w), `${f}: ${w}`);
+    assert.deepEqual(ids, ['start', 'concepts', 'general', 'home', 'accounts', 'autoplay', 'schedule', 'pvp', 'tower', 'daily', 'tournament', 'scout', 'cards', 'hunter', 'bag', 'equipment', 'activity', 'settings', 'troubleshoot'], f);
+    // Scout / Scout Avcısı list at the Auto Trade pricing (its name stays), the other sections name no left-out page
+    const text = JSON.stringify(g.sections.filter(s => !['scout', 'hunter'].includes(s.id)));
+    for (const w of ['Auto Trade', 'Trading Hall', 'Kart Fabrikası', 'Card Factory', 'Auto Buy', 'Harcayıcı', 'Spender', 'X2 EXP']) assert.ok(!text.includes(w), `${f}: ${w}`);
   }
 });
 

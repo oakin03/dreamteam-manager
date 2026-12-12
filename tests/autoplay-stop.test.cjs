@@ -73,3 +73,14 @@ test('daily PVP line: on by default at 05:01, once a day, independent of the tou
   assert.deepEqual(runs, ['pvp']);
   assert.ok(t.logs.some(l => l.code === 'ap.dailyPvp' && l.params.count === 1));
 });
+
+test('daily PVP clean-up at 19:02 TR: once a day, logs only when something was cleaned', async () => {
+  const t = setup({ dailyTournament: { enabled: false }, dailyPvp: { enabled: false } });
+  let calls = 0, n = 2;
+  t.svc.cleanPvp = async () => { calls++; return n; };
+  t.setNow(at('19:01')); await t.svc.tick();
+  t.setNow(at('19:02')); await t.svc.tick();
+  t.setNow(at('19:05')); await t.svc.tick();
+  assert.equal(calls, 1);
+  assert.ok(t.logs.some(l => l.code === 'ap.pvpCleaned' && l.params.count === 2));
+});

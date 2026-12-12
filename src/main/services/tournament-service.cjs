@@ -1,5 +1,6 @@
 const { io } = require('./sio.cjs');
 const { autoRegister } = require('./game-socket.cjs');
+const customer = require('./customer-guard.cjs');
 const { isFull } = require('../edition.cjs');
 
 // Tournaments (game: Match -> Multi Player) live on the game's /event-socket/.
@@ -318,7 +319,8 @@ class TournamentService {
 
   async start(accountIds = [], { source = 'manual' } = {}) {
     if (this.controller) throw new Error('Tournament registration is already running.');
-    const accounts = this.store.getAccounts().filter(account => accountIds.includes(account.id));
+    const allowed = customer.filter(accountIds, 'tournament', 'Tournament');
+    const accounts = this.store.getAccounts().filter(account => allowed.includes(account.id));
     if (!accounts.length) throw new Error('Select at least one account.');
 
     this.controller = new AbortController();

@@ -1,4 +1,10 @@
 const { io } = require('./sio.cjs');
+const customer = require('./customer-guard.cjs');
+// a switched-off feature of a Müşteri account (customer-guard.cjs) never reaches the game
+function customerCheck(event, payload, socketUserId) {
+  const why = customer.blockedEvent(event, (payload && typeof payload === 'object' && payload.userId) || socketUserId);
+  if (why) throw new Error(why);
+}
 
 // The game's main socket (/socket/) answers most requests with a separate
 // event instead of an ack, so one request is in flight at a time per socket:
@@ -83,6 +89,7 @@ class GameSocket {
   // `errorEvents` are the game's error answers for it (e.g. "enhance:itemError"
   // carrying "Please wait…"); they resolve as { success: false, ...payload }.
   async call(event, payload, replyEvent, options = {}) {
+    customerCheck(event, payload, this.userId);
     if (this.kicked) await this._reclaimOnce(options.signal);
     return this._call(event, payload, replyEvent, options);
   }
@@ -119,6 +126,7 @@ class GameSocket {
 
   // For events the server answers with an ack (/simulation-socket/, daily tasks).
   async ack(event, payload, { timeoutMs = DEFAULT_TIMEOUT_MS, signal = null } = {}) {
+    customerCheck(event, payload, this.userId);
     if (this.kicked) await this._reclaimOnce(signal);
     let reply = await this._ack(event, payload, { timeoutMs, signal });
     const register = this.socket.__dtRegister;

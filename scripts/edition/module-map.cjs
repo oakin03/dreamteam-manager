@@ -9,6 +9,12 @@
 // Only list files used by that ONE module — a shared file must never be deleted.
 module.exports = {
   // the owner's license panel: full edition only
+  // Müşteri page and switches (customer-guard.cjs stays: inert until main configures it)
+  customer: {
+    files: ['src/main/services/customer-cards.cjs'],
+    stubs: ['src/renderer/components/CustomerPage.jsx'],
+    forbidden: ['CustomerPage', 'customerGuard.configure', "'customer:set'", "'customer:run'", 'api.customer', 'createCustomerCards', "'ccards:", 'customer-cards.json']
+  },
   licenses: {
     stubs: ['src/renderer/components/LicensePanel.jsx'],
     forbidden: ['LicensePanel', 'licenseAdmin', 'license-admin', 'LicenseAdmin', 'ADMIN_TOKEN']
