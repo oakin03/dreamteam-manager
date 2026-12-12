@@ -82,3 +82,20 @@ test('Toplu Başlat: a system that cannot start at all (already running) passes 
   await Promise.race([b.start(), sleep(2000).then(() => { throw new Error('the batch hung'); })]);
   assert.deepEqual(b.state.rows.map(r => [r.status, r.done]), [['done', 2]]);
 });
+
+test('Toplu Başlat: remaining() before a stop lists per system the accounts that have not finished it', async () => {
+  const events = [];
+  const ms = (step, id) => (id === 'slow' ? 200 : 5);
+  const b = runBatch({
+    steps: ['goup', 'boss'],
+    sets: { goup: new Set(['fast', 'slow']), boss: new Set(['fast', 'slow']) },
+    makeRunner: step => fakeRunner(step, ms, events)
+  });
+  const p = b.start();
+  await sleep(60);
+  const left = b.remaining();
+  b.stop();
+  await p;
+  // fast finished both, slow is still in Go-up: it does Go-up again, then the boss
+  assert.deepEqual(left, { goup: ['slow'], boss: ['slow'] });
+});

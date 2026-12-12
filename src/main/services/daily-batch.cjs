@@ -98,7 +98,10 @@ function runBatch({ steps, sets, makeRunner, onAccountOver = () => {}, onChange 
     }
     onChange();
   };
-  return { ids, path, state, start, stop };
+  // what is still to do (before a stop for a scheduled task, user 2026-12-12): per system the
+  // accounts that have not finished it; an account in the middle of one does it again
+  const remaining = () => Object.fromEntries(steps.map(step => [step, [...sets[step]].filter(id => !doneSeen.has(`${step}:${id}`))]).filter(([, list]) => list.length));
+  return { ids, path, state, start, stop, remaining };
 }
 
 module.exports = { runBatch };

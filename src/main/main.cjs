@@ -724,6 +724,16 @@ async function pauseServicesFor(accountIds, taskName, { prefix = 'sc', logTask =
     resume.push(['Auto Buy', () => startAutoBuy(options)]);
   }
   // @strip-end
+  // Toplu Başlat (user 2026-12-12: PVP stops every match mode, the batch goes on where it was
+  // after): stopped as a whole before its systems are looked at one by one, else a stopped system
+  // would pass its accounts on to the next one
+  if (!skipAutoBuy && dailyBatch?.running && overlap(dailyBatch.accountIds)) {
+    const left = dailyBatch.remaining?.() || {};
+    dailyBatch.stopped = true;
+    dailyBatch.stopAll?.();
+    await dailyBatch.done?.catch(() => {});
+    if (Object.keys(left).length) resume.push(['Toplu Başlat', () => startDailyBatch({}, { only: left })]);
+  }
   const tw = tower.snapshot();
   if (tw.running) {
     const active = Object.values(tw.run?.accounts || {}).filter(r => !['done', 'finished', 'stopped', 'error', 'salaryCap'].includes(r.status)).map(r => r.accountId);
@@ -742,7 +752,7 @@ async function pauseServicesFor(accountIds, taskName, { prefix = 'sc', logTask =
       resume.push(['PVP', () => startPvpManual(active)]);
     }
   }
-  for (const [svc, label, getDone] of [[dailyBoss, 'Daily Boss', () => bossDone], [eliteAscent, 'Elite Ascent', () => ascentDone], [professional, 'Professional', () => proDone], [secretArena, 'Secret Arena', () => secretDone]]) {
+  for (const [svc, label, getDone] of [[dailyBoss, 'Daily Boss', () => bossDone], [eliteAscent, 'Elite Ascent', () => ascentDone], [professional, 'Professional', () => proDone], [secretArena, 'Secret Arena', () => secretDone], [magicTeam, 'Magic Team', () => magicDone]]) {
     const snap = svc.snapshot();
     if (skipAutoBuy || !snap.running) continue;
     const active = Object.values(snap.run?.accounts || {}).filter(r => !['done', 'noAttempts', 'locked', 'error', 'stopped', 'eliminated', 'champion', 'needPick', 'hofDone', 'cleared', 'stopLimit', 'weeklyDone'].includes(r.status)).map(r => r.accountId);
@@ -750,7 +760,7 @@ async function pauseServicesFor(accountIds, taskName, { prefix = 'sc', logTask =
     const plan = Object.fromEntries(active.map(id => [id, snap.run.accounts[id].target]));
     svc.stop();
     await getDone()?.catch(() => {});
-    resume.push([label, () => label === 'Secret Arena' ? startSecretArenaManual(plan) : startProvingManual(svc, plan, label, { 'Daily Boss': 'bo', 'Elite Ascent': 'ea', Professional: 'pf', 'Secret Arena': 'sa' }[label], p => { if (label === 'Daily Boss') bossDone = p; else if (label === 'Elite Ascent') ascentDone = p; else if (label === 'Secret Arena') secretDone = p; else proDone = p; })]);
+    resume.push([label, () => label === 'Secret Arena' ? startSecretArenaManual(plan) : startProvingManual(svc, plan, label, { 'Daily Boss': 'bo', 'Elite Ascent': 'ea', Professional: 'pf', 'Secret Arena': 'sa', 'Magic Team': 'mt' }[label], p => { if (label === 'Daily Boss') bossDone = p; else if (label === 'Elite Ascent') ascentDone = p; else if (label === 'Secret Arena') secretDone = p; else if (label === 'Magic Team') magicDone = p; else proDone = p; })]);
   }
   const gu = goup.snapshot();
   if (!skipAutoBuy && gu.running) {
@@ -1083,13 +1093,15 @@ function dailyStepRunner(step) {
   return runner;
 }
 const stopDailyStep = step => ({ slot: () => dailySlot.stop(), quiz: () => quiz.stop(), goup: () => goup.stop(), ascent: () => eliteAscent.stop(), magic: () => magicTeam.stop(), boss: () => dailyBoss.stop(), pro: () => professional.stop(), secret: () => secretArena.stop(), tower: () => tower.stop(null) })[step]?.();
-async function startDailyBatch(patch = {}) {
+// `only` = { step: [accountIds] }: what a run stopped for PVP still had to do; it goes on from there
+// in the saved order (the saved choices are not changed)
+async function startDailyBatch(patch = {}, { only = null } = {}) {
   if (dailyBatch?.running) throw new Error('Toplu Başlat is already running.');
-  const cfg = saveDailyBatchConfig(patch);
+  const cfg = only ? dailyBatchConfig() : saveDailyBatchConfig(patch);
   const exists = id => store.getAccounts().some(a => a.id === id);
   const shared = cfg.accountIds.filter(exists);
-  const idsFor = step => (cfg.accountsBy[step] ? cfg.accountsBy[step].filter(exists) : shared);
-  const steps = cfg.order.filter(id => cfg.enabled[id]);
+  const idsFor = step => (only ? (only[step] || []).filter(exists) : cfg.accountsBy[step] ? cfg.accountsBy[step].filter(exists) : shared);
+  const steps = only ? cfg.order.filter(id => idsFor(id).length) : cfg.order.filter(id => cfg.enabled[id]);
   if (!steps.length) throw new Error('Tick at least one system.');
   const empty = steps.filter(step => !idsFor(step).length);
   if (empty.length) throw new Error(`Select accounts for: ${empty.join(', ')}`);
@@ -1108,9 +1120,10 @@ async function startDailyBatch(patch = {}) {
   const ids = batch.ids;
   dailyBatch = { running: true, current: null, accountIds: ids, startedAt: new Date().toISOString(), finishedAt: null, stopped: false, steps: batch.state.rows };
   dailyBatch.stopAll = () => batch.stop();
-  log('info', 'db.start', { count: ids.length, steps: steps.length }, `Toplu Başlat · ${steps.length} system(s) on ${ids.length} account(s)`);
+  dailyBatch.remaining = () => batch.remaining();
+  log('info', only ? 'db.resumed' : 'db.start', { count: ids.length, steps: steps.length }, `Toplu Başlat · ${steps.length} system(s) on ${ids.length} account(s)`);
   emitState();
-  (async () => {
+  dailyBatch.done = (async () => {
     // Auto Play steps aside on every account of the batch (Daily Slot alone needs no pause)
     try { resume = await pauseTasksFor(ids.filter(id => batch.path[id].some(step => step !== 'slot')), 'Toplu Başlat', 'db'); } catch {}
     await batch.start();

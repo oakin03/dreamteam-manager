@@ -205,7 +205,7 @@ export const GUIDE_EN = {
         ["Schedule", "Sets a task for a later time (see Scheduled tasks)."], // @strip(basic)
         ["Daily plan · Daily stop", "Stops every Auto Play at the chosen time each day (default 14:55, before the tournament); can start the same accounts again at another time."], // @strip(basic)
         ["Daily plan · Tournament", "Registers for the tournament every day at the chosen time (default 15:48)."], // @strip(basic)
-        ["Daily plan · PVP", "Starts PVP Arena every day at the chosen time (default 05:01). Every day at 19:02 (TR) a daily PVP task still not finished is cleaned up, so a stuck one never blocks the next day's PVP."], // @strip(basic)
+        ["Daily plan · PVP", "Starts PVP Arena every day at the chosen time (default 05:01). When PVP starts, every match mode on these accounts (Tower, Go-up, Boss, Ascent, Professional, Magic Team, Secret Arena) and Toplu Başlat stop; they start again when PVP is over, Toplu Başlat going on where it was. Every day at 19:02 (TR) a daily PVP task still not finished is cleaned up, so a stuck one never blocks the next day's PVP."], // @strip(basic)
         ["Daily Reward switch", "When on, the Stadium's Daily Reward gift is collected when due even on accounts not running Auto Play. One leader account for everybody (not Main / 2. Main; the first suitable account in account order) waits for the next tier timer; when it ends, every account claims at once (200 at a time at most). An account whose timer differs from the leader's (claimed by hand, cooldown, another tier, in a match, an error) gets a waiter of its own until it is back in step."]
       ],
       rules: [

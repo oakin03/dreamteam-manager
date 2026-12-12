@@ -205,7 +205,7 @@ export const GUIDE_TR = {
         ["Zamanla", "Bir görevi ileri bir saate kurar (bkz. Zamanlanmış görevler)."], // @strip(basic)
         ["Günlük plan · Günlük durdurma", "Her gün seçtiğin saatte (varsayılan 14:55, turnuvadan önce) bütün Auto Play'leri durdurur; istersen başka bir saatte aynı hesaplarda yeniden başlatır."], // @strip(basic)
         ["Günlük plan · Turnuva", "Her gün seçtiğin saatte (varsayılan 15:48) turnuva kaydını yapar."], // @strip(basic)
-        ["Günlük plan · PVP", "Her gün seçtiğin saatte (varsayılan 05:01) PVP Arena görevini başlatır. Her gün 19:02'de (TR) bitmemiş kalan günlük PVP görevi temizlenir; takılı bir görev ertesi günün PVP'sini engellemez."], // @strip(basic)
+        ["Günlük plan · PVP", "Her gün seçtiğin saatte (varsayılan 05:01) PVP Arena görevini başlatır. PVP başlarken bu hesaplardaki bütün maç modları (Kule, Go-up, Boss, Ascent, Professional, Magic Team, Secret Arena) ve Toplu Başlat durur; PVP bitince yeniden başlar, Toplu Başlat kaldığı yerden devam eder. Her gün 19:02'de (TR) bitmemiş kalan günlük PVP görevi temizlenir; takılı bir görev ertesi günün PVP'sini engellemez."], // @strip(basic)
         ["Daily Reward anahtarı", "Açıkken Stadyumdaki Daily Reward hediyesi Auto Play çalışmayan hesaplarda da süresi dolunca toplanır. Hepsi için tek bir lider hesap (Main / 2. Main değil; hesap sırasında ilk uygun hesap) sıradaki kademenin süresini bekler; süre dolunca bütün hesaplarda aynı anda toplanır (en fazla 200 hesap aynı anda). Zamanlayıcısı liderden farklı olan hesabın (elle toplanmış, bekleme süresi, başka kademe, maçta, hata) geri uyuşana kadar kendi bekleyicisi olur."]
       ],
       rules: [
