@@ -2163,6 +2163,7 @@ function registerIpc() {
   ipcMain.handle('buy:set-config', async (_event, patch) => buy.setConfig(patch || {})); // @strip(basic,match)
   ipcMain.handle('buy:start-auto', async (_event, options) => startAutoBuy(options || {})); // @strip(basic,match)
   ipcMain.handle('buy:stop-auto', async () => buy.stopAuto()); // @strip(basic,match)
+  ipcMain.handle('buy:clear-missed', async (_event, ids) => buy.clearMissed(ids || null)); // @strip(basic,match)
   // props with rotation on: only the starting five get them, the aces go back on court first (user 2026-11-13)
   ipcMain.handle('props:run', async (_event, accountId) => { matchControl?.forProps(accountId); return props.run(accountId); }); // @strip(basic)
   //@only(basic) ipcMain.handle('props:run', async (_event, accountId) => props.run(accountId));

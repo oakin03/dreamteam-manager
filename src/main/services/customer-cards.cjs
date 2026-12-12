@@ -2,6 +2,8 @@
 // customer accounts, next to the user's own. It is a second set of the three services over a view of
 // the store: its own files (customer-cards.json …), its own settings, only the Müşteri-role accounts
 // and its own chosen account in place of Ana Hesap. Both sets can run at the same time. Full only.
+// The roles and the players' roles are the user's own (user 2026-12-13): one list for both pages;
+// only the followed teams stay the customer's.
 const { CardsService } = require('./cards-service.cjs');
 const { SynthesisService } = require('./synthesis-service.cjs');
 const { ActivateService } = require('./activate-service.cjs');
@@ -16,13 +18,24 @@ function storeView(store, customerIds) {
   const accounts = () => { const ids = new Set(customerIds()); return store.getAccounts().filter(a => ids.has(a.id)); };
   const chosen = () => { const list = accounts(); const id = own().accountId; return list.some(a => a.id === id) ? id : (list[0]?.id || null); };
   return {
-    revision: key => store.revision(FILE_KEY[key] || key),
+    revision: key => key === 'cardRoles' ? store.revision('cardRoles')
+      : key === 'cardMetadata' ? store.revision('cardMetadata') * 1e6 + store.revision('customerCardMetadata')
+      : store.revision(FILE_KEY[key] || key),
     getCards: () => store._get('customerCards', { version: 1, updatedAt: null, players: {} }),
     saveCards: v => store._save('customerCards', v),
-    getCardRoles: () => store._get('customerCardRoles', []),
-    saveCardRoles: v => store._save('customerCardRoles', v),
-    getCardMetadata: () => store._get('customerCardMetadata', { version: 1, players: {}, trackedTeams: [] }),
-    saveCardMetadata: v => store._save('customerCardMetadata', v),
+    getCardRoles: () => store.getCardRoles(),
+    saveCardRoles: v => store.saveCardRoles(v),
+    getCardMetadata: () => {
+      const real = store.getCardMetadata() || {};
+      const mine = store._get('customerCardMetadata', { version: 1, players: {}, trackedTeams: [] }) || {};
+      return { ...real, players: real.players || {}, trackedTeams: Array.isArray(mine.trackedTeams) ? mine.trackedTeams : [] };
+    },
+    saveCardMetadata: v => {
+      const real = store.getCardMetadata() || {};
+      store.saveCardMetadata({ ...real, players: v?.players || {} });
+      const mine = store._get('customerCardMetadata', { version: 1, players: {}, trackedTeams: [] }) || {};
+      store._save('customerCardMetadata', { ...mine, players: {}, trackedTeams: Array.isArray(v?.trackedTeams) ? v.trackedTeams : [] });
+    },
     getSynthesisData: () => store._get('customerSynthesis', null),
     saveSynthesisData: v => store._save('customerSynthesis', v),
     getAccounts: accounts,
@@ -49,13 +62,13 @@ function storeView(store, customerIds) {
 function createCustomerCards({ store, activity, sessions, customerIds, onChanged }) {
   const view = storeView(store, customerIds);
   const profile = { snapshot: () => ({ mainAccountId: view.chosen() }) };
-  const cards = new CardsService({ store: view, activity, accountProfile: profile, sessions, onChanged });
+  const cards = new CardsService({ store: view, activity, accountProfile: profile, sessions, onChanged, sharedRoles: true });
   const synthesis = new SynthesisService({ store: view, activity, sessions, cards, onChanged, onDone: () => cards.refresh() });
   const activate = new ActivateService({ store: view, activity, sessions, cards, onChanged });
   const settings = () => { const s = view.getSettings(); const o = {}; for (const k of OWN_SETTINGS) if (k in s) o[k] = s[k]; return o; };
   return {
     cards, synthesis, activate, view,
-    key: () => [store.revision('customerCards'), store.revision('customerCardRoles'), store.revision('customerCardMetadata'), store.revision('customerCardSettings'), JSON.stringify(cards.runtime)].join(':'),
+    key: () => [store.revision('customerCards'), store.revision('cardRoles'), store.revision('cardMetadata'), store.revision('customerCardMetadata'), store.revision('customerCardSettings'), JSON.stringify(cards.runtime)].join(':'),
     snapshot: () => ({ accountId: view.chosen(), cards: cards.snapshot(), synthesis: synthesis.snapshot(), activate: activate.snapshot(), settings: settings() }),
     stop: () => { try { synthesis.stop(); } catch {} try { activate.stop(); } catch {} }
   };

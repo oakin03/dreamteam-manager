@@ -33,7 +33,8 @@ contextBridge.exposeInMainWorld('dreamteam', {
     removeWatch: (ids) => ipcRenderer.invoke('buy:remove-watch', ids), // @strip(basic,match)
     setConfig: (patch) => ipcRenderer.invoke('buy:set-config', patch), // @strip(basic,match)
     startAuto: (options) => ipcRenderer.invoke('buy:start-auto', options), // @strip(basic,match)
-    stopAuto: () => ipcRenderer.invoke('buy:stop-auto') // @strip(basic,match)
+    stopAuto: () => ipcRenderer.invoke('buy:stop-auto'), // @strip(basic,match)
+    clearMissed: (ids) => ipcRenderer.invoke('buy:clear-missed', ids) // @strip(basic,match)
   },
   activityArchive: {
     days: () => ipcRenderer.invoke('activity:days'),

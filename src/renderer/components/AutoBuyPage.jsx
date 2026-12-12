@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { BoughtList } from './BuyParts';
 import SortTable from './SortTable';
 import { filOf } from '../i18n-fil';
@@ -16,6 +16,8 @@ const TEXT = {
     add: 'Oyuncu ekle…', player: 'Oyuncu', value: 'Değer', base: 'Base', maxSalary: 'Maaş aralığı', maxPrice: 'Fiyat ≤', addRange: '+ Maaş aralığı', addRangeHint: 'Bu oyuncu için başka bir maaş aralığı ve fiyat ekle (ör. 0–2318 bir fiyat, 2319–2347 başka fiyat)', rangeOverlap: 'Bu aralık başka bir aralıkla çakışıyor', rangeBad: 'Alt sınır üst sınırdan büyük', minPh: '0', currency: 'Para birimi', active: 'Aktif', incomplete: 'Maaş ≤, Fiyat ≤ ve adet (ya da Sınırsız) girilmeli', qty: 'Adet', unlimited: 'Sınırsız', boughtOf: '{n}/{q} alındı', boughtAll: '{n} alındı', qtyDone: 'Tamamlandı', resetCount: 'Sayacı sıfırla', needAll: 'Listedeki her aktif oyuncu için Maaş ≤, Fiyat ≤ ve adet girilmeli:', emptyWatch: 'Liste boş. Oyuncular sayfasından ya da yukarıdaki kutudan oyuncu ekle.', clearAll: 'Listeyi temizle', confirmClear: 'İzleme listesindeki tüm oyuncular silinsin mi?',
     accounts: 'Hesap önceliği', accountsHint: 'Alım 1. hesaptan başlar; parası bitince sıradakine geçilir. Satırı basılı tutup sürükleyerek sırala, kutuyla dahil et.', dragHint: 'Basılı tutup sürükle', hiddenLow: '20 APK ve 20 TIX altında olan {n} hesap gösterilmiyor (alım yapamaz).', include: 'Dahil', apk: 'APK', tix: 'TIX',
     cannotBuy: '{name} ({price} {cur}) hiçbir hesapla alınamadı · {why} · tarama sürüyor',
+    missed: 'Alınamayanlar', missedHint: 'Auto Buy’ın bulduğu ama hiçbir hesabın alamadığı ilanlar (en yeni üstte). Bulunduğu anda uyarı penceresi açılır ve ses çalar. Uygulama kapanınca liste sıfırlanır.',
+    missedNone: 'Alınamayan oyuncu yok.', time: 'Zaman', grade: 'Grade', salary: 'Maaş', price: 'Fiyat', seller: 'Satıcı', why: 'Sebep', clear: 'Temizle', removeOne: 'Kaldır',
     warnRegister: 'Auto Buy oyuna giriş yapmadan tarar; diğer otomasyonlarla aynı anda çalışır. Yalnızca oyuncu alırken ya da fiyat değiştirirken o hesaba girer: o hesapta çalışan Auto Play ve oturum açan otomasyonlar (Auto Trade, Kule) geçici olarak durdurulur, iş bitip hesap kapanınca yeniden başlatılır.'
   },
   en: {
@@ -27,6 +29,8 @@ const TEXT = {
     add: 'Add a player…', player: 'Player', value: 'Value', base: 'Base', maxSalary: 'Salary range', maxPrice: 'Price ≤', addRange: '+ Salary range', addRangeHint: 'Add another salary range with its own price for this player (e.g. 0–2318 one price, 2319–2347 another)', rangeOverlap: 'This range overlaps another one', rangeBad: 'The lower limit is above the upper limit', minPh: '0', currency: 'Currency', active: 'Active', incomplete: 'Fill in Salary ≤, Price ≤ and the quantity (or Unlimited)', qty: 'Quantity', unlimited: 'Unlimited', boughtOf: '{n}/{q} bought', boughtAll: '{n} bought', qtyDone: 'Done', resetCount: 'Reset counter', needAll: 'Salary ≤, Price ≤ and the quantity are needed for every active player:', emptyWatch: 'The list is empty. Add players from the Players page or the box above.', clearAll: 'Clear list', confirmClear: 'Remove every player from the watch list?',
     accounts: 'Account priority', accountsHint: 'Buying starts with account 1; when it runs out of funds the next one is used. Press and drag a row to sort, include with the box.', dragHint: 'Press and drag', hiddenLow: '{n} account(s) with less than 20 APK and 20 TIX are not shown (they cannot buy).', include: 'Use', apk: 'APK', tix: 'TIX',
     cannotBuy: 'No account could buy {name} ({price} {cur}) · {why} · still scanning',
+    missed: 'Not bought', missedHint: 'Listings Auto Buy found that no account could buy (newest on top). A warning window opens and a sound plays the moment one is found. The list is cleared when the app closes.',
+    missedNone: 'No player missed.', time: 'Time', grade: 'Grade', salary: 'Salary', price: 'Price', seller: 'Seller', why: 'Reason', clear: 'Clear', removeOne: 'Remove',
     warnRegister: 'Auto Buy scans without signing in and runs next to the other automations. It signs in on an account only to buy or reprice: Auto Play and signed-in automations (Auto Trade, Tower) on that account are paused, then started again once the work is done and the account is closed.'
   },
   get fil() { return filOf(this.en); }
@@ -135,6 +139,12 @@ export default function AutoBuyPage({ state, t, toast }) {
       </section>
     </div>
 
+    <div className="at2-section-head"><h3 className="section-title">{x.missed} <small>{(b.missed || []).length}</small></h3>{(b.missed || []).length > 0 && <button className="btn ghost small" onClick={() => run(() => api.buy.clearMissed())}>{x.clear}</button>}</div>
+    <small className="muted-text">{x.missedHint}</small>
+    <div className="panel table-panel ab-missed">{(b.missed || []).length ? <SortTable><thead><tr><th>{x.time}</th><th>{x.player}</th><th>{x.grade}</th><th>{x.salary}</th><th>{x.price}</th><th>{x.seller}</th><th>{x.why}</th><th /></tr></thead>
+      <tbody>{b.missed.map(m => <MissedRow key={`${m.id}|${m.at}`} m={m} x={x} tr={t.lang === 'tr'} onRemove={() => run(() => api.buy.clearMissed([m.id]))} />)}</tbody></SortTable>
+      : <p className="muted-text dp-pad">{x.missedNone}</p>}</div>
+
     <BoughtList state={state} lang={t.lang} toast={toast} source="auto" />
   </div>;
 }
@@ -161,3 +171,11 @@ function WatchRow({ w, x, run, child = false, last = true, overlap = false }) {
     <td className="actions"><button className="icon-btn danger" onClick={() => run(() => api.buy.removeWatch([w.id]))}>×</button></td>
   </tr>;
 }
+
+// one listing Auto Buy could not buy (memo: up to 300 rows)
+const MissedRow = memo(({ m, x, tr, onRemove }) => <tr>
+  <td className="muted-text">{new Date(m.at).toLocaleTimeString()}</td>
+  <td><b>{m.name}</b><InjuryMark name={m.name} /></td><td>{m.grade || '—'}</td><td className="num">{m.salary == null ? '—' : num(m.salary)}</td>
+  <td className="num"><b>{num(m.price)}</b> {m.currency}</td><td>{m.seller || '—'}</td><td className="warn-text">{tr ? m.reasonTr : m.reasonEn}</td>
+  <td className="actions"><button className="btn ghost small" onClick={onRemove}>{x.removeOne}</button></td>
+</tr>);

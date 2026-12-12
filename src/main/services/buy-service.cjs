@@ -138,6 +138,9 @@ class BuyService {
     this.buyQueue = Promise.resolve();
     this.busy = {};              // ticketId / entryId -> true while working
     this.auto = { status: 'idle' };
+    // listings Auto Buy found but no account could buy (user 2026-12-13): newest first, kept
+    // until cleared (memory only), one row per listing
+    this.missed = [];
     this.controller = null;
     this.bulk = null;            // Trading Hall bulk buy: { status, accountId, convert, total, done, bought, converted, failed, stopReason }
     this.bulkCtrl = null;
@@ -163,7 +166,7 @@ class BuyService {
 
   snapshot() {
     const d = this._data();
-    return { bought: d.bought, watch: d.watch, config: { intervalSec: DEFAULT_INTERVAL_SEC, ...d.config }, auto: { ...this.auto }, busy: { ...this.busy }, parkPrice: PARK_PRICE, bulk: this.bulk ? { ...this.bulk } : null }; // @strip(basic)
+    return { bought: d.bought, watch: d.watch, config: { intervalSec: DEFAULT_INTERVAL_SEC, ...d.config }, auto: { ...this.auto }, missed: this.missed, busy: { ...this.busy }, parkPrice: PARK_PRICE, bulk: this.bulk ? { ...this.bulk } : null }; // @strip(basic)
     //@only(basic) return { bought: d.bought, busy: { ...this.busy }, parkPrice: PARK_PRICE, bulk: this.bulk ? { ...this.bulk } : null };
   }
   // @strip-begin(basic)
@@ -730,6 +733,7 @@ class BuyService {
   }
 
   stopAuto() { this.controller?.abort(); return this.snapshot(); }
+  clearMissed(ids = null) { this.missed = ids?.length ? this.missed.filter(m => !ids.includes(m.id)) : []; this.onChanged(); return this.snapshot(); }
 
   // The scan connections (no login). The first one must open (else the game is unreachable and
   // the caller waits); the others are opened next to it and a refused one is simply left out.
@@ -868,6 +872,7 @@ class BuyService {
           const reasonTr = [...reasons].map(r => words[r][0]).join(' + ');
           const reasonEn = [...reasons].map(r => words[r][1]).join(' + ');
           this.auto.lastWarning = { name: row.name, price, currency: row.currency, reason: why, reasonTr, reasonEn, at: new Date(this.now()).toISOString() };
+          this.missed = [{ id: ticket.id, playerId: row.playerId, name: row.name, grade: ticket.player?.rating || null, salary: Number.isFinite(Number(ticket.signedSalary)) ? Number(ticket.signedSalary) : null, price, currency: row.currency, seller: ticket.user?.teamName || null, reason: why, reasonTr, reasonEn, tried: tried.size - triedBefore, at: this.auto.lastWarning.at }, ...this.missed.filter(m => m.id !== ticket.id)].slice(0, 300);
           this._log('error', 'ab.cannotBuy', { name: row.name, price, currency: row.currency, reason: why, reasonTr, reasonEn, tried: tried.size - triedBefore }, `No account could buy ${row.name} (${price} ${row.currency}) · ${why}`);
           this.onAttention?.('buyCannot', `${row.name} · ${price} ${row.currency}`);
           this.onChanged();

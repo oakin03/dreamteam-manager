@@ -20,7 +20,7 @@ const TEXT = {
     pricingTab: 'Fiyatlandırma', pricingIntro: 'Scout Avcısı aldığı oyuncuları ve Anestezi “Pazara at” dediğin oyuncuları buradaki fiyatlarla pazara koyar. Fiyat girmediğin oyuncu, türünün varsayılan fiyatıyla listelenir. Listede Kartlar → Oyuncu Listesi’nde Satılabilir ya da Stok rolü verilen oyuncular görünür. Değişiklikler hemen kaydedilir.',
     title: 'Scout Avcısı', subtitle: 'Hesapların ve arkadaşlarının Scout\'unda listendeki oyuncuları alır, hemen pazara koyar · başka hiçbir işi durdurmaz',
     start: 'Başlat', stop: 'Durdur', running: 'Çalışıyor', idle: 'Durdu', boards: '{n} Scout izleniyor', lastScan: 'Son tarama {t}',
-    list: 'Aranan oyuncular', add: 'Oyuncu ekle…', empty: 'Listeye oyuncu ekle.', player: 'Oyuncu', value: 'Değer', price: 'Liste fiyatı', priceDisc: '%5 indirimliyse',
+    list: 'Aranan oyuncular', listSearch: 'Listede ara (oyuncu adı)', listNoMatch: 'Aramaya uyan oyuncu yok.', add: 'Oyuncu ekle…', empty: 'Listeye oyuncu ekle.', player: 'Oyuncu', value: 'Değer', price: 'Liste fiyatı', priceDisc: '%5 indirimliyse',
     lv30: 'Lv30+ hesap alsın', lv30Hint: 'Seçiliyse oyuncuyu yalnızca 30. seviye ve üstü bir hesap alır (%5 maaş indirimi şansı). Kendi hesabımızın Scout\'undaysa ve uygun arkadaş yoksa TK\'sı yeten bir Lv30+ hesap onunla arkadaş olur; başka Lv30+ hesap alamıyorsa son çare olarak ana hesap.',
     qty: 'Adet', qtyHint: 'Boş = sınırsız', bought: 'Alınan', active: 'Aktif', remove: 'Sil', resetBought: 'Sıfırla', resetAll: 'Tümünü sıfırla', resetAllAsk: 'Bütün oyuncuların alınan sayısı sıfırlansın mı?', noPrice: 'Fiyat yok', fired: 'İndirimsizse kovulur',
     warnings: 'Alınamayanlar', clear: 'Temizle', noWarnings: 'Uyarı yok.',
@@ -38,6 +38,7 @@ const TEXT = {
     from: '{owner} Scout\'u', listed: 'Pazara konanlar', listedHint: 'Scout Avcısı\'nın aldığı ve pazara koyduğu oyuncular; fiyatı buradan değiştirebilirsin.',
     askTitle: 'Fiyatı olmayan oyuncular', askText: 'Bu oyuncuların Auto Trade fiyatlandırmasında fiyatı yok. Alınınca hangi fiyattan pazara konsunlar? (Auto Trade fiyatlandırmasına da kaydedilir.)', askNormal: 'Normal fiyat', askDisc: '%5 indirimle alınırsa', save: 'Kaydet ve başlat', cancel: 'Vazgeç',
     how: [
+      'Aranan oyuncular başlığının sağındaki kutu listeyi oyuncu adına göre süzer (virgülle birden çok ad); Tümünü seç / Tümünü kaldır yalnız görünenleri etkiler.',
       'Hesaplarının kendi Scout\'larını ve arkadaş listelerindeki herkesin Scout\'unu okur (giriş yapmadan, kimse oyundan atılmaz). Scout her 30 dakikada yenilenir; yenilendiği anda tekrar bakılır.',
       'Listedeki oyuncu görülünce: Scout bizim hesabımızınsa ve TK\'sı yetiyorsa o alır; yetmezse TK\'sı yeten bir arkadaş hesabımız alır; o da yoksa TK\'sı yeten bir hesabımız onunla arkadaş olup alır. Başka birinin Scout\'undan yalnızca onun arkadaşı olan hesabımız alabilir; uygun hesap yoksa alınmaz, "Alınamayanlar"a yazılır.',
       '"Lv30+ hesap alsın" seçiliyse aynı kurallar yalnızca 30+ hesaplarla uygulanır. Ana hesap mevcut arkadaşlıklarıyla ve kendi Scout\'uyla alabilir. Ana hesap yalnızca bir durumda yeni arkadaş ekler: oyuncu kendi hesabımızın Scout\'undaysa ve onu alabilecek başka Lv30+ hesap yoksa (hiç yok, TK\'sı yetmiyor, kadrosu dolu…). Bu arkadaşlık kalır.',
@@ -57,7 +58,7 @@ const TEXT = {
     pricingTab: 'Pricing', pricingIntro: 'Scout Hunter lists the players it signs, and the players you send to the market from Anesthesia, at these prices. A player without its own price is listed at its kind\'s default price. The list shows the players given the Sellable or Stock role in Cards → Player List. Changes are saved at once.',
     title: 'Scout Hunter', subtitle: 'Signs the players of your list on the Scout of your accounts and their friends and lists them at once · pauses nothing',
     start: 'Start', stop: 'Stop', running: 'Running', idle: 'Stopped', boards: '{n} Scouts watched', lastScan: 'Last scan {t}',
-    list: 'Players wanted', add: 'Add a player…', empty: 'Add players to the list.', player: 'Player', value: 'Value', price: 'List price', priceDisc: 'If signed 5% off',
+    list: 'Players wanted', listSearch: 'Search the list (player name)', listNoMatch: 'No player matches the search.', add: 'Add a player…', empty: 'Add players to the list.', player: 'Player', value: 'Value', price: 'List price', priceDisc: 'If signed 5% off',
     lv30: 'Lv30+ account signs', lv30Hint: 'When ticked only a level 30+ account signs it (5% salary cut chance). On our own account\'s Scout with no fitting friend, a Lv30+ account with the TK befriends it; Main as the last resort when no other Lv30+ account can sign it.',
     qty: 'Qty', qtyHint: 'Empty = no limit', bought: 'Signed', active: 'On', remove: 'Remove', resetBought: 'Reset', resetAll: 'Reset all', resetAllAsk: 'Reset the signed count of every player?', noPrice: 'No price', fired: 'Fired if not 5% off',
     warnings: 'Not signed', clear: 'Clear', noWarnings: 'No warnings.',
@@ -75,6 +76,7 @@ const TEXT = {
     from: "{owner}'s Scout", listed: 'Listed', listedHint: 'Players Scout Hunter signed and listed; change their price here.',
     askTitle: 'Players without a price', askText: "These players have no price in Auto Trade's pricing. At what price should they be listed once signed? (Saved to Auto Trade's pricing too.)", askNormal: 'Normal price', askDisc: 'If signed 5% off', save: 'Save and start', cancel: 'Cancel',
     how: [
+      "The box on the right of Players wanted filters the list by player name (several names with commas); Tick all / Untick all act only on the players shown.",
       'Reads the Scout of your accounts and of everyone on their friend lists (without signing in, nobody is signed out). A Scout renews every 30 minutes; it is read again right then.',
       'When a player of the list shows up: on our account\'s Scout that account signs it when it has the TK; otherwise a friend account of ours with the TK; otherwise an account of ours with the TK befriends it and signs. From someone else\'s Scout only our accounts that are their friends can sign; with none it is not signed and goes to "Not signed".',
       'With "Lv30+ account signs" the same rules use level 30+ accounts only. Main may sign over its existing friendships and its own Scout. Main makes a new friendship in one case only: the player is on our own account\'s Scout and no other Lv30+ account can sign it (none, short of TK, full…). That friendship stays.',
@@ -160,8 +162,11 @@ export default function HunterPage({ state, t, toast, scout = null, tab: openTab
   const [stopAsk, setStopAsk] = useState(false);
   // plans (user 2026-12-04): one shared player list, ticks per plan; every change is saved at once
   const plans = h.plans || [];
-  const [ren, setRen] = useState(null);         // { id, name } while a plan is renamed
+  const [ren, setRen] = useState(null);
+  const [wq, setWq] = useState('');           // name search on the watch list (user 2026-12-13)         // { id, name } while a plan is renamed
   const plan = action => run(() => api.hunter.plan(action));
+  const wTerms = wq.toLocaleLowerCase('tr').split(',').map(v => v.trim()).filter(Boolean);
+  const shownWatch = wTerms.length ? (h.watch || []).filter(w => wTerms.some(v => String(w.name || '').toLocaleLowerCase('tr').includes(v))) : (h.watch || []);
   const saveRen = () => { const r = ren; setRen(null); if (r && r.name.trim()) plan({ op: 'rename', id: r.id, name: r.name }); };
   const activeName = plans.find(p => p.id === h.activePlan)?.name || '';
   const pickRoles = (k, ids) => { const pick = s => (defs.every(d => s.has(d.id)) ? null : [...s]); const next = { ...sel, [k]: new Set(ids) }; run(() => api.hunter.setAccounts({ workRoles: pick(next.work), listerRoles: pick(next.list) })); };
@@ -231,14 +236,15 @@ export default function HunterPage({ state, t, toast, scout = null, tab: openTab
       <small className="muted-text">{x.planHint}</small>
     </div>
 
-    <div className="at2-section-head"><h3 className="section-title">{x.list}</h3>{activeName && <small className="muted-text">{activeName} · {h.watch.filter(w => w.enabled !== false).length}/{h.watch.length}</small>}
-      {h.watch.length > 0 && <><button className="btn ghost small" onClick={() => plan({ op: 'tick', ids: h.watch.map(w => w.playerId), on: true })}>{x.tickAll}</button>
-        <button className="btn ghost small" onClick={() => plan({ op: 'tick', ids: h.watch.map(w => w.playerId), on: false })}>{x.tickNone}</button></>}</div>
+    <div className="at2-section-head hunter-list-head"><h3 className="section-title">{x.list}</h3>{activeName && <span className="pill muted"><i />{activeName} · {h.watch.filter(w => w.enabled !== false).length}/{h.watch.length}</span>}
+      {h.watch.length > 0 && <><button className="btn ghost small" onClick={() => plan({ op: 'tick', ids: shownWatch.map(w => w.playerId), on: true })}>{x.tickAll}</button>
+        <button className="btn ghost small" onClick={() => plan({ op: 'tick', ids: shownWatch.map(w => w.playerId), on: false })}>{x.tickNone}</button>
+        <span className="sp" /><input className="listing-name hunter-list-search" placeholder={x.listSearch} value={wq} onChange={e => setWq(e.target.value)} />{wq && <small className="muted-text">{shownWatch.length}/{h.watch.length}</small>}</>}</div>
     <div className="ab-add"><input placeholder={x.add} value={q} onChange={e => setQ(e.target.value)} />
       {suggestions.length > 0 && <div className="ab-sugg">{suggestions.map(p => <button key={p.id} onClick={() => run(async () => { await api.hunter.add([p]); setQ(''); })}><b>{p.name}</b><InjuryMark name={p.name} /><small>{p.team} · {p.position} · {p.rating} · {num(p.value)}</small></button>)}</div>}
     </div>
     <div className="panel table-panel">{h.watch.length ? <SortTable><thead><tr><th>{x.active}</th><th>{x.player}</th><th>{x.value}</th><th>{x.price}</th><th>{x.priceDisc}</th><th title={x.lv30Hint}>{x.lv30}</th><th title={x.qtyHint}>{x.qty}</th><th>{x.bought}{h.watch.some(w => w.bought) ? <> <button className="link-btn" onClick={e => { e.stopPropagation(); if (!window.confirm(x.resetAllAsk)) return; run(async () => { for (const w of h.watch.filter(v => v.bought)) await api.hunter.update(w.playerId, { resetBought: true }); }); }}>{x.resetAll}</button></> : null}</th><th></th></tr></thead>
-      <tbody>{h.watch.map(w => { const p = live.get(w.playerId); const pr = priceOf(w.playerId); return <tr key={w.playerId} className={w.enabled === false ? 'muted-row' : ''}>
+      <tbody>{shownWatch.map(w => { const p = live.get(w.playerId); const pr = priceOf(w.playerId); return <tr key={w.playerId} className={w.enabled === false ? 'muted-row' : ''}>
         <td><input type="checkbox" checked={w.enabled !== false} onChange={e => run(() => api.hunter.update(w.playerId, { enabled: e.target.checked }))} /></td>
         <td><b>{w.name}</b><InjuryMark name={w.name} /> <span className="muted-text">{p?.team || w.team} · {p?.position || w.position}</span> <RatingBadge grade={p?.rating || w.rating} mini /></td>
         <td className="num">{num(p?.value)}</td>
@@ -248,7 +254,7 @@ export default function HunterPage({ state, t, toast, scout = null, tab: openTab
         <td><input className="eq-small" type="number" min="1" placeholder="∞" defaultValue={w.qty ?? ''} onBlur={e => { const v = e.target.value; if (String(v) !== String(w.qty ?? '')) run(() => api.hunter.update(w.playerId, { qty: v })); }} /></td>
         <td className="num">{w.bought || 0}{w.bought ? <> <button className="link-btn" onClick={() => run(() => api.hunter.update(w.playerId, { resetBought: true }))}>{x.resetBought}</button></> : null}</td>
         <td className="actions"><button className="btn ghost small" onClick={() => run(() => api.hunter.remove([w.playerId]))}>{x.remove}</button></td>
-      </tr>; })}</tbody></SortTable> : <div className="empty">{x.empty}</div>}</div>
+      </tr>; })}</tbody></SortTable> : <div className="empty">{x.empty}</div>}{h.watch.length > 0 && !shownWatch.length && <div className="empty">{x.listNoMatch}</div>}</div>
 
     <WaitTable x={x} rows={h.waiting || []} opened={h.opened || []} onClear={() => run(() => api.hunter.clearWaiting())} />
 

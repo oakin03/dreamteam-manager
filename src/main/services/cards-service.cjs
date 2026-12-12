@@ -3,8 +3,10 @@ const { GameSocket } = require('./game-socket.cjs');
 
 const DEFAULT_ROLES = [
   { id: 'sellable', name: 'Satılabilir', builtIn: true, color: '#2f855a' },
-  { id: 'card', name: 'Kart', builtIn: true, color: '#c0392b' }
+  { id: 'card', name: 'Kart', builtIn: true, color: '#c0392b' },
+  { id: 'stock', name: 'Stok', builtIn: true, stock: true, color: '#b7791f' }
 ];
+const STOCK_NAME = /^(stok|stock)/i;
 
 const MODIFIED_TEAM = 'MOD'; // (old) the Cards page group of players with a user-given team
 
@@ -23,7 +25,10 @@ function normalizeRoleColor(value, fallback = CUSTOM_ROLE_COLORS[0]) {
 
 function normalizeRoles(raw) {
   const source = Array.isArray(raw) && raw.length ? raw : DEFAULT_ROLES;
-  return source.map((role, index) => {
+  // Stok is a permanent role in every edition: an old user-made "Stok" role
+  // becomes it (its id kept, so players keep it), else it is added.
+  let stockSeen = false;
+  const out = source.map((role, index) => {
     const id = String(role?.id || `role-${index}`);
     const builtIn = role?.builtIn === true || id === 'sellable' || id === 'card';
     const fixed = id === 'sellable' ? '#2f855a' : id === 'card' ? '#c0392b' : null;
@@ -34,7 +39,13 @@ function normalizeRoles(raw) {
       builtIn,
       color: fixed || normalizeRoleColor(role?.color, CUSTOM_ROLE_COLORS[index % CUSTOM_ROLE_COLORS.length])
     };
+  }).map(role => {
+    if (stockSeen || !(role.stock === true || role.id === 'stock' || STOCK_NAME.test(role.name))) return role.stock ? { ...role, stock: false } : role;
+    stockSeen = true;
+    return { ...role, builtIn: true, stock: true, name: STOCK_NAME.test(role.name) ? role.name : 'Stok' };
   });
+  if (!stockSeen) out.push({ ...DEFAULT_ROLES[2] });
+  return out;
 }
 
 
@@ -242,8 +253,11 @@ function cardProgress(actualStars, levelsOrCount) {
 const directNextProgress = cardProgress;
 
 class CardsService {
-  constructor({ store, activity, accountProfile = null, sessions = null, createSocket, onChanged, rosterConcurrency = 4 }) {
+  constructor({ store, activity, accountProfile = null, sessions = null, createSocket, onChanged, rosterConcurrency = 4, sharedRoles = false }) {
     this.store = store;
+    // Müşteri › Kartlar uses the user's own roles and player roles: its Reset
+    // keeps them and it does not list roled players missing from its own scan
+    this.sharedRoles = sharedRoles;
     this.activity = activity;
     this.accountProfile = accountProfile;
     this.sessions = sessions;
@@ -309,14 +323,16 @@ class CardsService {
         playerCount: teamPlayers.length,
         blockerCount: blockers.length,
         readyCount: blockers.filter(p => p.progress?.ready).length,
-        blockers: blockers.map(p => ({ key: p.key, name: p.name, stars: p.stars, progress: p.progress, raisesTeamIfUpgraded: blockers.length === 1 }))
+        blockers: blockers.map(p => ({ key: p.key, name: p.name, stars: p.stars, progress: p.progress, raisesTeamIfUpgraded: blockers.length === 1 })),
+        // every player with its stars and cards, for the Teams tab's "target stars" mode (user 2026-12-13)
+        members: teamPlayers.map(p => ({ key: p.key, name: p.name, stars: Number(p.stars || 0), current: Number(p.progress?.current || 0), levels: p.cards || p.inventoryLevels || {} }))
       };
     }).sort((a, b) => (a.modified - b.modified) || (a.x - b.x) || a.team.localeCompare(b.team));
 
     // Roles of players that are not in the list (inactive card, or an old key with no card):
     // still used by Auto Trade, so they are shown apart (user 2026-11-06, Russell Westbrook)
     const listed = new Set(players.map(p => p.key));
-    const hiddenRoled = Object.entries(metadata.players)
+    const hiddenRoled = this.sharedRoles ? [] : Object.entries(metadata.players)
       .filter(([key, meta]) => Array.isArray(meta?.roleIds) && meta.roleIds.some(id => roles.some(r => r.id === id)) && !listed.has(key))
       .map(([key, meta]) => {
         const card = data.players[key] || null;
@@ -378,7 +394,7 @@ class CardsService {
     if (payload.name != null) {
       const clean = String(payload.name || '').trim();
       if (!clean) throw new Error('Rol adı gerekli.');
-      role.name = clean;
+      if (!role.stock || STOCK_NAME.test(clean)) role.name = clean;
     }
     if (!role.builtIn && payload.color != null) role.color = normalizeRoleColor(payload.color, role.color);
     if (role.id === 'sellable') role.color = '#2f855a';
@@ -391,6 +407,7 @@ class CardsService {
   deleteRole(id) {
     const roles = this._roles();
     if (!roles.some(r => r.id === id)) return true;
+    if (roles.find(r => r.id === id)?.stock) throw new Error('Stok rolü kalıcıdır, silinemez.');
     this.store.saveCardRoles(roles.filter(r => r.id !== id));
     const metadata = this._metadata();
     for (const meta of Object.values(metadata.players)) if (Array.isArray(meta.roleIds)) meta.roleIds = meta.roleIds.filter(x => x !== id);
@@ -447,7 +464,7 @@ class CardsService {
     // Reset is stronger than Refresh: player roles and followed teams go too,
     // the role definitions stay.
     const metadata = this._metadata();
-    metadata.players = {};
+    if (!this.sharedRoles) metadata.players = {};
     metadata.trackedTeams = [];
     this.store.saveCardMetadata(metadata);
     this._setRuntime({ status: 'idle', message: '', step: null, scannedTeams: 0, scannedPlayers: 0, inventoryCards: 0 });

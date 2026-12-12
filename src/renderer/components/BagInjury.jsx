@@ -241,7 +241,7 @@ export default function InjuryTab({ state, t, toast }) {
         <button className="btn primary" disabled={rpBusy || !rpAccs.length} onClick={replace}>{rpBusy ? x.rpRunning : fill(x.rpRun, { n: rpAccs.length })}</button></div>
     </div>
 
-    <div className="panel">
+    <div className="panel inj-panel">
       <div className="inj-replace-head"><b>{x.pkTitle}</b> <small className="muted-text">{parked.length}</small><span className="sp" />
         {parked.length > 0 && <>
           <button className="chip" onClick={() => setPkSel(pkAll ? new Set() : new Set(parked.map(pkKey)))}>{pkAll ? x.clearSel : x.selAll}</button>
@@ -270,7 +270,7 @@ export default function InjuryTab({ state, t, toast }) {
       <label className="hunter-opt" title={x.autoHealHint}><input type="checkbox" checked={Boolean(st.autoHeal)} onChange={e => { if (e.target.checked) { setPq(''); setPicker(new Set(st.healAccounts || [])); } else set({ autoHeal: false }); }} />{x.autoHeal}{st.autoHeal && <> · <button className="btn ghost small" onClick={() => { setPq(''); setPicker(new Set(st.healAccounts || [])); }}>{fill(x.accountsN, { n: (st.healAccounts || []).length })}</button></>}</label>
     </div>
 
-    {blocked.length > 0 && <div className="panel"><b>{x.waiting}</b><ul className="fire-list">{blocked.map(([id, b]) => <li key={id}>{fill(x.waitingRow, { acc: accName(id), names: (b.names || []).join(', '), source: b.source || '' })}</li>)}</ul></div>}
+    {blocked.length > 0 && <div className="panel inj-panel"><b>{x.waiting}</b><ul className="fire-list">{blocked.map(([id, b]) => <li key={id}>{fill(x.waitingRow, { acc: accName(id), names: (b.names || []).join(', '), source: b.source || '' })}</li>)}</ul></div>}
 
     <div className="panel pg-bar" title={x.viewHint}>
       <label className="check-row">{x.atOnce} <select value={atOnce} onChange={e => setAtOnce(Number(e.target.value))}>{[1, 2, 3, 4, 5, 6].map(n => <option key={n} value={n}>{n}</option>)}</select></label>

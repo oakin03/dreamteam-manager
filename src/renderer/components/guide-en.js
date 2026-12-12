@@ -149,6 +149,7 @@ export const GUIDE_EN = {
         ["Switches","Daily Reward, Daily Sign-in, 600-Day Sign In, daily task rewards, Friendly / Group Match, tournament registration, PVP, Tower, Go-up, Boss / Ascent / Professional / Magic, Big 3 training, OTS, Daily Quiz, Daily Slot, Cheer, Draft, alliance donation. A switched-off one never runs on a customer account."],
         ["Sign in now","Does Daily Sign-in and 600-Day Sign In (when on) on every customer account at once; one already done today shows “done today”."],
         ["Cards tab","The customers' copy of the Cards page: Teams, Player List, Synthesis, Activate. It works on the customer account you pick instead of the main account, with its own roles and data; it can run at the same time as your Cards page."],
+        ["Cards / Settings tabs","The Customers page opens on the Cards tab; Settings is always last. Customers › Cards uses the same roles and player roles as your own Cards page (a change in one shows in the other); followed teams and Reset are the customer's own, and Reset does not delete roles."],
         ["Customer accounts table","The Daily Reward tier and timer, the result of the last sign-ins and whether Auto Play runs."]
       ],
       rules: ["Daily Reward collects the 6 tiers with its own timer, without Auto Play too (no XP).","Daily Sign-in and 600-Day Sign In are done every day at 19:12; when the app opens after 19:12, one minute after the launch.","Auto Play starts on a customer account only by its own Play button; “Start all” and starting selected accounts, groups or roles leave it out.","A switched-off feature never reaches the game for a customer account: bulk jobs leave the customer out (one Activity line) and even a hand-picked one is blocked."],
@@ -510,6 +511,7 @@ export const GUIDE_EN = {
         "Meanwhile Auto Play and Tower on that account are paused and started again afterwards. If Auto Trade is not on that account right now, it only waits for that account and keeps running.",
         "When no account can pay the lowest price on the list, Auto Buy stops and says the funds are not enough.",
         "Auto Buy does not start until Salary ≤ and Price ≤ are filled for every active player.",
+        "When no account can buy a listing it found (already owned / not enough funds), a warning window opens on any page and a sound plays; the listing goes to the “Not bought” table (newest on top; Clear or the row's Remove deletes it, it is cleared when the app closes).",
         "Auto Buy does its own searches; it does not change the Trading Hall table. The Trading Hall is updated by its own scan (by hand or Auto scan)."
       ],
       tips: ["If a bought player is already in the roster, the “Already owned” method is used by itself."],
@@ -659,9 +661,11 @@ export const GUIDE_EN = {
         "On the Synthesis or Activate tab choose the levels and start."
       ],
       buttons: [
+        ["Next level / Target stars (Teams)","Next level: on each team the players at the lowest stars and their cards toward the next star (the old view). Target stars: every player under the stars you choose (e.g. 3★) and its cards toward it (e.g. 4/16 → 3★); the missing ones show without making every team 2★ first. In this mode “Hide activatable” hides only players with a card at the target stars or above."],
+        ["First 3 / All (Teams)","First 3: each team card shows 3 players; click the team to open all of them, click again to close. All: every team card shows every player."],
         ["Hide activatable (Teams)","Takes players that have at least one card above their stars (they surely rise when activated) off the “needed” list and count of the team cards. Example: a 3★ player with one 4★ or 5★ card is taken off; one whose cards are all 1–3★ stays. Turn it off to show them all again."],
         ["Refresh", "Scans the cards again; a player who changed team moves to the new team."],
-        ["Add role / Bulk role", "Creates roles and gives them to the selected players."],
+        ["Add role / Bulk role", "Creates roles and gives them to the selected players. The Stok role is permanent in every edition: added by itself when missing (an old “Stok” role stays as it is), it cannot be deleted."],
         ["Reset card data", "Clears the scanned card data (roles stay)."],
         ["Players with a role that are not in the list", "Players not seen in the last scan (no card left, or an old record) that still have a role. Auto Trade treats them by their roles. The × next to a role removes it, “Remove roles” removes them all. The table is hidden when there are none."], // @strip(match)
         //@only(match) ["Players with a role that are not in the list", "Players not seen in the last scan (no card left, or an old record) that still have a role. The × next to a role removes it, “Remove roles” removes them all. The table is hidden when there are none."],
@@ -688,6 +692,7 @@ export const GUIDE_EN = {
       what: "Runs without end like Auto Buy and pauses nothing. Finds the players of your list on the Scout of your accounts and their friends, signs them and lists them at once at the Auto Trade price.",
       steps: ["Add the players you want; tick \"Lv30+ account signs\" and set a quantity if you like (empty = no limit).","Press Start. Players without a price in Auto Trade's pricing are asked for (normal and 5% off).","Signed and listed players show in the table at the bottom with the Scout they came from; change their price there."],
       buttons: [
+        ["Search the list","Filters the Players wanted list by player name (several names with commas). Tick all / Untick all act only on the players shown."],
         ["Give Main's signings to a side account","On by default. When Main signs a player, it is traded to a side account (spenders first, then the other sides; a full roster or one that has the player already is skipped) and that side lists it at the Auto Trade price. When the trade fails Main lists it itself."],
         ["Use the daily refreshes","Off by default. Turning it on asks which accounts may use it (with a Select all button). When a chosen account's own Scout has no player of the list, its free daily refresh renews the Scout and the new list is checked at once."],
         ["Use Callback items","Off by default. Turning it on asks which accounts may use it. On a chosen account a Callback item renews the Scout once the free refreshes are used up; items are used until none is left."],
@@ -782,7 +787,8 @@ export const GUIDE_EN = {
         ["Take off market / Take off and fire", "Takes the selected listings back to the roster; “Take off and fire” asks first, then takes them off and fires them (cannot be undone)."],
         ["Bulk price for the ticked","Fills the “New price” boxes of the ticked listings at once: a fixed price, a % of the old price (e.g. -10 = 10% cheaper) or ± an amount on the old price; it can also switch the currency to APK/TIX. It does not list; press “List selected / update price” afterwards."],
         ["Group row", "The row of grouped accounts shows the group's totals: Listed, Sold, Expired and the latest scan time. When accounts have errors it says “1/10 Error” (1 of 10 accounts has an error; hover to see why). Scan scans every account of the group, Claim collects the sales of those with sales."],
-        ["Count tab", "Shows from the listings of the last “Scan selected” how many of each player are on sale and how many in stock (expired, not on sale); APK and TIX are counted together. Every player of the Players list is a row (0 when none), listed players not on that list come last as “Extra”. A click on a player shows how many of each salary are on sale and in stock."],
+        ["Count tab", "Shows from the listings of the last “Scan selected” how many of each player are on sale and how many in stock (expired, not on sale); APK and TIX are counted together. Every player of the Players list is a row (0 when none), listed players not on that list come last as “Extra”. A click on a player shows how many of each salary are on sale and in stock. Filters: Grade, Account (only the chosen accounts' listings are counted), Position, BASE only (listings with a salary at or under the base; a player with none is hidden), Value min–max, Price min–max with APK / TIX, and Salary min–max; Reset clears them all."],
+        ["Row click (Listings)", "In the On sale and Expired tables a click on a row picks that listing, another click unpicks it. The On sale (waiting on the market) table is on top, the expired one below."],
       ],
       rules: [
         "Before every sale, cancel and claim, the game's market wait time is asked and exactly that long is waited.",
@@ -801,6 +807,7 @@ export const GUIDE_EN = {
       what: "Scans the game's Trading Hall and lets you filter by price, salary, Base, value and value change. You can buy players here and turn them into cards.",
       steps: ["Scan with “Refresh Trading Hall”.", "Filter with the filters or presets.", "On a listing choose the account in “Buy ▾”, or tick several listings in the left column and press “Buy all” / “Buy all and turn into cards”.", "In “Bought players” give a price and list them, or (if bought with Main) turn them into cards."],
       buttons: [
+        ["Row click","A click on a player's row picks it (for the bulk buy), another click unpicks it."],
         ["Refresh Trading Hall / Stop at price", "Scans from the start; stops at the given price. The old listings stay on screen during the scan; when it ends the list is replaced and listings that left the market are gone."],
         ["Auto scan / interval / Seconds-Minutes-Hours", "When on (default, 1 minute) the Trading Hall is scanned again by itself the chosen time after the previous scan ended (with the price and currency of the last manual scan). Seconds and minutes take 1–60, hours 1–24. The setting is remembered; it runs whatever page is open."],
         ["Presets and filter groups", "Player, Salary, Price, Base and Auto Buy groups; Reset clears them all."], // @strip(basic)

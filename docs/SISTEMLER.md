@@ -126,6 +126,8 @@ Kullanıcıya görünen kurallar Rehber'de (`src/renderer/components/guide-tr.js
 - **Chat** (`chat-service.cjs`): mesajlar arasında en az 11 sn.
 
 ## Pazar ve ticaret
+- **Auto Buy alınamayanlar** (2026-12-13): `buy-service.cjs` hiçbir hesabın alamadığı ilanı `this.missed`'e yazar (en yeni üstte, en çok 300, yalnız bellekte; `buy:clear-missed`). `App.jsx` yeni kayıtta her sayfada uyarı penceresi açar ve Web Audio ile ses çalar; OS bildirimi `onAttention('buyCannot')` ile zaten vardı.
+- **Pazar › Sayım filtreleri** (2026-12-13, `MarketCountTab.jsx`): hesap / BASE / fiyat+para birimi / maaş sayılan ilanları süzer; grade / pozisyon / değer oyuncu satırlarını süzer. İlanlar sekmesinde Satışta tablosu üstte; satıra tıklamak seçer (Trading Hall'da da).
 - **Pazar** (`market-service.cjs`, `market-pages.cjs`):
   - Olaylar: `market:getMyPlayerListings`, `market:sellPlayer`, `market:cancelPlayerListing`, `firePlayer`.
   - Her işlemden önce `market:checkCooldown` ile istenen süre kadar beklenir.
@@ -198,6 +200,9 @@ Kullanıcıya görünen kurallar Rehber'de (`src/renderer/components/guide-tr.js
 
 ## Kartlar ve ekipman
 - **Kartlar** (`cards-service.cjs`): `starcard:getTeams`, `getTeamRoster`, `getUserStarCards`. Roller burada tutulur.
+  - Stok kalıcı rol (2026-12-13): `normalizeRoles` adı `/^(stok|stock)/i` olan ilk rolü `stock:true, builtIn:true` yapar (id'si korunur), yoksa `{id:'stock',name:'Stok'}` ekler. `deleteRole` stok rolünü reddeder; adı yalnız Stok/Stock ile başlayan bir adla değişir. Auto Trade / fiyatlama rolü adla bulmaya devam eder.
+  - Müşteri › Kartlar (`customer-cards.cjs`) rolleri ve oyuncu rollerini kullanıcınınkiyle ortak kullanır: roller ve `cardMetadata.players` gerçek dosyada, `trackedTeams` `customerCardMetadata`'da. `CardsService({sharedRoles:true})`: Sıfırla oyuncu rollerini silmez, "listede olmayan ama rolü olan" listesi boş.
+  - Takımlar sekmesi: `teams[].members` (yıldız, kart eşdeğeri `current`, `levels`). "Hedef yıldız" modu hedefin altındaki oyuncuları `4^(hedef-1)` gereksinimiyle gösterir; "Aktifleştirilebilenleri çıkar" bu modda yalnız hedefte ya da üstünde kartı olanları gizler. Mod / hedef / görünüm localStorage'da (`cards.teamMode`, `cards.teamTarget`, `cards.teamShow`).
 - **Sentez** (`synthesis-service.cjs`, `synthesis-rules.cjs`): `starcard:synthesize`. X oyunculara dokunulmaz.
   - Geçici hatalar çalışmayı durdurmaz (2026-12-03): sunucunun "Transaction already closed" (prisma) cevabı, bekleme / "Please wait" cevapları, soket kopması, `getUserStarCards` ya da sentez cevabının gelmemesi. Bekler (en çok 60 bekleme), gerekirse soketleri yeniden açar ve aynı kartlarla devam eder; üst üste 30 kopmadan sonra ya da kalıcı bir hatada (ör. başka yerde oturum açıldı) durur.
   - **Hızlı sentez** (`synthFast`, varsayılan açık, 2026-12-05): canlı ölçüm (ana hesap, 31 sentez) — sunucunun beklemesi her sentezden sonra 5 sn, başarılı ya da başarısız fark etmez (4,8 sn'de "wait 1 second", başarısızlıktan 2,2 sn sonra "wait 3 seconds", 5,8 sn+ hiç). Sonraki sentez önceki gönderimden 6 sn sonra (`FAST_GAP_MS`) gider; sentezi doğrulayan okuma (400 ms sonra, başarısızlıkta da) bir sonraki seçimi yapan okumadır, yani okuma bekleme içinde yapılır. Seviye yalnız taze bir okumayla biter. Sentez başına ~13 sn → ~6 sn; okuma yavaşsa (yük) eski moddan yavaş olmaz. Kapalı: eski yol (önce oku, gönder, sonra oku, 8 sn bekle). Takımlı sentez canlıda 14/14 başarılı (1→2, 2→3, 3→4); No Team 2→3 %75 (başarısızlıkta 1 kart geri).

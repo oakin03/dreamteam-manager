@@ -1333,3 +1333,12 @@ tr.b3-broken td{background:color-mix(in srgb, var(--bg-fff0ee) 70%, transparent)
 /* Anestezi decision table: a price box + APK/TIX on every injured row (user 2026-12-11) */
 .inj-price{display:inline-flex;align-items:center;gap:4px;justify-content:flex-end}.inj-price input{width:84px;height:24px}.inj-price .currency-toggle button{height:24px;padding:0 6px;font-size:10px}
 .market-count tr.clickable{cursor:pointer}.market-count tr.clickable:hover td{background:var(--bg-f8fafc)}.market-count .pill{margin-left:6px}.modal tr.sum-row td{border-top:2px solid var(--bd-e4e7ec)}
+.inj-replace,.inj-panel{padding:12px 14px;margin-bottom:12px}.inj-panel{display:grid;gap:6px}.inj-replace .check-row,.inj-panel .check-row{padding:0}
+.customer-page>.panel:not(.table-panel){padding:14px 16px;margin-bottom:12px}.customer-page>.panel>.section-title{margin:0 0 4px}.customer-switches{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:8px;margin:12px 0 8px}.customer-switch{align-items:flex-start;padding:9px 11px;border:1px solid var(--line,var(--bd-e4e7ec));border-radius:10px;background:var(--bg-f8fafc)}.customer-switch input{margin-top:3px}.customer-switch span{line-height:1.45}
+.row-pick{cursor:pointer}
+.hunter-list-head{justify-content:flex-start;gap:10px;flex-wrap:wrap;margin-top:8px}.hunter-list-head .section-title{margin:6px 0}.hunter-list-head .sp{flex:1}.hunter-list-search{min-width:240px}
+.ab-missed-list{display:grid;gap:6px;max-height:320px;overflow:auto}.ab-missed-item{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:8px 10px;border:1px solid var(--bd-f2d0cc,#f2d0cc);border-radius:9px;background:var(--bg-fff7f5,#fff7f5)}.ab-missed{margin-top:6px;margin-bottom:12px}
+.team-mode{display:inline-flex;align-items:center;gap:4px;margin-left:6px}.team-mode select{height:26px}.team-clickable{cursor:pointer}.team-more{font-style:italic}
+.listing-filters .check-row{gap:6px;white-space:nowrap}.listing-filters .check-row input[type=checkbox]{width:auto;min-width:0;height:auto;padding:0;margin:0;border:0;background:none;flex:none}.hunter-list-search{height:32px;border:1px solid var(--bd-d7dde6);border-radius:8px;background:var(--bg-ffffff);padding:0 10px;font-size:12px;color:var(--fg-253248)}.table-panel>p.muted-text{padding:12px 14px;margin:0}
+.team-grid{align-items:start}
+.ab-grid>section{min-width:0;max-width:100%}

@@ -44,6 +44,7 @@ const TEXT = {
     error: 'hata',
     apOn: 'çalışıyor', apOff: '—',
     how: [
+      'Sayfa Kartlar sekmesiyle açılır (Ayarlar en sonda). Müşteri › Kartlar senin Kartlar sayfanla aynı rolleri ve oyuncu rollerini kullanır; Sıfırla rolleri silmez.',
       'Müşteri sabit bir roldür (Hesaplar → rol). Bu roldeki hesaplarda maç oynatan ya da XP veren her özellik kapalıdır; açmak istediğini buradan açarsın.',
       'Seçimler kaydedilmez: uygulama her açıldığında varsayılanlara döner (Daily Reward, Daily Sign-in ve 600-Day Sign In açık, diğerleri kapalı).',
       'Daily Reward 6 kademeyi kendi sayacıyla toplar (XP vermez). Daily Sign-in ve 600-Day Sign In her gün 19:12’de yapılır; uygulama 19:12’den sonra açıldıysa açıldıktan 1 dakika sonra yapılır.',
@@ -85,6 +86,7 @@ const TEXT = {
     error: 'error',
     apOn: 'running', apOff: '—',
     how: [
+      "The page opens on the Cards tab (Settings is last). Customers \u203a Cards uses the same roles and player roles as your own Cards page; its Reset does not delete roles.",
       'Customer is a fixed role (Accounts → role). Every feature that plays a match or gives XP is off for its accounts; switch on here what you want.',
       'The choices are not saved: every launch goes back to the defaults (Daily Reward, Daily Sign-in and 600-Day Sign In on, the rest off).',
       'Daily Reward collects the 6 tiers with its own timer (no XP). Daily Sign-in and 600-Day Sign In are done every day at 19:12; when the app opens after 19:12, one minute after the launch.',
@@ -123,7 +125,7 @@ export default function CustomerPage({ state, t, toast, RewardStatus, refresh, m
   const stText = (v, key) => (!c.toggles[key] ? x.st.off : v ? (x.st[v] || v) : '—');
   const run = c.run;
   // Kartlar tab (user 2026-12-12): the Kartlar page over the customers' own card data and accounts
-  const [view, setView] = useState('main');
+  const [view, setView] = useState('cards');
   const capi = useMemo(ccApi, []);
   const cc = state.customerCards;
   const cstate = useMemo(() => {
@@ -132,7 +134,7 @@ export default function CustomerPage({ state, t, toast, RewardStatus, refresh, m
     for (const k of CC_KEYS) delete settings[k];
     return { ...state, cards: cc.cards, synthesis: cc.synthesis, activate: cc.activate, settings: { ...settings, ...(cc.settings || {}) }, accountProfile: { ...(state.accountProfile || {}), mainAccountId: cc.accountId }, accounts: rows };
   }, [state, cc, rows]);
-  const seg = <div className="ap-seg customer-tabs"><button className={view === 'main' ? 'active' : ''} onClick={() => setView('main')}>{x.tabMain}</button><button className={view === 'cards' ? 'active' : ''} onClick={() => setView('cards')}>{x.tabCards}</button></div>;
+  const seg = <div className="ap-seg customer-tabs"><button className={view === 'cards' ? 'active' : ''} onClick={() => setView('cards')}>{x.tabCards}</button><button className={view === 'main' ? 'active' : ''} onClick={() => setView('main')}>{x.tabMain}</button></div>;
   if (view === 'cards' && cc) return <CardsPage state={cstate} t={t} refresh={refresh} toast={toast} msgText={msgText} api={capi} mainLabel={x.cardAccount} title={x.cardsTitle} extraActions={seg} />;
   return <div className="page customer-page">
     <div className="page-title"><div><h1>{x.title}</h1><span className="subtitle">{x.subtitle}</span></div>

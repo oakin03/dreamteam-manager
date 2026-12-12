@@ -38,3 +38,35 @@ test('customer cards view: own files, only customers, own settings', () => {
   assert.strictEqual(s.settings.language, 'tr');
   assert.deepStrictEqual(s.settings.activateLevels, [5]);
 });
+
+test('customer cards share the user roles and player roles; followed teams stay their own', () => {
+  const s = fakeStore();
+  s.getCardRoles = () => s._get('cardRoles', []);
+  s.saveCardRoles = v => s._save('cardRoles', v);
+  s.getCardMetadata = () => s._get('cardMetadata', { version: 1, players: { 'id:1': { roleIds: ['card'] } }, trackedTeams: ['LAL'] });
+  s.saveCardMetadata = v => s._save('cardMetadata', v);
+  const v = storeView(s, () => ['c1']);
+  v.saveCardRoles([{ id: 'x', name: 'X' }]);
+  assert.deepStrictEqual(s.getCardRoles(), [{ id: 'x', name: 'X' }]);
+  const m = v.getCardMetadata();
+  assert.deepStrictEqual(m.players['id:1'].roleIds, ['card']);
+  assert.deepStrictEqual(m.trackedTeams, []);
+  v.saveCardMetadata({ ...m, players: { 'id:1': { roleIds: ['x'] } }, trackedTeams: ['BOS'] });
+  assert.deepStrictEqual(s.getCardMetadata().players['id:1'].roleIds, ['x']);
+  assert.deepStrictEqual(s.getCardMetadata().trackedTeams, ['LAL']);
+  assert.deepStrictEqual(v.getCardMetadata().trackedTeams, ['BOS']);
+});
+
+test('Stok is a permanent card role: added when missing, an old user-made Stok keeps its id', () => {
+  const { CardsService } = require('../src/main/services/cards-service.cjs');
+  const mk = roles => { const st = { roles, getCardRoles: () => st.roles, saveCardRoles: v => { st.roles = v; }, getCardMetadata: () => ({ players: {} }), saveCardMetadata() {}, getCards: () => ({ players: {} }), saveCards() {}, revision: () => 0 }; return { st, svc: new CardsService({ store: st, activity: { add() {} } }) }; };
+  const a = mk([{ id: 'sellable', name: 'Satılabilir' }]);
+  const r = a.svc._roles();
+  assert.ok(r.some(x => x.id === 'stock' && x.stock && x.builtIn && x.name === 'Stok'));
+  const b = mk([{ id: 'role-9', name: 'Stok' }]);
+  const rb = b.svc._roles();
+  assert.strictEqual(rb.filter(x => x.stock).length, 1);
+  assert.strictEqual(rb.find(x => x.stock).id, 'role-9');
+  b.st.roles = rb;
+  assert.throws(() => b.svc.deleteRole('role-9'));
+});

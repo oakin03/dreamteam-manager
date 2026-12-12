@@ -149,6 +149,7 @@ export const GUIDE_TR = {
         ["Anahtarlar","Daily Reward, Daily Sign-in, 600-Day Sign In, günlük görev ödülleri, Friendly / Group Match, turnuva kaydı, PVP, Kule, Go-up, Boss / Ascent / Professional / Magic, Big 3 antrenmanı, OTS, Daily Quiz, Daily Slot, Cheer, Draft, ittifak bağışı. Kapalı olan müşteri hesabında hiç çalışmaz."],
         ["İmzaları şimdi yap","Daily Sign-in ve 600-Day Sign In'i (açıksa) bütün müşteri hesaplarında hemen yapar; bugün yapılmışsa “bugün yapılmış” yazar."],
         ["Kartlar sekmesi","Kartlar sayfasının müşteri kopyası: Takımlar, Oyuncu Listesi, Sentez, Aktive Et. Ana Hesap yerine seçtiğin müşteri hesabında çalışır, kendi rolleri ve verileri vardır; senin Kartlar sayfanla aynı anda çalışabilir."],
+        ["Kartlar / Ayarlar sekmeleri","Müşteri sayfası Kartlar sekmesiyle açılır; Ayarlar her zaman en sondadır. Müşteri › Kartlar senin Kartlar sayfanla aynı rolleri ve oyuncu rollerini kullanır (birinde değişen ötekinde de değişir); takip edilen takımlar ve Sıfırla yalnız müşterinin kendisi içindir, Sıfırla roller silmez."],
         ["Müşteri hesapları tablosu","Daily Reward kademesi ve sayacı, son imzaların sonucu ve Auto Play'in çalışıp çalışmadığı."]
       ],
       rules: ["Daily Reward 6 kademeyi Auto Play olmadan da kendi sayacıyla toplar (XP vermez).","Daily Sign-in ve 600-Day Sign In her gün 19:12'de yapılır; uygulama 19:12'den sonra açıldıysa açıldıktan 1 dakika sonra.","Auto Play müşteri hesabında yalnızca hesabın kendi Play tuşuyla başlar; “Tümünü başlat”, seçili / grup / rol başlatma onu atlar.","Kapalı bir özellik müşteri hesabında oyuna hiç gönderilmez: toplu işler müşteriyi atlar (Aktivite'ye tek satır), elle seçilse bile oyun isteği engellenir."],
@@ -510,6 +511,7 @@ export const GUIDE_TR = {
         "O sırada aynı hesabı kullanan Auto Play, Kule duraklatılır ve iş bitince yeniden başlatılır. Auto Trade o hesapta değilse yalnızca o hesap için bekler, çalışmaya devam eder.",
         "Listedeki en düşük fiyatı karşılayacak hesap kalmayınca Auto Buy kendini durdurur ve “bakiye yetersiz” der.",
         "Her aktif oyuncu için Maaş ≤ ve Fiyat ≤ girilmeden Auto Buy başlamaz.",
+        "Bulunan bir ilanı hiçbir hesap alamazsa (kadroda var / bakiye yetersiz) hangi sayfada olursan ol bir uyarı penceresi açılır ve ses çalar; ilan “Alınamayanlar” tablosuna yazılır (en yeni üstte; Temizle ya da satırdaki Kaldır ile silinir, uygulama kapanınca sıfırlanır).",
         "Auto Buy kendi aramasını yapar; Trading Hall tablosunu değiştirmez. Trading Hall kendi taramasıyla (elle ya da Oto tarama) güncellenir."
       ],
       tips: ["Alınan oyuncu kadroda zaten varsa “Kadroda var çözümü” kendiliğinden kullanılır."],
@@ -659,9 +661,11 @@ export const GUIDE_TR = {
         "Sentez ya da Aktive et sekmesinde seviyeleri seçip başlat."
       ],
       buttons: [
+        ["Bir üst seviye / Hedef yıldız (Takımlar)","Bir üst seviye: her takımda en düşük yıldızdaki oyuncular ve bir sonraki yıldız için kart durumu (eski görünüm). Hedef yıldız: seçtiğin yıldızın (ör. 3★) altındaki bütün oyuncular ve o yıldız için kart durumu (ör. 4/16 → 3★); takımları önce 2★ yapmadan eksikler görünür. “Aktifleştirilebilenleri çıkar” bu modda yalnızca hedef yıldızda ya da üstünde kartı olanları gizler."],
+        ["İlk 3 / Hepsi (Takımlar)","İlk 3: her takım kartında 3 oyuncu görünür; takıma tıklayınca bütün oyuncular açılır, tekrar tıklayınca kapanır. Hepsi: bütün takım kartlarında bütün oyuncular görünür."],
         ["Aktifleştirilebilenleri çıkar (Takımlar)","Yıldızından yüksek en az bir kartı olan (aktifleştirilince kesin yükselecek) oyuncuları takım kartlarındaki “gerekli” listesinden ve sayısından çıkarır. Örnek: 3★ oyuncunun kartlarından biri 4★ ya da 5★ ise çıkar; bütün kartları 1–3★ ise listede kalır. Kapatınca hepsi geri gelir."],
         ["Yenile", "Kartları yeniden tarar; takımı değişen oyuncu yeni takımına taşınır."],
-        ["Rol Ekle / Toplu Rol", "Rol oluşturur, seçili oyunculara toplu rol verir."],
+        ["Rol Ekle / Toplu Rol", "Rol oluşturur, seçili oyunculara toplu rol verir. Stok rolü her sürümde kalıcıdır: yoksa kendiliğinden eklenir (eski “Stok” rolün aynen kalır), silinemez."],
         ["Kart Verisini Sıfırla", "Taranan kart verisini siler (roller kalır)."],
         ["Listede olmayan ama rolü olan oyuncular", "Son taramada görünmeyen (kartı kalmamış ya da eski kayıt) ama hâlâ rolü olan oyuncular. Auto Trade bu oyunculara rollerine göre davranır. Rolün yanındaki × o rolü, “Rolleri kaldır” hepsini siler. Böyle oyuncu yoksa tablo görünmez."], // @strip(match)
         //@only(match) ["Listede olmayan ama rolü olan oyuncular", "Son taramada görünmeyen (kartı kalmamış ya da eski kayıt) ama hâlâ rolü olan oyuncular. Rolün yanındaki × o rolü, “Rolleri kaldır” hepsini siler. Böyle oyuncu yoksa tablo görünmez."],
@@ -688,6 +692,7 @@ export const GUIDE_TR = {
       what: "Auto Buy gibi durmadan çalışır ve başka hiçbir işi durdurmaz. Hesaplarının ve arkadaşlarının Scout'larında listendeki oyuncuları bulur, alır ve hemen Auto Trade fiyatlandırmasındaki fiyatla pazara koyar.",
       steps: ["Aranan oyuncuları ekle; istersen \"Lv30+ hesap alsın\"ı ve adedi seç (boş = sınırsız).","Başlat'a bas. Auto Trade fiyatlandırmasında fiyatı olmayan oyuncuların normal ve %5 indirimli fiyatı sorulur.","Alınan ve pazara konan oyuncular en alttaki tabloda, kimin Scout'undan alındığıyla birlikte görünür; fiyatı oradan değiştirebilirsin."],
       buttons: [
+        ["Listede ara","Aranan oyuncular listesini oyuncu adına göre süzer (virgülle birden çok ad). Tümünü seç / Tümünü kaldır yalnız görünen oyuncuları etkiler."],
         ["Mainden aldıklarını yan hesaba aktar","Varsayılan açık. Main bir oyuncu alınca oyuncu takasla bir yan hesaba verilir (önce Harcayıcılar, sonra diğer yan hesaplar; kadrosu dolu ya da oyuncuya zaten sahip olan hesap atlanır) ve pazara o yan hesap Auto Trade fiyatından koyar. Takas olmazsa Main kendisi listeler."],
         ["Günlük yenileme haklarını kullan","Varsayılan kapalı. Açınca hangi hesaplarda kullanılacağını sorar (Tümünü seç düğmesi var). Seçili hesabın kendi Scout'unda listedeki oyunculardan biri yoksa günlük ücretsiz hakla Scout yenilenir ve yeni liste hemen kontrol edilir."],
         ["Callback eşyalarını kullan","Varsayılan kapalı. Açınca hangi hesaplarda kullanılacağını sorar. Seçili hesapta ücretsiz haklar bittikten sonra Callback eşyasıyla Scout yenilenir; eşya bitene kadar kullanılır."],
@@ -782,7 +787,8 @@ export const GUIDE_TR = {
         ["Pazardan çıkar / Çıkar ve kov", "Seçili ilanları kadroya geri alır; “Çıkar ve kov” önce sorar, sonra pazardan çıkarıp takımdan kovar (geri alınamaz)."],
         ["Seçililere toplu fiyat","İşaretli ilanların “Yeni fiyat” kutularını tek seferde doldurur: sabit fiyat, eski fiyata göre % (örn. -10 = %10 ucuz) ya da eski fiyata ± miktar; istersen para birimini de APK/TIX yapar. Pazara koymaz; sonra “Seçilileri listele / fiyatı güncelle”ye basarsın."],
         ["Grup satırı", "Gruplanmış hesapların satırında grubun toplamları görünür: İlanda, Satıldı, Süresi doldu, en son tarama saati. Hatalı hesap varsa “1/10 Hata” yazar (10 hesaptan 1'inde hata; üzerine gelince nedeni görünür). Tara grubun bütün hesaplarını tarar, Topla satışı olanların satışlarını toplar."],
-        ["Sayım sekmesi", "Son “Seçilileri Tara”daki ilanlardan her oyuncunun kaç tanesinin satışta, kaç tanesinin stokta (süresi dolmuş, satışta değil) olduğunu gösterir; APK ve TIX birlikte sayılır. Oyuncular listesindeki her oyuncu bir satırdır (ilanı yoksa 0), listede olmayıp ilanı bulunanlar en altta “Ekstra” olarak çıkar. Oyuncuya tıklayınca her maaştan kaçının satışta, kaçının stokta olduğu görünür."],
+        ["Sayım sekmesi", "Son “Seçilileri Tara”daki ilanlardan her oyuncunun kaç tanesinin satışta, kaç tanesinin stokta (süresi dolmuş, satışta değil) olduğunu gösterir; APK ve TIX birlikte sayılır. Oyuncular listesindeki her oyuncu bir satırdır (ilanı yoksa 0), listede olmayıp ilanı bulunanlar en altta “Ekstra” olarak çıkar. Oyuncuya tıklayınca her maaştan kaçının satışta, kaçının stokta olduğu görünür. Filtreler: Grade, Hesap (yalnız seçilen hesapların ilanları sayılır), Pozisyon, Yalnız BASE (maaşı base ya da altında olan ilanlar; ilanı olmayan oyuncu gizlenir), Değer min–max, Fiyat min–max ile APK / TIX seçimi ve Maaş min–max; Sıfırla hepsini temizler."],
+        ["Satıra tıklama (İlanlar)", "Satışta ve Stokta tablolarında satıra tıklamak o ilanı seçer, tekrar tıklamak seçimi kaldırır. Satışta (listede bekleyen) tablosu üstte, süresi dolanlar altta."],
       ],
       rules: [
         "Her satış, iptal ve toplamadan önce oyunun pazar bekleme süresi sorulur ve tam o kadar beklenir.",
@@ -801,6 +807,7 @@ export const GUIDE_TR = {
       what: "Oyunun Trading Hall ilanlarını tarar ve fiyat, maaş, Base, değer ve değer değişimine göre süzmeni sağlar. Buradan oyuncu alabilir ve karta çevirebilirsin.",
       steps: ["“Refresh Trading Hall” ile tara.", "Filtrelerle ya da hazır filtrelerle süz.", "İstediğin ilanda “Satın Al ▾”dan hesabı seç ya da soldaki kutularla birden çok ilan seçip “Hepsini al” / “Hepsini al ve karta çevir” de.", "Alınanları “Satın alınanlar”dan fiyat verip pazara koy ya da (Main ile alındıysa) karta çevir."],
       buttons: [
+        ["Satıra tıklama","Bir oyuncunun satırına tıklamak onu seçer (toplu alım için), seçiliyse seçimi kaldırır."],
         ["Refresh Trading Hall / Stop at price", "Baştan tarar; belirtilen fiyata gelince durur. Tarama sürerken eski ilanlar ekranda kalır; bitince liste tamamen yenilenir, pazardan giden ilanlar çıkar."],
         ["Oto tarama / süre / Saniye-Dakika-Saat", "Açıkken (varsayılan, 1 dakika) Trading Hall, bir önceki tarama bittikten seçilen süre sonra kendiliğinden yeniden taranır (son elle taramadaki fiyat ve para birimiyle). Saniye ve dakika 1–60, saat 1–24 arası girilir. Ayar hatırlanır; uygulama hangi sayfadaysa çalışır."],
         ["Hazır filtreler ve filtre grupları", "Oyuncu, Maaş, Fiyat, Base ve Auto Buy başlıkları; Sıfırla hepsini temizler."], // @strip(basic)
