@@ -105,6 +105,8 @@ class AutoDraftService {
       dummyMinPrice: Number(saved.dummyMinPrice) > 0 ? Number(saved.dummyMinPrice) : 2200,
       dummyListPrice: Number(saved.dummyListPrice) > 0 ? Number(saved.dummyListPrice) : 20,
       dummyListCurrency: saved.dummyListCurrency === 'TIX' ? 'TIX' : 'APK',
+      // user 2026-12-13: off = a Dummy on its own path takes nothing when no player is at the price (no 50 TK for cards)
+      dummyCheapCards: saved.dummyCheapCards !== false,
       cheapAsCard: Boolean(saved.cheapAsCard),
       cheapPrice: Number(saved.cheapPrice) > 0 ? Number(saved.cheapPrice) : 70,
       stokOnly: Boolean(saved.stokOnly)
@@ -114,7 +116,7 @@ class AutoDraftService {
     const s = this.store.getSettings();
     const cur = this.config();
     const next = { ...cur, ...patch };
-    this.store.saveSettings({ ...s, autoDraft: { accountIds: next.accountIds, priority: next.priority, fallback: next.fallback, sideOnly: next.sideOnly, cheapAsCard: Boolean(next.cheapAsCard), cheapPrice: Number(next.cheapPrice) > 0 ? Math.round(Number(next.cheapPrice)) : 70, stokOnly: Boolean(next.stokOnly), dummyMode: next.dummyMode === 'normal' ? 'normal' : 'own', dummyMinPrice: Number(next.dummyMinPrice) > 0 ? Math.round(Number(next.dummyMinPrice)) : 2200, dummyListPrice: Number(next.dummyListPrice) > 0 ? Math.round(Number(next.dummyListPrice)) : 20, dummyListCurrency: next.dummyListCurrency === 'TIX' ? 'TIX' : 'APK' } });
+    this.store.saveSettings({ ...s, autoDraft: { accountIds: next.accountIds, priority: next.priority, fallback: next.fallback, sideOnly: next.sideOnly, cheapAsCard: Boolean(next.cheapAsCard), cheapPrice: Number(next.cheapPrice) > 0 ? Math.round(Number(next.cheapPrice)) : 70, stokOnly: Boolean(next.stokOnly), dummyMode: next.dummyMode === 'normal' ? 'normal' : 'own', dummyMinPrice: Number(next.dummyMinPrice) > 0 ? Math.round(Number(next.dummyMinPrice)) : 2200, dummyListPrice: Number(next.dummyListPrice) > 0 ? Math.round(Number(next.dummyListPrice)) : 20, dummyListCurrency: next.dummyListCurrency === 'TIX' ? 'TIX' : 'APK', dummyCheapCards: next.dummyCheapCards !== false } });
     this.onChanged();
     return this.config();
   }
@@ -417,6 +419,7 @@ class AutoDraftService {
     const roleIds = new Set(this._wanted(live.players).map(w => w.p.id));
     const pricey = this._pricey(live.players).filter(p => !this._owns(id, p.id) && !(othersLeft && roleIds.has(p.id)));
     if (pricey[0]) return { player: pricey[0], role: this._roleOf(pricey[0]), kind: 'list' };
+    if (!this.config().dummyCheapCards) return null; // the cheapest-for-cards fallback is switched off
     const free = (live.players || []).filter(p => !p.signed && Number(p.baseSalary) > 0 && !this._owns(id, p.id));
     const pool = (othersLeft && free.some(p => !roleIds.has(p.id)) ? free.filter(p => !roleIds.has(p.id)) : free).sort((a, b) => Number(a.baseSalary) - Number(b.baseSalary));
     return pool[0] ? { player: pool[0], role: null, kind: 'cards' } : null;

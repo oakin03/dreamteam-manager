@@ -190,3 +190,13 @@ test('auto draft: a role player every account in the room already has brings an 
   await settle(3000);
   assert.deepEqual(joins.map(j => j[1]), ['l2'], 'l1 has him too, so l2 joins');
 });
+
+test('auto draft / Dummy: with "take the cheapest" off a Dummy takes nothing when no player is at the price', () => {
+  const { s } = dummyService({ n1: 25, d1: 25 }, ['d1']);
+  s.saveConfig({ dummyCheapCards: false });
+  assert.equal(s.config().dummyCheapCards, false);
+  assert.equal(s._choose({ ours: ['d1'] }, 'd1', { players: [pl('x', 900), pl('c1', 50)], picked: [] }), null);
+  assert.equal(s._choose({ ours: ['d1'] }, 'd1', { players: [pl('p1', 2300), pl('c1', 50)], picked: [] }).player.id, 'p1', 'the priced player is still taken');
+  s.saveConfig({ dummyCheapCards: true });
+  assert.equal(s._choose({ ours: ['d1'] }, 'd1', { players: [pl('x', 900), pl('c1', 50)], picked: [] }).kind, 'cards');
+});

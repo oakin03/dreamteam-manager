@@ -8,7 +8,7 @@
 
 const LABELS_EN = {
   bought: '{n} bought', signed: '{n} signed', listed: '{n} listed', converted: '{n} converted to cards',
-  toSide: '{n} sent to a side account', fired: '{n} fired', refreshed: '{n} Scout refreshes', itemUsed: '{n} callback items used',
+  toSide: '{n} sent to a side account', fired: '{n} fired', refreshed: '{n} Scout refreshes', itemUsed: '{n} callback items used', secret: '{n} of them secret',
   befriended: '{n} friend pairs made', waiting: '{n} waiting for a window', relisted: '{n} relisted', claimed: '{n} sales claimed',
   replaced: '{n} injured replaced', injuredFired: '{n} injured fired', friendsAdded: '{n} friends added',
   joined: '{n} rooms joined', picked: '{n} players picked', carded: '{n} made into cards', toMain: '{n} sent to Main',

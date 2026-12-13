@@ -1,5 +1,5 @@
 const { GameSocket } = require('./game-socket.cjs');
-const { eachOnFewSockets } = require('./wide.cjs');
+const { eachOnFewSockets, eachAtOnce } = require('./wide.cjs');
 const { TradeGameAccount } = require('./trade-game-client.cjs');
 const { OwnedSwap } = require('./owned-swap.cjs');
 const { FRIEND_WINDOW_S, windowRefusal } = require('./friend-network.cjs');
@@ -8,7 +8,7 @@ const { EndTimer, normalizeTime, nextEndAt } = require('./end-time.cjs');
 
 // per-item entries are only counted; they also feed ONE summary line per 30 min (+ a final one on stop)
 const SUMMARY_MAP = {
-  refreshed: 'refreshed', itemUsed: 'itemUsed', bought: 'bought', listed: 'listed', toSide: 'toSide', fired: 'fired', befriended: 'befriended',
+  refreshed: 'refreshed', itemUsed: 'itemUsed', bought: 'bought', boughtSecret: 'secret', listed: 'listed', toSide: 'toSide', fired: 'fired', befriended: 'befriended',
   // a plain error shows what it was (75 failures read only "error" in the summaries of 2026-12)
   notBought: { fail: p => (p.reason === 'error' && p.detail ? String(p.detail).replace(/\d+/g, '#').slice(0, 80) : p.reason), who: p => p.player },
   refreshFailed: { fail: p => p.error || 'refresh refused' },
@@ -68,6 +68,15 @@ const AUTH = /auth|not authenticated|unauthor|register/i;
 // the Callback item of the Free Agency window (game client 2026-11-18: useCallbackItem {userId, itemId})
 const CALLBACK_ITEM_ID = 'cmhdaubrh0003okmgozsa5qdm';
 const REFRESH_DEFAULT = { free: false, items: false, freeAccounts: [], itemAccounts: [] };
+// Refreshing runs apart from the scan (user 2026-12-13: the scan stood still for hours while 1146
+// accounts were refreshed one by one). Up to REFRESH_LIMIT accounts at once; each one spends its free
+// attempts, then its Callback items one after another, reading every new board at once, until a
+// wanted player is on it (that one is signed first) or nothing is left. A friend Scout's window that
+// opens pauses every refresh until its round is over.
+const REFRESH_LIMIT = 200;
+const REFRESH_PASS_GAP_MS = 20 * 1000;
+const NO_ITEMS_MS = 2 * 60 * 60 * 1000;   // an account without items is asked again after 2 h
+const REFRESH_READ_AFTER_MS = 60 * 1000;  // the scan reads a refreshed board again after a minute
 // "Main's signings go to a side account (spenders first)" (user 2026-11-19, default on): a player
 // Main signs is traded to a side account at once and that side lists it at the Auto Trade price.
 const TRADE_TRIES = 3;
@@ -91,6 +100,9 @@ class ScoutHunter {
     this.boards = new Map();      // owner userId -> { nextAt, readAt, size }
     this.seen = new Set();        // owner|playerId|renew already handled (bought or warned)
     this.stats = { boards: 0, lastScanAt: null, scans: 0 };
+    this.ownInfo = new Map();     // our accountId -> { attemptsLeft, wanted } from the last board read
+    this.refreshRun = null;       // the refresh loop in flight
+    this.hold = 0; this.holdWaiters = []; // > 0 while a friend Scout window round runs
   }
 
   // ---------- data ----------
@@ -234,7 +246,7 @@ class ScoutHunter {
     if ('lv30' in patch) w.lv30 = Boolean(patch.lv30);
     if ('enabled' in patch) { if (patch.enabled) this._plan(d).enabled[playerId] = true; else delete this._plan(d).enabled[playerId]; }
     if ('qty' in patch) { const n = Math.floor(Number(patch.qty)); w.qty = n >= 1 ? n : null; }
-    if (patch.resetBought) w.bought = 0;
+    if (patch.resetBought) { w.bought = 0; w.secretBought = 0; }
     this._save(d);
     return this.snapshot();
   }
@@ -292,6 +304,7 @@ class ScoutHunter {
     clearTimeout(this.waitTimer); this.waitTimer = null;
     const wasScanning = Boolean(this.timer);
     if (this.timer) { clearInterval(this.timer); this.timer = null; }
+    { const w = this.holdWaiters; this.holdWaiters = []; w.forEach(f => f()); } // waiting refreshes see the stop and end
     // a round in flight has taken its entries out of the list already: they still count
     const waiting = (this._data().waiting || []).length + (this.waitBusy ? 1 : 0);
     if (keepWaiting && waiting && remember) {
@@ -369,61 +382,109 @@ class ScoutHunter {
           if (w) { found.push({ ownerUser, renew, agent, watch: w }); wanted++; }
         }
         const acc = this._accountOfUser(ownerUser);
-        if (acc && r) own.set(acc, { attemptsLeft: Number(r.attemptsLeft) || 0, wanted });
+        if (acc && r) { own.set(acc, { attemptsLeft: Number(r.attemptsLeft) || 0, wanted }); this.ownInfo.set(acc, own.get(acc)); }
       });
       this.stats.scans += 1;
       this.stats.lastScanAt = new Date(this.now()).toISOString();
       // Stop / the end time stops here (user 2026-12-04: after the 18:39 end 143 players of the scan in
       // flight were still bought until 19:03); the player being signed now is finished and listed
       for (const f of found) { if (!this.timer) break; await this._handle(f).catch(error => this._warn(f, 'error', error.message)); }
-      await this._refreshBoards(own);
+      this._kickRefresh();
     } finally {
       this.ticking = false;
       this.onChanged();
     }
   }
 
-  // One refresh per selected account per scan, when its own board has nothing of the list: the free
-  // daily attempts first, then (if allowed) a Callback item. The new board is checked at once.
-  async _refreshBoards(own) {
+  // ---------- refreshing (daily free attempts, then Callback items) ----------
+  _kickRefresh() {
     const r = this._data().refresh;
-    if (!r.free && !r.items) return;
+    if ((!r.free && !r.items) || this.refreshRun || !this.timer) return;
+    this.refreshRun = this._refreshLoop().catch(() => {}).finally(() => { this.refreshRun = null; });
+  }
+  async _refreshLoop() {
+    while (this.timer) {
+      const list = this._refreshCandidates();
+      if (!list.length) return; // the next scan starts it again
+      await eachAtOnce(list, acc => this._refreshAccount(acc), REFRESH_LIMIT);
+      if (!this.timer || !this._refreshCandidates().length) return;
+      await new Promise(res => { const t = setTimeout(res, REFRESH_PASS_GAP_MS); t.unref?.(); });
+    }
+  }
+  // the accounts that may refresh now: chosen, read by the scan, no wanted player on the board, no
+  // player waiting for a window on it, not busy, something left to spend
+  _refreshCandidates() {
+    const r = this._data().refresh;
     const free = new Set(r.free ? r.freeAccounts : []);
     const items = new Set(r.items ? r.itemAccounts : []);
-    for (const [acc, b] of own) {
-      if (!this.timer) return;
-      if (b.wanted || this.isBusy(acc)) continue;
-      const useFree = free.has(acc) && b.attemptsLeft > 0;
-      const useItem = !useFree && items.has(acc) && !(this.noItemsUntil?.get(acc) > this.now());
-      if (!useFree && !useItem) continue;
-      let reg = null;
-      try {
-        reg = await this._reg(acc);
+    const out = [];
+    for (const [acc, b] of this.ownInfo) {
+      if (b.wanted || this.isBusy(acc) || this._boardWaits(acc)) continue;
+      const canFree = free.has(acc) && b.attemptsLeft > 0;
+      const canItem = items.has(acc) && !(this.noItemsUntil?.get(acc) > this.now());
+      if (canFree || canItem) out.push(acc);
+    }
+    return out;
+  }
+  _boardWaits(acc) { const u = this._userId(acc); return (this._data().waiting || []).some(e => e.ownerUser === u); }
+  // a friend Scout's window round runs: every refresh waits until it is over
+  _holdGate() { return this.hold > 0 ? new Promise(res => this.holdWaiters.push(res)) : null; }
+  _holdStart() { this.hold++; }
+  _holdEnd() { this.hold = Math.max(0, this.hold - 1); if (!this.hold) { const w = this.holdWaiters; this.holdWaiters = []; w.forEach(f => f()); } }
+
+  // One account: refresh, read the new board, again… until a wanted player shows up or nothing is left.
+  async _refreshAccount(acc) {
+    const r0 = this._data().refresh;
+    const free = r0.free && r0.freeAccounts.includes(acc);
+    const items = r0.items && r0.itemAccounts.includes(acc);
+    const info = this.ownInfo.get(acc) || { attemptsLeft: 0, wanted: 0 };
+    let reg = null, itemsLeft = null;
+    try {
+      while (this.timer) {
+        const gate = this._holdGate(); if (gate) await gate;
+        if (!this.timer || this.isBusy(acc) || this._boardWaits(acc)) return;
+        const useFree = free && info.attemptsLeft > 0;
+        const useItem = !useFree && items && !(this.noItemsUntil?.get(acc) > this.now());
+        if (!useFree && !useItem) return;
+        reg ||= await this._reg(acc);
         let res;
         if (useFree) {
           res = await reg.gs.ack('CallBackFreeAgent', { userId: reg.userId }, { timeoutMs: READ_TIMEOUT_MS });
         } else {
-          const q = await reg.gs.ack('getCallbackItem', { userId: reg.userId }, { timeoutMs: READ_TIMEOUT_MS }).catch(() => null);
-          if (!(Number(q?.quantity) > 0)) { (this.noItemsUntil ||= new Map()).set(acc, this.now() + 30 * 60 * 1000); continue; }
+          if (itemsLeft == null) { const q = await reg.gs.ack('getCallbackItem', { userId: reg.userId }, { timeoutMs: READ_TIMEOUT_MS }).catch(() => null); itemsLeft = Number(q?.quantity) || 0; }
+          if (!(itemsLeft > 0)) { (this.noItemsUntil ||= new Map()).set(acc, this.now() + NO_ITEMS_MS); return; }
           res = await reg.gs.ack('useCallbackItem', { userId: reg.userId, itemId: CALLBACK_ITEM_ID }, { timeoutMs: READ_TIMEOUT_MS });
         }
-        if (!res?.success) { this._log('warning', 'refreshFailed', { kind: useFree ? 'free' : 'item', error: res?.error || res?.message || '' }, `Scout refresh failed · ${res?.error || res?.message || 'refused'}`, acc); if (!useFree) (this.noItemsUntil ||= new Map()).set(acc, this.now() + 30 * 60 * 1000); continue; }
-        const left = useFree ? Number(res.attemptsLeft ?? b.attemptsLeft - 1) : Number(res.callbackItems ?? NaN);
-        this._log('info', useFree ? 'refreshed' : 'itemUsed', { left: Number.isFinite(left) ? left : '—' }, useFree ? `Scout refreshed (daily) · ${left} left` : `Callback item used · ${Number.isFinite(left) ? left : '—'} left`, acc);
+        if (!res?.success) {
+          this._log('warning', 'refreshFailed', { kind: useFree ? 'free' : 'item', error: res?.error || res?.message || '' }, `Scout refresh failed · ${res?.error || res?.message || 'refused'}`, acc);
+          if (useFree) info.attemptsLeft = 0; else (this.noItemsUntil ||= new Map()).set(acc, this.now() + NO_ITEMS_MS);
+          continue;
+        }
+        if (useFree) info.attemptsLeft = Number(res.attemptsLeft ?? info.attemptsLeft - 1) || 0;
+        else itemsLeft = Number.isFinite(Number(res.callbackItems)) ? Number(res.callbackItems) : Math.max(0, itemsLeft - 1);
+        const left = useFree ? info.attemptsLeft : itemsLeft;
+        this._log('info', useFree ? 'refreshed' : 'itemUsed', { left }, useFree ? `Scout refreshed (daily) · ${left} left` : `Callback item used · ${left} left`, acc);
         const ownerUser = this._userId(acc);
-        const renew = `cb${this.now()}`;
-        this.boards.set(ownerUser, { nextAt: this.now(), readAt: this.now(), renew });
-        if (reg.own) { try { reg.gs.close(); } catch {} reg = null; }
+        const renew = Number(res.cooldownEnds) || `cb${this.now()}`;
+        this.boards.set(ownerUser, { nextAt: this.now() + REFRESH_READ_AFTER_MS, readAt: this.now(), renew });
+        const wanted = [];
         for (const agent of this._unmask(res.freeAgents || [])) {
           if (agent.isSigned) continue;
           const w = this._wanted(agent);
-          if (w) { const f = { ownerUser, renew, cooldownEnds: Number(res.cooldownEnds) || 0, agent, watch: w }; await this._handle(f).catch(error => this._warn(f, 'error', error.message)); }
+          if (w) wanted.push({ ownerUser, renew, cooldownEnds: Number(res.cooldownEnds) || 0, agent, watch: w });
         }
-      } catch (e) {
-        this._log('warning', 'refreshFailed', { kind: useFree ? 'free' : 'item', error: e.message }, `Scout refresh failed · ${e.message}`, acc);
-      } finally {
-        if (reg?.own) { try { reg.gs.close(); } catch {} }
+        if (!wanted.length) continue;
+        // a wanted player: it is signed (or waits for its window) before anything else is spent here
+        info.wanted = wanted.length; this.ownInfo.set(acc, info);
+        if (reg.own) { try { reg.gs.close(); } catch {} } reg = null;
+        for (const f of wanted) { if (!this.timer) break; await this._handle(f).catch(error => this._warn(f, 'error', error.message)); }
+        return; // the scan reads the board again; when the player is gone the refreshing goes on
       }
+    } catch (e) {
+      this._log('warning', 'refreshFailed', { kind: 'item', error: e.message }, `Scout refresh failed · ${e.message}`, acc);
+    } finally {
+      this.ownInfo.set(acc, info);
+      if (reg?.own) { try { reg.gs.close(); } catch {} }
     }
   }
 
@@ -695,7 +756,8 @@ class ScoutHunter {
     if (!this._active()) return;
     if (this.waitBusy) return; // one round at a time; its end arms the next timer
     this.waitBusy = true;
-    try { await this._waitRound(); } finally { this.waitBusy = false; this._armWait(); this.onChanged(); }
+    this._holdStart();
+    try { await this._waitRound(); } finally { this.waitBusy = false; this._holdEnd(); this._armWait(); this.onChanged(); }
   }
   async _waitRound() {
     if (this.now() - this.friendsAt > FRIENDS_TTL_MS) await this._readFriends().catch(() => {}); // the buyers are the owner's friends
@@ -786,7 +848,10 @@ class ScoutHunter {
       this._log('success', 'bought', { player: player.name, owner, buyer: this._name(buyer), price: salary, cut: discounted ? 1 : 0 }, `${player.name} signed from ${owner}'s Scout by ${this._name(buyer)} · ${salary} TK${discounted ? ' (5% off)' : ''}`, buyer);
       const d = this._data();
       const w = d.watch.find(x => x.playerId === f.watch.playerId);
-      if (w) { w.bought = (w.bought || 0) + 1; this._save(d); }
+      // a secret (recognised by its price) is counted apart (user 2026-12-13: to be sure secrets are signed)
+      const secret = Boolean(f.agent.secret || f.agent.isSecret);
+      if (secret) this._log('info', 'boughtSecret', { player: player.name }, `${player.name} was a secret player`, buyer);
+      if (w) { w.bought = (w.bought || 0) + 1; if (secret) w.secretBought = (w.secretBought || 0) + 1; this._save(d); }
       // Main's signing goes to a side account (spenders first), which lists it (default on)
       let seller = buyer;
       const mustHand = !this._canList(buyer); // this account may not list: a lister takes it by trade

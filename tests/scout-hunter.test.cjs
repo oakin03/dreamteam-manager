@@ -123,6 +123,7 @@ test('scout hunter: refresh options are off by default — no callback is spent'
 test('scout hunter: daily refresh on a chosen account → new board checked at once, the player is signed', async () => {
   const h = setup({ accounts: [{ id: 'A', level: 15 }, { id: 'B', level: 15 }], boards: { uA: [P('zz')], uB: [P('zz')] }, friends: {}, funds: { A: 1000, B: 1000 }, watch: [W('p1')], attempts: { uA: 3, uB: 3 }, after: { uA: [P('p1')], uB: [P('p1')] }, refresh: { free: true, items: false, freeAccounts: ['A'], itemAccounts: [] } });
   await h.svc.tick();
+  await h.svc.refreshRun;
   clearInterval(h.svc.timer);
   assert.equal(h.calls.filter(c => c[0] === 'CallBackFreeAgent').length, 1, 'only the chosen account refreshes');
   assert.deepEqual(h.calls.filter(c => c[0] === 'CallBackFreeAgent').map(c => c[1]), ['uA']);
@@ -132,9 +133,10 @@ test('scout hunter: daily refresh on a chosen account → new board checked at o
 test('scout hunter: callback items only after the free attempts are gone, and only when allowed', async () => {
   const h = setup({ accounts: [{ id: 'A', level: 15 }], boards: { uA: [P('zz')] }, friends: {}, funds: { A: 1000 }, watch: [W('p1')], attempts: { uA: 0 }, items: { uA: 2 }, after: { uA: [P('zz')] }, refresh: { free: true, items: true, freeAccounts: ['A'], itemAccounts: ['A'] } });
   await h.svc.tick();
+  await h.svc.refreshRun;
   clearInterval(h.svc.timer);
   assert.equal(h.calls.filter(c => c[0] === 'CallBackFreeAgent').length, 0);
-  assert.equal(h.calls.filter(c => c[0] === 'useCallbackItem').length, 1);
+  assert.equal(h.calls.filter(c => c[0] === 'useCallbackItem').length, 2, 'every item, one after another');
 });
 
 test('scout hunter: a board with a wanted player is not refreshed', async () => {
@@ -439,4 +441,55 @@ test('Scout Avcısı: signings of one buyer go one at a time on a fresh roster r
   await Promise.all([1, 2, 3, 4, 5].map(i => h._handle(find(i))));
   assert.equal(total, 11, 'the roster stops at 11');
   assert.equal(signed.length, 2);
+});
+
+// 2026-12-13: refreshing runs apart from the scan, accounts in parallel, every item one after another
+test('scout hunter: items are spent one after another until a wanted player shows up, then it is signed and the refreshing stops', async () => {
+  const h = setup({ accounts: [{ id: 'A', level: 15 }], boards: { uA: [P('zz')] }, friends: {}, funds: { A: 1000 }, watch: [W('p1')], attempts: { uA: 0 }, items: { uA: 5 }, after: { uA: [P('zz')] }, refresh: { free: true, items: true, freeAccounts: ['A'], itemAccounts: ['A'] } });
+  let used = 0;
+  const orig = h.svc._reg.bind(h.svc);
+  h.svc._reg = async id => { const r = await orig(id); const ack = r.gs.ack.bind(r.gs); r.gs.ack = async (ev, p, o) => { const res = await ack(ev, p, o); if (ev === 'useCallbackItem' && ++used === 2) res.freeAgents = [P('p1')]; return res; }; return r; };
+  await h.svc.tick();
+  await h.svc.refreshRun;
+  clearInterval(h.svc.timer);
+  assert.equal(used, 2, 'the third item is not spent while the wanted player is on the board');
+  assert.ok(h.calls.some(c => c[0] === 'signFreeAgent' && c[1] === 'uA' && c[2] === 'p1'));
+});
+
+test('scout hunter: accounts refresh in parallel and the scan does not wait for them', async () => {
+  const ids = ['A', 'B', 'C'];
+  const h = setup({ accounts: ids.map(id => ({ id, level: 15 })), boards: { uA: [P('zz')], uB: [P('zz')], uC: [P('zz')] }, friends: {}, funds: { A: 1, B: 1, C: 1 }, watch: [W('p1')], attempts: { uA: 1, uB: 1, uC: 1 }, after: {}, refresh: { free: true, items: false, freeAccounts: ids, itemAccounts: [] } });
+  let live = 0, peak = 0;
+  const orig = h.svc._reg.bind(h.svc);
+  h.svc._reg = async id => { live++; peak = Math.max(peak, live); await new Promise(r => setTimeout(r, 30)); const r = await orig(id); const close = r.gs.close.bind(r.gs); r.gs.close = () => { live--; close(); }; return r; };
+  const t0 = Date.now();
+  await h.svc.tick();
+  assert.ok(h.svc.refreshRun, 'refreshing goes on after the scan returned');
+  await h.svc.refreshRun;
+  clearInterval(h.svc.timer);
+  assert.equal(peak, 3);
+  assert.equal(h.calls.filter(c => c[0] === 'CallBackFreeAgent').length, 3);
+  assert.ok(Date.now() - t0 < 2000);
+});
+
+test('scout hunter: a friend Scout window round pauses every refresh until it is over', async () => {
+  const h = setup({ accounts: [{ id: 'A', level: 15 }], boards: { uA: [P('zz')] }, friends: {}, funds: { A: 1000 }, watch: [W('p1')], attempts: { uA: 0 }, items: { uA: 3 }, after: { uA: [P('zz')] }, refresh: { free: false, items: true, freeAccounts: [], itemAccounts: ['A'] } });
+  h.svc._holdStart();
+  await h.svc.tick();
+  await new Promise(r => setTimeout(r, 60));
+  assert.equal(h.calls.filter(c => c[0] === 'useCallbackItem').length, 0, 'nothing spent during the round');
+  h.svc._holdEnd();
+  await h.svc.refreshRun;
+  clearInterval(h.svc.timer);
+  assert.equal(h.calls.filter(c => c[0] === 'useCallbackItem').length, 3);
+});
+
+test('scout hunter: a secret signed is counted apart', async () => {
+  const h = setup({ accounts: [{ id: 'A', level: 15 }], boards: { uA: [{ id: 'sec1', name: '?', baseSalary: 1500, isSecret: true, isSigned: false }] }, friends: {}, funds: { A: 5000 }, watch: [W('p1')] });
+  h.svc.store.getPlayersData = () => ({ players: [{ id: 'p1', name: 'P1', value: 1500 }] });
+  await h.svc.tick();
+  clearInterval(h.svc.timer);
+  const w = h.data().watch.find(x => x.playerId === 'p1');
+  assert.equal(w.bought, 1);
+  assert.equal(w.secretBought, 1);
 });
