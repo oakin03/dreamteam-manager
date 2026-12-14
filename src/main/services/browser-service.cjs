@@ -7,8 +7,11 @@ const { parseUserBasicInfo } = require('./account-profile-service.cjs');
 const { readStadiumTelemetry, readSession, turnstileFilled, clickElement } = require('./page-scripts.cjs');
 
 if (app.isPackaged) {
-  const bundled = path.join(process.resourcesPath, 'app.asar.unpacked', 'node_modules', 'playwright-core', '.local-browsers');
-  if (fs.existsSync(bundled)) process.env.PLAYWRIGHT_BROWSERS_PATH = bundled;
+  // resources/pw (short path, 2026-12-15: under app.asar.unpacked one Chromium file passed Windows' 260
+  // character limit, so the old uninstaller could not move it and every update over an install failed
+  // with "Failed to uninstall old application files: 2"); the old place is kept for older installs
+  const bundled = [path.join(process.resourcesPath, 'pw'), path.join(process.resourcesPath, 'app.asar.unpacked', 'node_modules', 'playwright-core', '.local-browsers')].find(dir => fs.existsSync(dir));
+  if (bundled) process.env.PLAYWRIGHT_BROWSERS_PATH = bundled;
 } else {
   process.env.PLAYWRIGHT_BROWSERS_PATH = '0';
 }

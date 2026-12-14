@@ -31,4 +31,16 @@
       StrCpy $R1 3
     ${EndIf}
   ${Loop}
+  ; the browsers an older version kept under app.asar.unpacked (one Chromium file's path passed 260 characters:
+  ; the old uninstaller could not move it and ended with "Failed to uninstall old application files: 2" on every
+  ; update, 2026-12-15) are removed here with a long path aware command before the old uninstaller runs;
+  ; new versions keep them in resources\pw
+  nsExec::Exec `"$SYSDIR\cmd.exe" /C if exist "$INSTDIR\resources\app.asar.unpacked\node_modules\playwright-core\.local-browsers" rd /s /q "\\?\$INSTDIR\resources\app.asar.unpacked\node_modules\playwright-core\.local-browsers"`
+  Pop $R0
+  ReadRegStr $R2 SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" InstallLocation
+  ${If} $R2 != ""
+  ${AndIf} $R2 != $INSTDIR
+    nsExec::Exec `"$SYSDIR\cmd.exe" /C if exist "$R2\resources\app.asar.unpacked\node_modules\playwright-core\.local-browsers" rd /s /q "\\?\$R2\resources\app.asar.unpacked\node_modules\playwright-core\.local-browsers"`
+    Pop $R0
+  ${EndIf}
 !macroend

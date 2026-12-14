@@ -106,7 +106,7 @@ module.exports = function buildMatch({ ROOT, CHECK_ONLY }) {
       artifactName: 'DreamTeamMatchCards-Setup.${ext}',
       electronVersion,
       directories: { output: OUT },
-      files: ['dist/**/*', 'src/main/**/*', 'package.json'],
+      files: rootPkg.build.files,
       extraResources: rootPkg.build.extraResources,
       asarUnpack: rootPkg.build.asarUnpack,
       win: { ...rootPkg.build.win, icon: absIcon },

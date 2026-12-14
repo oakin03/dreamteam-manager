@@ -141,7 +141,7 @@ builder.build({
     artifactName: meta.artifact,
     electronVersion,
     directories: { output: OUT },
-    files: ['dist/**/*', 'src/main/**/*', 'package.json'],
+    files: rootPkg.build.files,
     extraResources: rootPkg.build.extraResources,
     asarUnpack: rootPkg.build.asarUnpack,
     win, nsis, afterPack

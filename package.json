@@ -57,17 +57,22 @@
     "files": [
       "dist/**/*",
       "src/main/**/*",
-      "package.json"
+      "package.json",
+      "!**/node_modules/playwright-core/.local-browsers{,/**/*}",
+      "!**/node_modules/playwright/.local-browsers{,/**/*}"
     ],
     "extraResources": [
       {
         "from": "default-tasks",
         "to": "default-tasks"
+      },
+      {
+        "from": "node_modules/playwright-core/.local-browsers",
+        "to": "pw",
+        "filter": [
+          "**/*"
+        ]
       }
-    ],
-    "asarUnpack": [
-      "node_modules/playwright-core/.local-browsers/**/*",
-      "node_modules/playwright/.local-browsers/**/*"
     ],
     "win": {
       "target": [
