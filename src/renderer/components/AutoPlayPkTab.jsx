@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from 'react';
 import { filOf } from '../i18n-fil';
-import { useGroupedRows, groupRowOf } from './AccountGroups';
+import { useGroupedRows, byAccountOrder } from './AccountGroups';
 import { roleDefs, roleOf, RolePill } from './AccountRoles';
 
 // Auto Play → Maç sayıları (user 2026-12-14). The game lets at most 20 teams of one IP play PK at
@@ -20,6 +20,8 @@ const TEXT = {
     account: 'Hesap', role: 'Rol', count: 'Günlük maç', today: 'Bugün', status: 'Durum', unlimited: 'Sonsuz', inf: '∞',
     st: { playing: 'Oynuyor', queue: 'Sırada', done: 'Bitti', idle: '—' },
     selected: '{n} hesap seçili', bulkValue: 'Maç sayısı', apply: 'Uygula', setUnlimited: 'Sonsuz yap', bulkCustomer: 'Müşteri hesapları toplu girişe dahil edilmez ({n} atlandı).',
+    bulkTitle: 'Toplu değer', bulkSel: 'Seçili hesaplara', bulkRole: 'Bir rolün bütün hesaplarına', roleN: '{n} hesap', clearSel: 'Seçimi temizle',
+    noneSel: 'Tablodan hesap seç; grup satırındaki kutu bütün grubu seçer.', partial: '{done} hesap sonsuz yapıldı; {left} hesaba yer kalmadı (sayıları değişmedi).', doneN: '{n} hesaba uygulandı',
     customerAsk: 'Bu bir müşteri hesabı. Maç sayısı verilsin mi?', lastAsk: 'Bu {max}. sonsuz hesap: diğer hesaplara yer kalmıyor, sonsuzlar öncelikli olur. Devam edilsin mi?',
     tooMany: 'En fazla {max} hesap sonsuz olabilir.', slotsLow: '{count} hesap sonsuz; önce sonsuz sayısını azalt.', saved: 'Kaydedildi',
     howTitle: 'Nasıl çalışır?',
@@ -30,7 +32,7 @@ const TEXT = {
       'Sonsuz hesaplar yerlerini tutar. Kalan yerlerde sayılı hesaplar sırayla oynar: bir hesap maçlarının hepsini bitirir, sonra yer sıradaki hesaba geçer. Rollerin ve sonsuzların sırasını buradan değiştirebilirsin.',
       'Sakat oyuncu, günlük PK limiti ya da durdurma gibi bir sebeple oynayamayan hesap yerini sıradakine bırakır; düzelince yeniden sıraya girer.',
       'Sadece Auto Play\'i başlattığın hesaplar sıraya girer. Sayısı dolmuş hesap giriş yapmadan bekler. Kendi hesaplarımız birbirleriyle eşleşmez: 30 saniyede rakip bulunmazsa açılan maç kapatılır.',
-      'Toplu giriş: hesapları seç, sayıyı yaz ya da Sonsuz yap. Müşteri hesapları toplu girişe dahil edilmez; onlara elle sayı verirken onay istenir.'
+      'Toplu değer: seçili hesaplara ya da bir rolün bütün hesaplarına sayı ya da Sonsuz ver. Grup satırındaki kutu bütün grubu seçer. Sonsuz yapılacak hesaplar yer sayısını aşarsa Hesaplar sırasıyla yer kalanlar sonsuz olur, diğerlerinin sayısı değişmez. Müşteri hesapları toplu girişe dahil edilmez; onlara elle sayı verirken onay istenir.'
     ]
   },
   en: {
@@ -42,6 +44,8 @@ const TEXT = {
     account: 'Account', role: 'Role', count: 'Daily matches', today: 'Today', status: 'Status', unlimited: 'Unlimited', inf: '∞',
     st: { playing: 'Playing', queue: 'In line', done: 'Done', idle: '—' },
     selected: '{n} accounts selected', bulkValue: 'Match count', apply: 'Apply', setUnlimited: 'Make unlimited', bulkCustomer: 'Customer accounts are left out of a bulk set ({n} skipped).',
+    bulkTitle: 'Bulk set', bulkSel: 'Selected accounts', bulkRole: 'Every account of a role', roleN: '{n} accounts', clearSel: 'Clear selection',
+    noneSel: 'Select accounts in the table; the box on a group row selects the whole group.', partial: '{done} accounts made unlimited; no place left for {left} (their counts did not change).', doneN: 'Set on {n} accounts',
     customerAsk: 'This is a customer account. Give it a match count?', lastAsk: 'This is unlimited account {max}: no place is left for the others, the unlimited ones go first. Go on?',
     tooMany: 'At most {max} accounts can be unlimited.', slotsLow: '{count} accounts are unlimited; set fewer first.', saved: 'Saved',
     howTitle: 'How does it work?',
@@ -52,7 +56,7 @@ const TEXT = {
       'Unlimited accounts keep their places. In the places left the counted accounts take turns: one account plays all its matches, then the place goes to the next one. The order of the roles and of the unlimited ones is set here.',
       'An account that cannot play (injured starter, daily PK limit, stopped) gives its place to the next one and gets back in line when it can.',
       'Only the accounts whose Auto Play you started are in line. An account with its count played waits without signing in. Our own accounts never meet: with no opponent in 30 seconds the open match is closed.',
-      'Bulk set: select accounts, type the number or make them unlimited. Customer accounts are left out of a bulk set; giving them a count by hand asks first.'
+      'Bulk set: give the selected accounts, or every account of a role, a number or Unlimited. The box on a group row selects the whole group. When more accounts would be unlimited than there are places, the first ones in the Accounts order with a place left become unlimited and the others keep their counts. Customer accounts are left out of a bulk set; giving them a count by hand asks first.'
     ]
   },
   get fil() { return filOf(this.en); }
@@ -91,6 +95,8 @@ export default function AutoPlayPkTab({ state, lang = 'tr', toast, refresh }) {
   const roleById = useMemo(() => Object.fromEntries(state.accounts.map(a => [a.id, roleOf(a, profile, defs)])), [state.accounts, profile, defs]);
   const [sel, setSel] = useState([]);
   const [bulk, setBulk] = useState('5');
+  const [roleBulk, setRoleBulk] = useState('5');
+  const [bulkRoleId, setBulkRoleId] = useState('');
   const grouped = useGroupedRows('autoplay-pk');
   const holders = new Set(pk.holders || []);
   const waiting = new Set(pk.waiting || []);
@@ -105,15 +111,37 @@ export default function AutoPlayPkTab({ state, lang = 'tr', toast, refresh }) {
     if (value === UNLIMITED && pk.counts?.[id] !== UNLIMITED && unlimitedN + 1 === pk.slots && !window.confirm(fill(x.lastAsk, { max: pk.slots }))) return;
     save([id], value);
   };
-  const setMany = value => {
-    const ids = sel.filter(id => roleById[id] !== 'customer');
-    const skipped = sel.length - ids.length;
+  // bulk set (selected accounts or a whole role): customers left out; Unlimited for more accounts
+  // than there are places → the first ones in the Accounts order with a place left
+  const setMany = async (list, value) => {
+    const ordered = byAccountOrder(state.accounts.filter(a => list.includes(a.id))).map(a => a.id);
+    const ids = ordered.filter(id => roleById[id] !== 'customer');
+    const skipped = ordered.length - ids.length;
     if (skipped) toast(fill(x.bulkCustomer, { n: skipped }), 'info');
     if (!ids.length) return;
-    const after = unlimitedN + ids.filter(id => pk.counts?.[id] !== UNLIMITED).length;
-    if (value === UNLIMITED && after === pk.slots && !window.confirm(fill(x.lastAsk, { max: pk.slots }))) return;
-    save(ids, value);
+    let target = ids;
+    let left = 0;
+    if (value === UNLIMITED) {
+      const already = ids.filter(id => pk.counts?.[id] === UNLIMITED);
+      const add = ids.filter(id => pk.counts?.[id] !== UNLIMITED);
+      const room = Math.max(0, pk.slots - unlimitedN);
+      if (!add.length) return;
+      if (!room) { toast(fill(x.tooMany, { max: pk.slots }), 'error'); return; }
+      const fit = add.slice(0, room);
+      left = add.length - fit.length;
+      target = [...already, ...fit];
+      if (unlimitedN + fit.length === pk.slots && !window.confirm(fill(x.lastAsk, { max: pk.slots }))) return;
+    }
+    try {
+      await api.accounts.pkCounts(target, value);
+      await refresh();
+      toast(left ? fill(x.partial, { done: target.length, left }) : fill(x.doneN, { n: target.length }), left ? 'info' : 'success');
+    } catch (e) { toast(errText(e), 'error'); }
   };
+  const bulkNumber = v => Math.max(0, Math.floor(Number(v) || 0));
+  const bulkRoles = defs.filter(d => d.id !== 'customer');
+  const roleIds = id => state.accounts.filter(a => roleById[a.id] === id).map(a => a.id);
+  const pickedRole = bulkRoleId || bulkRoles[0]?.id || '';
   const config = async patch => { try { await api.accounts.pkConfig(patch); await refresh(); } catch (e) { toast(errText(e), 'error'); } };
   const allRoles = ['main', 'main2', 'side', ...defs.map(d => d.id).filter(id => !['main', 'main2', 'side'].includes(id))];
   const withAll = (list, pool) => [...list.filter(id => pool.includes(id)), ...pool.filter(id => !list.includes(id))];
@@ -121,6 +149,15 @@ export default function AutoPlayPkTab({ state, lang = 'tr', toast, refresh }) {
   const order = withAll(pk.roleOrder || [], allRoles.filter(id => !['main', 'main2'].includes(id)));
   const allSel = state.accounts.length > 0 && sel.length === state.accounts.length;
   const toggle = id => setSel(s => (s.includes(id) ? s.filter(v => v !== id) : [...s, id]));
+  const groupRow = (g, { open, toggle: openToggle }) => {
+    const ids = g.accounts.map(a => a.id);
+    const on = ids.filter(id => sel.includes(id)).length;
+    return <tr key={g.key} className="grp-row">
+      <td className="select-col"><input type="checkbox" checked={on === ids.length} ref={el => { if (el) el.indeterminate = on > 0 && on < ids.length; }} aria-label={g.label}
+        onChange={() => setSel(s => (on === ids.length ? s.filter(id => !ids.includes(id)) : [...new Set([...s, ...ids])]))} /></td>
+      <td className="grp-name" onClick={openToggle} colSpan={5}><i className="grp-arrow">{open ? '▾' : '▸'}</i><b>{g.label}</b> <small className="muted-text">{g.accounts.length}</small></td>
+    </tr>;
+  };
   const statusOf = id => (holders.has(id) ? 'playing' : waiting.has(id) ? ((pk.counts?.[id] !== UNLIMITED && (pk.played?.[id] || 0) >= (pk.counts?.[id] ?? 5)) ? 'done' : 'queue') : 'idle');
 
   return <div className="pk-tab">
@@ -139,13 +176,31 @@ export default function AutoPlayPkTab({ state, lang = 'tr', toast, refresh }) {
         <div><b>{x.order}</b><OrderList ids={order} defs={defs} x={x} onChange={ids => config({ roleOrder: ids })} /><small className="muted-text">{x.orderHint}</small></div>
       </div>
     </div>
-    {sel.length > 0 && <div className="ap-bulk"><b>{fill(x.selected, { n: sel.length })}</b><span className="sp" />
-      <input className="input small" type="number" min="0" style={{ width: 80 }} value={bulk} onChange={e => setBulk(e.target.value)} aria-label={x.bulkValue} />
-      <button className="btn" onClick={() => setMany(Math.max(0, Math.floor(Number(bulk) || 0)))}>{x.apply}</button>
-      <button className="btn" onClick={() => setMany(UNLIMITED)}>{x.setUnlimited}</button></div>}
-    <div className="table-wrap"><table className="table">
+    <div className="panel pk-bulk">
+      <b>{x.bulkTitle}</b>
+      <div className="pk-bulk-row">
+        <span className="pk-bulk-label">{x.bulkSel}</span>
+        <span className={sel.length ? 'pk-bulk-n' : 'muted-text'}>{sel.length ? fill(x.selected, { n: sel.length }) : x.noneSel}</span>
+        {sel.length > 0 && <button className="btn small ghost" onClick={() => setSel([])}>{x.clearSel}</button>}
+        <span className="sp" />
+        <input className="input small" type="number" min="0" style={{ width: 80 }} value={bulk} onChange={e => setBulk(e.target.value)} aria-label={x.bulkValue} />
+        <button className="btn small ghost" disabled={!sel.length} onClick={() => setMany(sel, bulkNumber(bulk))}>{x.apply}</button>
+        <button className="btn small ghost" disabled={!sel.length} onClick={() => setMany(sel, UNLIMITED)}>{x.setUnlimited}</button>
+      </div>
+      <div className="pk-bulk-row">
+        <span className="pk-bulk-label">{x.bulkRole}</span>
+        <select className="input small" value={pickedRole} onChange={e => setBulkRoleId(e.target.value)}>
+          {bulkRoles.map(d => <option key={d.id} value={d.id}>{d.name} · {fill(x.roleN, { n: roleIds(d.id).length })}</option>)}
+        </select>
+        <span className="sp" />
+        <input className="input small" type="number" min="0" style={{ width: 80 }} value={roleBulk} onChange={e => setRoleBulk(e.target.value)} aria-label={x.bulkValue} />
+        <button className="btn small ghost" disabled={!roleIds(pickedRole).length} onClick={() => setMany(roleIds(pickedRole), bulkNumber(roleBulk))}>{x.apply}</button>
+        <button className="btn small ghost" disabled={!roleIds(pickedRole).length} onClick={() => setMany(roleIds(pickedRole), UNLIMITED)}>{x.setUnlimited}</button>
+      </div>
+    </div>
+    <div className="panel table-panel pk-table"><table className="table">
       <thead><tr><th className="select-col"><input type="checkbox" checked={allSel} onChange={() => setSel(allSel ? [] : state.accounts.map(a => a.id))} /></th><th>{x.account}</th><th>{x.role}</th><th>{x.count}</th><th>{x.today}</th><th>{x.status}</th></tr></thead>
-      <tbody>{grouped(state.accounts, a => <Row key={a.id} a={a} def={defs.find(d => d.id === roleById[a.id]) || defs.find(d => d.id === 'side')} count={pk.counts?.[a.id]} played={pk.played?.[a.id] || 0} st={statusOf(a.id)} x={x} checked={sel.includes(a.id)} onCheck={toggle} onSet={setOne} />, groupRowOf(6))}</tbody>
+      <tbody>{grouped(state.accounts, a => <Row key={a.id} a={a} def={defs.find(d => d.id === roleById[a.id]) || defs.find(d => d.id === 'side')} count={pk.counts?.[a.id]} played={pk.played?.[a.id] || 0} st={statusOf(a.id)} x={x} checked={sel.includes(a.id)} onCheck={toggle} onSet={setOne} />, groupRow)}</tbody>
     </table></div>
     <details className="panel how"><summary>{x.howTitle}</summary><ul>{x.how.map((h, i) => <li key={i}>{h}</li>)}</ul></details>
   </div>;

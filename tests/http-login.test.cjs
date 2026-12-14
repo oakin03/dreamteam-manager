@@ -110,7 +110,7 @@ test('saved sessions: reused after one session read, dropped when the game no lo
   const os = require('os'), path = require('path'), fs = require('fs');
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gs-')), 'sessions.dat');
   let logins = 0;
-  const make = check => new GameSessions({ browserService: {}, credentials: { decryptSecret: x => x, encryptSecret: x => x }, savePath: file, retryWaits: [1],
+  const make = check => new GameSessions({ browserService: {}, credentials: { decryptSecret: x => Buffer.from(x, 'base64').toString(), encryptSecret: x => Buffer.from(x).toString('base64') }, savePath: file, retryWaits: [1],
     httpLogin: async () => { logins++; return { userId: 'u1', cookieHeader: 'c=new' }; }, checkSession: check });
   const a = make(async () => null);
   assert.equal((await a.get({ id: 'A', login: 'x', passwordEncrypted: 'p' })).cookieHeader, 'c=new');
@@ -198,4 +198,40 @@ test('GameSocket tells about a "User not authenticated" reply with its cookie', 
     assert.equal(r.success, false);
     assert.deepEqual(heard, ['ck=1']);
   } finally { GameSocket.onAuthLost(null); }
+});
+
+test('Cloudflare: the wait for a token does not count toward the sign in time limit', async () => {
+  const { setTokenSource, httpLogin: login } = require('../src/main/services/http-login.cjs');
+  const res = (data, cookies = []) => ({ status: 200, ok: true, headers: { getSetCookie: () => cookies }, json: async () => data });
+  const fetchImpl = async (url, init = {}) => {
+    if (init.signal?.aborted) throw new Error('The operation was aborted due to timeout');
+    if (url.endsWith('/api/auth/csrf')) return res({ csrfToken: 'tok' });
+    if (url.endsWith('/api/auth/callback/credentials')) return res({ url: '/main' }, ['__Secure-next-auth.session-token=s1; Path=/']);
+    if (url.endsWith('/api/auth/session')) return res({ user: { id: 'u1' } });
+    throw new Error(url);
+  };
+  try {
+    setTokenSource(() => new Promise(r => setTimeout(() => r('good'), 150)));
+    assert.equal((await login('a', 'pw', { fetchImpl, timeoutMs: 50 })).userId, 'u1', 'a token after 150 ms with a 50 ms limit still signs in');
+    setTokenSource(signal => new Promise((r, j) => signal.addEventListener('abort', () => j(new Error('token wait over')))));
+    await assert.rejects(login('a', 'pw', { fetchImpl, timeoutMs: 50, tokenWaitMs: 80 }), /token wait over/);
+  } finally { setTokenSource(null); }
+});
+
+test('sign in line: a job with one account goes before a big one; a Stop ends the wait', async () => {
+  const order = [];
+  let open;
+  const gate = new Promise(r => { open = r; });
+  const g = new GameSessions({ browserService: {}, credentials: { decryptSecret: x => x }, retryWaits: [1],
+    httpLogin: async login => { order.push(login); await gate; return { userId: login, cookieHeader: 'c=' + login }; } });
+  const acc = id => ({ id, login: id, passwordEncrypted: 'p' });
+  const big = Array.from({ length: 30 }, (_, i) => g.get(acc('b' + i), { owner: 'auto-trade' }));
+  const one = g.get(acc('one'), { owner: 'synthesis' });
+  const ac = new AbortController();
+  const stopped = g.get(acc('two'), { owner: 'equipment', signal: ac.signal });
+  ac.abort();
+  await assert.rejects(stopped, e => e.name === 'AbortError', 'Stop ends the wait at once');
+  open();
+  await Promise.all([...big, one]);
+  assert.equal(order.indexOf('one'), 20, 'the first free place after the 20 running goes to the one-account job');
 });

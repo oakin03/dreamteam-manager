@@ -22,6 +22,8 @@ const { httpLogin, checkSession: checkSessionHttp } = require('./http-login.cjs'
 // Saved sessions (Cloudflare on the login, 2026-12-14): every sign in now costs a Turnstile token,
 // so the cookies are kept on disk (encrypted) and an app start reuses them after one session read
 const SAVE_DELAY_MS = 5000;
+function abortError() { const e = new Error('Aborted'); e.name = 'AbortError'; return e; }
+const FEW_WAITING = 3; // a job with fewer sign ins waiting than this goes first
 const SAVED_MAX_AGE_MS = 20 * 24 * 60 * 60 * 1000;
 // a session in use is read again once a day (user 2026-12-14: "oturum düşerse nereden bilecek"):
 // the game moves its 30-day expiry forward, a session it no longer knows is dropped and that
@@ -47,6 +49,9 @@ class GameSessions {
     this.httpLogin = login;
     this.checkSession = checkSession;
     this.savePath = savePath;
+    // the key first: read before it, the encrypted file did not parse and every start signed
+    // every account in again (user 2026-12-14: 135 saved sessions, none used after a restart)
+    this.credentials = credentials;
     this.saved = this._loadSaved(); // accountId -> { userId, cookieHeader, at }
     this.saveTimer = null;
     this.checkedAt = new Map(); // accountId -> when the game last confirmed the session
@@ -83,12 +88,29 @@ class GameSessions {
   }
 
   // An HTTP sign in place; the slot is handed straight to the next waiter (user's jobs first).
+  // A job with few accounts waiting (one account's synthesis, a click on one row) goes before the
+  // big ones (user 2026-12-14: a customer's synthesis waited behind ~180 sign ins of other jobs,
+  // ~9 min, every sign in costs a Cloudflare token now)
   async _httpSlot(accountId, low) {
     if (this.httpActive < HTTP_CONCURRENCY) { this.httpActive++; return; }
     await new Promise(resolve => {
-      const w = { resolve, accountId };
-      if (low) { this.httpQueue.low.push(w); this.httpWaiter.set(accountId, w); } else this.httpQueue.high.push(w);
+      const owner = this.ownerOf?.get(accountId) || '';
+      const w = { resolve, accountId, owner };
+      if (low) { this.httpQueue.low.push(w); this.httpWaiter.set(accountId, w); return; }
+      this._enqueueHigh(w);
     });
+  }
+
+  _enqueueHigh(w) {
+    const q = this.httpQueue.high;
+    // how many sign ins this job has under way (running or in line), not only the queued ones
+    let same = 0;
+    for (const id of this.pending.keys()) if (this.ownerOf?.get(id) === w.owner) same++;
+    if (w.owner && same < FEW_WAITING) {
+      w.few = true;
+      const at = q.findIndex(x => !x.few);
+      q.splice(at < 0 ? q.length : at, 0, w);
+    } else q.push(w);
   }
 
   _httpRelease() {
@@ -103,7 +125,7 @@ class GameSessions {
     const w = this.httpWaiter.get(accountId);
     if (!w) return;
     const i = this.httpQueue.low.indexOf(w);
-    if (i >= 0) { this.httpQueue.low.splice(i, 1); this.httpQueue.high.push(w); }
+    if (i >= 0) { this.httpQueue.low.splice(i, 1); w.owner = this.ownerOf?.get(accountId) || w.owner; this._enqueueHigh(w); }
     this.httpWaiter.delete(accountId);
   }
 
@@ -260,9 +282,21 @@ class GameSessions {
   }
 
   // { userId, cookieHeader } for the account; `log(level, message)` receives login steps.
-  async get(account, { log = () => {}, owner = 'session' } = {}) {
+  // `signal`: the caller stops waiting (a Stop while the sign in is still in line); the sign in
+  // itself goes on and its session is kept for the next request
+  async get(account, { log = () => {}, owner = 'session', signal = null } = {}) {
+    if (signal) {
+      if (signal.aborted) throw abortError();
+      const p = this.get(account, { log, owner });
+      return new Promise((resolve, reject) => {
+        const onAbort = () => reject(abortError());
+        signal.addEventListener('abort', onAbort, { once: true });
+        p.then(v => { signal.removeEventListener('abort', onAbort); resolve(v); }, e => { signal.removeEventListener('abort', onAbort); reject(e); });
+      });
+    }
     const cached = this.cache.get(account.id);
     if (cached) return cached;
+    if (!this.pending.has(account.id) || !BACKGROUND.has(owner)) (this.ownerOf ||= new Map()).set(account.id, owner);
     const low = BACKGROUND.has(owner);
     if (this.pending.has(account.id)) {
       if (!low) this._boost(account.id);

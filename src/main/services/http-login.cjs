@@ -15,15 +15,18 @@ async function turnstileToken(signal) { return tokenSource ? tokenSource(signal)
 // the callback's answer: { url: '…/api/auth/error?error=Security%20check%20failed…' } when refused
 function securityRefused(body) { return /security\s*check/i.test(decodeURIComponent(String(body?.url || body?.error || ''))); }
 
-async function httpLogin(email, password, { fetchImpl = (...a) => fetch(...a), signal = null, timeoutMs = 20000 } = {}) {
+async function httpLogin(email, password, { fetchImpl = (...a) => fetch(...a), signal = null, timeoutMs = 20000, tokenWaitMs = 5 * 60 * 1000 } = {}) {
   const jar = {};
   const keep = r => {
     const list = typeof r.headers?.getSetCookie === 'function' ? r.headers.getSetCookie() : [];
     for (const c of list) { const kv = c.split(';')[0]; const i = kv.indexOf('='); if (i > 0) jar[kv.slice(0, i)] = kv.slice(i + 1); }
   };
   const cookie = () => Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ');
-  const timer = AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : null;
-  const sig = signal && timer && AbortSignal.any ? AbortSignal.any([signal, timer]) : signal || timer;
+  // the time limit covers the game's answers, not the wait in the Cloudflare line (user 2026-12-14:
+  // 20 sign-ins at once waited ~50 s for a token at ~0.4 token/s, hit the 20 s limit and started
+  // over, ~45 failures a minute): one limit before the token, a new one after it
+  const limit = ms => { const timer = AbortSignal.timeout ? AbortSignal.timeout(ms) : null; return signal && timer && AbortSignal.any ? AbortSignal.any([signal, timer]) : signal || timer; };
+  let sig = limit(timeoutMs);
   // a busy game (429 / 5xx) is not a refusal: the caller tries again instead of opening Chromium
   const busy = (r, step) => { if (r?.status === 429 || r?.status >= 500) { const e = new Error(`sign in: game busy (${step} ${r.status})`); e.transient = true; throw e; } };
   let r = await fetchImpl(`${GAME}/api/auth/csrf`, { headers: { cookie: cookie() }, signal: sig });
@@ -31,7 +34,8 @@ async function httpLogin(email, password, { fetchImpl = (...a) => fetch(...a), s
   keep(r);
   const csrfToken = (await r.json())?.csrfToken;
   if (!csrfToken) throw new Error('sign in: no csrf token');
-  const token = await turnstileToken(sig);
+  const token = await turnstileToken(limit(tokenWaitMs));
+  sig = limit(timeoutMs);
   r = await fetchImpl(`${GAME}/api/auth/callback/credentials`, {
     method: 'POST', redirect: 'manual', signal: sig,
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', cookie: cookie() },

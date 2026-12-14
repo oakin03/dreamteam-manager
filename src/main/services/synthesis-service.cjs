@@ -162,7 +162,7 @@ class SynthesisService {
   }
 
   async _run(account, signal) {
-    const session = await this.sessions.get(account, { owner: 'synthesis' });
+    const session = await this.sessions.get(account, { owner: 'synthesis', signal });
     this.userId = session.userId;
     this._session = session;
     await this._connect(signal);
