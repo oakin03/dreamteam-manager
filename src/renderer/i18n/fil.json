@@ -4992,5 +4992,17 @@
  "Set on {n} accounts": "Naitakda sa {n} account",
  "Bulk set: give the selected accounts, or every account of a role, a number or Unlimited. The box on a group row selects the whole group. When more accounts would be unlimited than there are places, the first ones in the Accounts order with a place left become unlimited and the others keep their counts. Customer accounts are left out of a bulk set; giving them a count by hand asks first.": "Maramihang pagtakda: bigyan ang mga napiling account, o lahat ng account ng isang role, ng bilang o Walang limitasyon. Pinipili ng kahon sa hanay ng grupo ang buong grupo. Kapag mas marami ang magiging walang limitasyon kaysa sa mga puwesto, ang mga nauna sa pagkakasunod ng Accounts na may natitirang puwesto ang magiging walang limitasyon at hindi magbabago ang bilang ng iba. Hindi kasama ang mga customer account sa maramihang pagtakda; nagtatanong muna kapag binigyan sila ng bilang nang mano-mano.",
   "The game did not answer ({error}) · Auto Trade continues from the same place in 30 s": "Hindi sumagot ang laro ({error}) · itutuloy ng Auto Trade mula sa parehong lugar pagkalipas ng 30 s",
-  "Done for today": "Tapos na ngayong araw"
+  "Done for today": "Tapos na ngayong araw",
+  "Waiting for the last match": "Hinihintay ang huling match",
+  "Finding a Friendly": "Naghahanap ng Friendly",
+  "Friendly · waiting for a rival": "Friendly · hinihintay ang kalaban",
+  "Playing Friendly{opponent}": "Naglalaro ng Friendly{opponent}",
+  "Finding a Group party": "Naghahanap ng Group party",
+  "Group · waiting for the match": "Group · hinihintay ang match",
+  "Party {count}/{max}": "Party {count}/{max}",
+  "Party full · waiting for a rival": "Puno ang party · hinihintay ang kalaban",
+  "Playing Group": "Naglalaro ng Group",
+  "Leaving the party": "Aalis sa party",
+  "Collecting rewards": "Kinokolekta ang mga reward",
+  "Secret Arena next": "Susunod ang Secret Arena"
 }

@@ -987,6 +987,7 @@ td.good-text b,td.bad-text b{font-weight:800}
 .ap-page td.actions .ap-ib span{display:none}
 .ap-page td.actions .ap-ib+.ap-ib{margin-left:4px}
 .ap-page .ap-live{max-width:170px}
+.ap-page .ap-status>.pill,.ap-page .daily-cell .pill{display:inline-block;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:23px;vertical-align:middle}.ap-page .ap-status>.pill i,.ap-page .daily-cell .pill i{display:inline-block;margin-right:6px;vertical-align:middle}.ap-page .ap-live{max-width:150px}
 .ap-page th,.ap-page td.num{white-space:nowrap}
 .ap-plan-resume{white-space:nowrap}
 .page.ap-page>.panel.table-panel{overflow-x:auto!important;width:auto!important;min-width:0!important}
