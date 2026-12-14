@@ -16,6 +16,8 @@ async function walk(dir) {
     if (e.isDirectory()) { if (e.name === 'node_modules') continue; await walk(p); continue; }
     const ext = path.extname(e.name);
     if (ext !== '.cjs' && ext !== '.js') continue;
+    // functions sent into browser pages: their source must stay (src/main/services/page-scripts.cjs)
+    if (e.name === 'page-scripts.cjs') continue;
     const base = e.name.slice(0, -ext.length);
     const out = path.join(dir, base + '.jsc');
     await bytenode.compileFile({ filename: p, output: out });

@@ -9,6 +9,7 @@ const GAME = 'https://www.dreamteamph.com';
 // and the game refuses a sign in without one ("Security check failed"). A token can only be made
 // by the widget in a real browser page, so main.cjs sets a source (TurnstileFarm: hidden windows
 // on the login page) and every HTTP sign in takes one fresh token. No source: no token is sent.
+const { turnstileValue, turnstileReset } = require('./page-scripts.cjs');
 let tokenSource = null;
 function setTokenSource(fn) { tokenSource = typeof fn === 'function' ? fn : null; }
 async function turnstileToken(signal) { return tokenSource ? tokenSource(signal) : ''; }
@@ -194,6 +195,14 @@ class TurnstileFarm {
 
   _failAll(error) { for (const w of this.waiters.splice(0)) w.reject(error); }
 
+  // the token could not be read from the page: written once a minute (it was swallowed before)
+  _readFailed(error) {
+    const now = Date.now();
+    if (now - (this.readFailAt || 0) < 60000) return;
+    this.readFailAt = now;
+    this.log('warning', `Cloudflare check: the token could not be read (${String(error?.message || error).slice(0, 120)})`);
+  }
+
   _openTab() {
     this.opening++;
     if (!this.browser) this.browser = this.open();
@@ -223,11 +232,11 @@ class TurnstileFarm {
     let fronted = false;
     while (this.browser === browser && !page.isClosed?.()) {
       if (!this.waiters.length && this.ready.length >= this.size) { await sleep(500); since = Date.now(); continue; }
-      const value = await page.evaluate(() => (document.querySelector('input[name="cf-turnstile-response"]') || {}).value || '').catch(() => '');
+      const value = await page.evaluate(turnstileValue).catch(error => { this._readFailed(error); return ''; });
       if (value && value !== last) {
         last = value; since = Date.now(); fronted = false;
         this._give(value);
-        await page.evaluate(() => { if (window.turnstile) window.turnstile.reset(); }).catch(() => {});
+        await page.evaluate(turnstileReset).catch(() => {});
         continue;
       }
       const waited = Date.now() - since;

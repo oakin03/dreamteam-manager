@@ -25,6 +25,7 @@ const MAIN = [
   'src/main/services/account-profile-service.cjs',
   'src/main/services/game-sessions.cjs',
   'src/main/services/http-login.cjs',
+  'src/main/services/page-scripts.cjs',
   'src/main/services/game-socket.cjs',
   'src/main/services/customer-guard.cjs',
   'src/main/services/sio.cjs',

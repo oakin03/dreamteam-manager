@@ -32,7 +32,7 @@ const MAIN = [
     'daily-routine-service', 'daily-slot-service', 'daily-summary', 'data-cleanup', 'friend-network', 'game-events', 'game-health',
     'game-sessions', 'game-socket', 'customer-guard', 'goup-service', 'http-login', 'injury-guard', 'injury-service', 'license', 'market-pages', 'market-service', 'match-control',
     'match-start-gate', 'office-service', 'ots-service', 'owned-swap', 'buy-service', 'end-time', 'equipment-service',
-    'pk-gate', 'players-service', 'scout-hunter', 'scout-service', 'skills-service', 'trade-game-client', 'trade-pricing', 'trade-rules', 'prop-service', 'proving-service', 'pvp-service', 'quiz-service', 'run-summary', 'scheduler',
+    'page-scripts', 'pk-gate', 'players-service', 'scout-hunter', 'scout-service', 'skills-service', 'trade-game-client', 'trade-pricing', 'trade-rules', 'prop-service', 'proving-service', 'pvp-service', 'quiz-service', 'run-summary', 'scheduler',
     'secret-arena-service', 'signup-service', 'sio', 'store', 'synthesis-rules', 'synthesis-service', 'task-engine', 'task-registry',
     'tournament-level-service', 'tournament-live', 'tournament-service', 'tower-service', 'wide'].map(S)
 ];

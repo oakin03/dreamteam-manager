@@ -1533,7 +1533,7 @@ function initServices() {
   activate = new ActivateService({ store, activity, sessions: gameSessions, cards, onChanged: emitState });
   customerCards = createCustomerCards({ store, activity, sessions: gameSessions, customerIds: () => customerGuard.snapshot().ids, onChanged: emitState }); // @strip(pro,basic,match)
   tower = new TowerService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
-  buy = new BuyService({ store, activity, gameHealth, sessions: gameSessions, accountProfile, onChanged: emitState, onAttention: autoTradeAttention, /* Auto Buy no longer updates the Trading Hall (user 2026-12-04); only a buy from the hall's own table removes that listing */ onBought: (ticketId, source) => { if (source === 'hall') trading.removeTicket(ticketId); }, pauseAccount: pauseAccountForBuy });
+  buy = new BuyService({ store, activity, gameHealth, sessions: gameSessions, accountProfile, onChanged: emitState, onAttention: autoTradeAttention, /* Auto Buy no longer updates the Trading Hall (user 2026-12-04); only a buy from the hall's own table removes that listing */ onBought: (ticketId, source) => { if (source === 'hall') trading?.removeTicket(ticketId); }, pauseAccount: pauseAccountForBuy });
   // @strip-begin(basic)
   // Scout Avcısı: its own friend connections (Auto Trade keeps its own), Auto Trade's pricing, the
   // bought table of Auto Buy; an account Auto Trade uses or whose Auto Play is in the browser is left alone
@@ -2562,10 +2562,15 @@ async function shutdownServices() {
     () => scout.shutdown(),
     () => browserService.closeAll()
   ];
+  // a step that does not end (a match, a socket that never answers) may not hold up the rest: the
+  // Chromium windows are closed last (user 2026-12-14: they stayed open after the app was closed,
+  // kept the install folder's files locked and the setup said the app "cannot be closed")
   for (const step of steps) {
-    try { await step(); } catch (error) { console.warn('[shutdown]', error?.message || error); }
+    try { await Promise.race([Promise.resolve().then(step), new Promise(r => { const t = setTimeout(r, SHUTDOWN_STEP_MS); t.unref?.(); })]); }
+    catch (error) { console.warn('[shutdown]', error?.message || error); }
   }
 }
+const SHUTDOWN_STEP_MS = 5000;
 
 // Factory reset: everything back to a fresh install — settings, saved data, logs,
 // browser logins. Saved accounts/passwords are kept when asked (default). The app
@@ -2592,6 +2597,8 @@ async function factoryReset({ keepPasswords = true } = {}) {
 app.on('before-quit', async (event) => {
   if (!engine || app.__closingTasks) return;
   event.preventDefault(); app.__closingTasks = true;
+  // whatever still waits, the app is gone after 30 s (no process left without a window)
+  setTimeout(() => { try { browserService?.closeAll(); turnstileFarm?.close(); } catch {} app.exit(0); }, 30000);
   try {
     try { store?.flush(); } catch {}
     try { gameSessions?.flush(); turnstileFarm?.close(); pkGate?.flush(); } catch {}

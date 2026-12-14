@@ -3,7 +3,8 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { app } = require('electron');
 const { ensureDir } = require('./store.cjs');
-const { readStadiumTelemetry, parseUserBasicInfo } = require('./account-profile-service.cjs');
+const { parseUserBasicInfo } = require('./account-profile-service.cjs');
+const { readStadiumTelemetry, readSession, turnstileFilled, clickElement } = require('./page-scripts.cjs');
 
 if (app.isPackaged) {
   const bundled = path.join(process.resourcesPath, 'app.asar.unpacked', 'node_modules', 'playwright-core', '.local-browsers');
@@ -271,18 +272,7 @@ class BrowserService {
 
   async sessionData(page) {
     if (!/dreamteamph\.com/i.test(page.url())) return null;
-    return page.evaluate(async () => {
-      for (const endpoint of ['/api/auth/session', '/api/session']) {
-        try {
-          const response = await fetch(endpoint, { credentials: 'include', cache: 'no-store' });
-          if (response.ok) {
-            const json = await response.json();
-            if (json?.user?.id) return json;
-          }
-        } catch {}
-      }
-      return null;
-    }).catch(() => null);
+    return page.evaluate(readSession).catch(() => null);
   }
 
   async loadingState(page) {
@@ -433,10 +423,7 @@ class BrowserService {
     await button.waitFor({ state: 'visible', timeout: 30000 });
     // Cloudflare Turnstile on the login page (2026-12-14): the game refuses the sign in without its
     // token ("Security check failed"), so the click waits until the widget has filled its hidden field
-    const tsOk = await page.waitForFunction(() => {
-      const field = document.querySelector('input[name="cf-turnstile-response"]');
-      return Boolean(field && field.value);
-    }, null, { timeout: 60000, polling: 500 }).then(h => h.jsonValue()).catch(() => null);
+    const tsOk = await page.waitForFunction(turnstileFilled, null, { timeout: 60000, polling: 500 }).then(h => h.jsonValue()).catch(() => null);
     if (!tsOk) log('warning', 'Cloudflare security check did not finish in 60 s · trying to sign in anyway');
     log('info', 'Signing in…');
     // the login page's cover picture can lie over the button in a narrow window (2026-11-20: Go-up on
@@ -445,7 +432,7 @@ class BrowserService {
     catch (error) {
       log('warning', 'ENTER THE GAME is covered · clicking it directly');
       const ok = await button.click({ force: true, timeout: 5000 }).then(() => true).catch(() => false)
-        || await button.evaluate(el => { el.click(); return true; }).catch(() => false);
+        || await button.evaluate(clickElement).catch(() => false);
       if (!ok) await page.locator('input[type="password"]').first().press('Enter');
     }
     await this.waitForMain(page, { timeoutMs: 180000, log });
