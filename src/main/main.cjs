@@ -1425,6 +1425,7 @@ function initServices() {
   dailyRoutine.pkGate = pkGate; // Friendly / Group Match refused for the IP limit wait for a place
   engine = new TaskEngine({
     gameHealth,
+    sessions: gameSessions,
     // Quick Play search queue: the other accounts one at a time (never paired with each other);
     // Dummy accounts search whenever they are ready (user 2026-11-25)
     // one Quick Play search at a time for every account: two of ours never meet (user 2026-12-14)

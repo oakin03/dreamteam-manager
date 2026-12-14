@@ -235,3 +235,14 @@ test('sign in line: a job with one account goes before a big one; a Stop ends th
   await Promise.all([...big, one]);
   assert.equal(order.indexOf('one'), 20, 'the first free place after the 20 running goes to the one-account job');
 });
+
+test('Auto Play signs in through the shared sessions (a saved one is reused); "not logged in" takes a fresh one', async () => {
+  const { TaskEngine } = require('../src/main/services/task-engine.cjs');
+  const calls = [];
+  const sessions = { get: async (a, o) => { calls.push(['get', a.id, o.owner]); return { userId: 'u', cookieHeader: 'c=1' }; }, invalidate: id => calls.push(['invalidate', id]) };
+  const engine = new TaskEngine({ store: { getSettings: () => ({}), getAccounts: () => [] }, credentials: { decryptSecret: x => x }, registry: {}, browserService: {}, activity: { add() {} }, sessions });
+  const rt = engine.buildRuntime({ id: 'A', name: 'A', login: 'a', passwordEncrypted: 'p' }, { id: 'task1-quick-play', name: 'Quick Play' }, {}, new AbortController().signal);
+  assert.equal((await rt.httpLogin()).cookieHeader, 'c=1');
+  await rt.httpLogin({ fresh: true });
+  assert.deepEqual(calls, [['get', 'A', 'autoplay'], ['invalidate', 'A'], ['get', 'A', 'autoplay']]);
+});

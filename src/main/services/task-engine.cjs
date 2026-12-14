@@ -28,9 +28,10 @@ function sleep(ms, signal) {
 const STOP_WAIT_MS = 10000; // a Stop waits this long for the task to end, then counts it as stopped
 
 class TaskEngine {
-  constructor({ store, credentials, registry, browserService, activity, onChanged, beforeRun = null, beforeRunNextAt = null, gameHealth = null, capWait = null, laneOf = null, pkGate = null }) {
+  constructor({ store, credentials, registry, browserService, activity, onChanged, beforeRun = null, beforeRunNextAt = null, gameHealth = null, capWait = null, laneOf = null, pkGate = null, sessions = null }) {
     // PK places (pk-gate.cjs, 2026-12-14): Quick Play waits for a place and counts its daily matches
     this.pkGate = pkGate;
+    this.sessions = sessions;
     // accountId → its Quick Play search queue ('main' unless told otherwise; see _matchTurn)
     this.laneOf = laneOf || (() => 'main');
     this.matchChains = new Map();
@@ -205,7 +206,14 @@ class TaskEngine {
         create: (url, options) => io(url, options)
       },
       // sign in over HTTP (no Chromium); the plugin falls back to the browser if it fails
-      httpLogin: () => httpLogin(account.login, this.credentials.decryptSecret(account.passwordEncrypted), { signal }),
+      // through the shared sessions (user 2026-12-14: Auto Play signed in on its own every time, a
+      // Cloudflare token each, also at every PK turn, while 1147 sessions were saved); `fresh`:
+      // the game said "not logged in" — the kept session is dropped and a new one taken
+      httpLogin: async ({ fresh = false } = {}) => {
+        if (!this.sessions) return httpLogin(account.login, this.credentials.decryptSecret(account.passwordEncrypted), { signal });
+        if (fresh) this.sessions.invalidate(account.id);
+        return this.sessions.get(account, { owner: 'autoplay', signal });
+      },
       // Quick Play: one account's search at a time (see _matchTurn) and the user ids of
       // all accounts, to see when the opponent is one of them.
       matchTurn: fn => this._matchTurn(fn, signal, this.laneOf(account.id)),

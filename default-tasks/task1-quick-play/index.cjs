@@ -539,7 +539,7 @@ async function runLoop(ctx, prepared) {
       // over HTTP only: with every account refused at once a Chromium fallback each would be a storm
       try {
         if (ctx.httpLogin) {
-          const auth = await ctx.httpLogin();
+          const auth = await ctx.httpLogin({ fresh: true });
           const socket = await openSocket(ctx, auth);
           await disposePrepared(prepared);
           for (const k of ['session', 'owner', 'accountId', 'browserRelease', 'button']) delete prepared[k];
