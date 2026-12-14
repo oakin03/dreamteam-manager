@@ -12,7 +12,7 @@ const KEEP_DAYS = 30;
 // counts from logs/YYYY-MM-DD.tally.json), never listed or archived.
 const TALLY_ONLY = new Set([
   'qp.own',                                             // Quick Play paired with one of our accounts
-  'qp.noOpponent', 'qp.countDone',                      // Quick Play: no opponent in 30 s (match closed), daily count played
+  'qp.noOpponent', 'qp.countDone', 'qp.ipLimit',        // Quick Play: no opponent in 30 s (match closed), daily count played, IP PK limit full
   'eq.enhanced', 'eq.enhanceFailed',                    // every enhance step (eq.enhanceDone stays)
   'rt.timeout', 'rt.strategy', 'rt.sub', 'rt.attached', // rotation details (rt.done stays)
   'gu.queued', 'gu.matchStarted',                       // Go-up steps (gu.matchDone stays)

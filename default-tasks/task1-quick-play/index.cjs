@@ -290,12 +290,11 @@ async function doSocketAction(ctx, prepared) {
     return false;
   }
 
-  // the game's 20-teams-per-IP PK limit (patch 2026-12-14): its text was not seen yet, so a refusal
-  // that names the IP is written with its own code (the user decides from it whether the limit is real)
-  if (/\bIP\b|same (network|internet)|too many teams/i.test(reason)) {
-    ctx.log('warning', `Quick Play refused by the IP limit: ${reason}`, { code: 'ap.ipLimit', params: { reason } });
-    return false;
-  }
+  // the game's 20-teams-per-IP PK limit (patch 2026-12-14), live text 2026-12-14: "# teams from your
+  // network are already in PK matches. Please try again when one of them finishes." Teams of our IP
+  // that are not in Auto Play's line (Friendly / Group Match of the daily routine, a match that is
+  // still ending) fill it: the account keeps its place and asks again a little later (counted only)
+  if (/from your network|already in PK matches|\bIP\b|same (network|internet)|too many teams/i.test(reason)) return 'ipLimit';
   ctx.log('warning', `Quick Play was not started: ${reason}`);
   return false;
 }
@@ -459,6 +458,7 @@ async function runLoop(ctx, prepared) {
   let browserFailures = 0;
   let capTries = 0;
   let reloginTries = 0;
+  let ipTries = 0; // IP PK limit refusals in a row: the next ask waits longer (20 s … 2 min)
   while (!ctx.signal.aborted) {
     if (ctx.gameHealth?.isDown()) { await waitForGame(); continue; }
     let success = false;
@@ -552,6 +552,14 @@ async function runLoop(ctx, prepared) {
     }
     if (success && success !== 'relogin' && reloginTries) { reloginTries = 0; }
     if (success && success !== 'relogin') prepared.reRegistered = false;
+    if (success === 'ipLimit') {
+      ipTries += 1;
+      ctx.log('warning', 'Quick Play refused: the IP\'s PK limit is full · asked again shortly', { tally: 'qp.ipLimit' });
+      ctx.setState({ message: 'IP PK limit full · waiting for a match of the network to end' });
+      await ctx.sleep(Math.min(120000, 20000 * ipTries) + Math.floor(Math.random() * 10000));
+      continue;
+    }
+    if (success === true) ipTries = 0;
     if (success === 'inMatch') {
       ctx.setState({ message: 'Waiting for the running match to end' });
       await waitMatchEnd(ctx, prepared);
@@ -573,6 +581,14 @@ async function runLoop(ctx, prepared) {
     if (success) { browserFailures = 0; if (capTries) { ctx.log('success', 'Back under the salary cap · Quick Play continues.'); capTries = 0; } }
     // one more match of the account's daily count; the last one ends its turn (the place goes on)
     if (success === true && ctx.pk && ctx.pk.played() <= 0) {
+      // the place is given back when that last match is over, not when it starts (user 2026-12-14: the
+      // next account started while it was still played, the IP had 21 teams in PK and the game refused
+      // the unlimited priority accounts "# teams from your network are already in PK matches")
+      if (prepared.mode === 'socket' && prepared.socket) {
+        ctx.setState({ message: 'Last match of the day · the PK place goes on when it ends', nextActionAt: null });
+        await ctx.sleep(30000);
+        await waitMatchEnd(ctx, prepared).catch(error => { if (error?.name === 'AbortError') throw error; });
+      }
       ctx.log('info', 'Daily match count played · the PK place goes to the next account', { tally: 'qp.countDone' });
       return 'pkDone';
     }

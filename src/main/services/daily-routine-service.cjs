@@ -295,7 +295,7 @@ class DailyRoutineService {
       ];
       // Friendly / Group Match refused for the game's IP limit (user 2026-12-14): it waits for a PK
       // place like Quick Play and is played again (the text of that refusal was not seen yet)
-      const IP_LIMIT = /\bIP\b|same (network|internet)|too many teams/i;
+      const IP_LIMIT = /from your network|already in PK matches|\bIP\b|same (network|internet)|too many teams/i;
       const viaPk = async run => {
         try {
           const r = await run();

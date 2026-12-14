@@ -46,6 +46,11 @@ const SIDE_ONLY_PARALLEL = 10;
 // Below this main cannot take even one cheap player: the run stops (user 2026-11-07: sides kept
 // buying for an hour while main had 9 TK; the players waited on them, over the salary cap).
 const MAIN_TK_FLOOR = 50;
+// a request the game did not answer: the run goes on after NO_REPLY_WAIT_MS; NO_REPLY_MAX of them within
+// NO_REPLY_WINDOW_MS stop it
+const NO_REPLY_WAIT_MS = 30 * 1000;
+const NO_REPLY_MAX = 5;
+const NO_REPLY_WINDOW_MS = 10 * 60 * 1000;
 // A Hazırlık (bench decisions only) is remembered this long for the next start.
 const PREP_VALID_MS = 60 * 60 * 1000;
 // Rough durations of the wrap-up steps (live 2026-11-07), for the countdown.
@@ -611,6 +616,22 @@ class AutoTradeEngine {
       // they miss tournaments (user 2026-11-06). Not when the game itself is unreachable.
       // Another task (a buy in Trading Hall…) continues the run in a moment: only the listing,
       // the cheap players wait for it (user 2026-11-08: a buy waited 4 minutes for 50 trades).
+      // One request the busy game did not answer ("No reply to CallBackFreeAgent.", 3 runs ended so
+      // on 2026-12-14): not a failure of the run. It goes on from the same place in 30 s by itself;
+      // only the fifth one within 10 minutes stops it like before.
+      const noReply = error?.name !== 'AbortError' && /^No reply to /.test(String(error?.message || ''));
+      if (noReply) {
+        const recent = (this._noReplies || []).filter(t => this.now() - t < NO_REPLY_WINDOW_MS);
+        this._noReplies = [...recent, this.now()];
+        if (this._noReplies.length < NO_REPLY_MAX) {
+          this.state.status = 'waitingGame';
+          this.state.step = 'waitingGame';
+          this._log('warning', 'at2.noReply', { error: error.message }, `The game did not answer (${error.message}) · Auto Trade continues from the same place in 30 s`);
+          const t = setTimeout(() => { if (mine() && this.state?.status === 'waitingGame' && !this.controller) { try { this.continue(); } catch {} } }, NO_REPLY_WAIT_MS);
+          t.unref?.();
+          return;
+        }
+      }
       if (!(this.gameHealth && isNetError(error))) await this._wrapUp(error?.name === 'AbortError' && this.state.stoppedBy === 'task' ? 'task' : 'stop');
       if (error?.name === 'AbortError') {
         this.state.status = 'stopped';

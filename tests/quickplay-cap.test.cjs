@@ -83,3 +83,66 @@ test('quick play: an injured starter the guard swapped / healed → no stop, it 
   assert.deepEqual(h.alerts, []);
   assert.equal(h.reports.length, 1);
 });
+
+// The game's IP PK limit (live text 2026-12-14): the account keeps its place, waits a little and
+// asks again; only counted, never an error line.
+test('quick play: "teams from your network are already in PK matches" → waits and asks again (counted only)', async () => {
+  const controller = new AbortController();
+  const logs = [], sleeps = [];
+  let quickPlays = 0;
+  const socket = {
+    connected: true,
+    timeout: () => ({
+      emit: (event, payload, cb) => setTimeout(() => {
+        if (event === 'quickPlay') { quickPlays++; return cb(null, quickPlays <= 2 ? { success: false, error: '# teams from your network are already in PK matches. Please try again when one of them finishes.' } : { success: true }); }
+        cb(null, { success: true, match: { status: 'started', host: 'u1', opponent: 'o1', opponentName: 'Opp' } });
+      }, 1)
+    })
+  };
+  const abort = () => { const e = new Error('Aborted'); e.name = 'AbortError'; return e; };
+  const ctx = {
+    signal: controller.signal, config: {}, log: (level, message, opts) => logs.push({ level, message, opts }), alert() {},
+    setState() {}, ownUserIds: () => new Set(),
+    sleep: async ms => { sleeps.push(ms); if (quickPlays >= 3) { controller.abort(); throw abort(); } }
+  };
+  await assert.rejects(run(ctx, { mode: 'socket', socket, userId: 'u1' }), e => e.name === 'AbortError');
+  assert.equal(quickPlays, 3);
+  const ip = logs.filter(l => /IP's PK limit/.test(l.message));
+  assert.equal(ip.length, 2);
+  assert.ok(ip.every(l => l.opts?.tally === 'qp.ipLimit'));
+  assert.ok(sleeps[0] >= 20000 && sleeps[1] >= 40000);
+  assert.ok(!logs.some(l => /was not started/.test(l.message)));
+});
+
+// The last match of an account's daily count (user 2026-12-14): the PK place is given back when that
+// match is over, not when it starts (the next account made the IP's 21st team in PK).
+test('quick play: last counted match → the place is kept until the match ends', async () => {
+  const controller = new AbortController();
+  const events = [];
+  let activeChecks = 0, left = 1;
+  const socket = {
+    connected: true,
+    timeout: () => ({
+      emit: (event, payload, cb) => setTimeout(() => {
+        if (event === 'quickPlay') { events.push('play'); return cb(null, { success: true }); }
+        if (event === 'getUserActiveMatch') { activeChecks++; events.push('check'); return cb(null, { success: true, match: activeChecks < 3 ? { id: 1, status: 'started' } : null }); }
+        cb(null, { success: true, match: { status: 'started', host: 'u1', opponent: 'o1', opponentName: 'Opp' } });
+      }, 1)
+    })
+  };
+  const abort = () => { const e = new Error('Aborted'); e.name = 'AbortError'; return e; };
+  const ctx = {
+    signal: controller.signal, config: {}, log() {}, alert() {}, setState() {}, ownUserIds: () => new Set(),
+    sleep: async () => {},
+    pk: {
+      acquire: async () => { if (events.includes('release')) { controller.abort(); throw abort(); } events.push('acquire'); },
+      release: () => events.push('release'),
+      played: () => { left -= 1; return left; },
+      busy: () => false
+    }
+  };
+  await assert.rejects(run(ctx, { mode: 'socket', socket, userId: 'u1' }), e => e.name === 'AbortError');
+  assert.deepEqual(events.filter(e => e !== 'check'), ['acquire', 'play', 'release']);
+  assert.equal(activeChecks, 3);
+  assert.ok(events.lastIndexOf('check') < events.indexOf('release'));
+});
