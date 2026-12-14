@@ -1342,3 +1342,12 @@ tr.b3-broken td{background:color-mix(in srgb, var(--bg-fff0ee) 70%, transparent)
 .listing-filters .check-row{gap:6px;white-space:nowrap}.listing-filters .check-row input[type=checkbox]{width:auto;min-width:0;height:auto;padding:0;margin:0;border:0;background:none;flex:none}.hunter-list-search{height:32px;border:1px solid var(--bd-d7dde6);border-radius:8px;background:var(--bg-ffffff);padding:0 10px;font-size:12px;color:var(--fg-253248)}.table-panel>p.muted-text{padding:12px 14px;margin:0}
 .team-grid{align-items:start}
 .ab-grid>section{min-width:0;max-width:100%}
+
+/* Auto Play › Maç sayıları (2026-12-14) */
+.pk-settings{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
+.pk-settings .field{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pk-orders{display:flex;gap:24px;flex-wrap:wrap}
+.pk-order{margin:6px 0;padding-left:20px}
+.pk-order li{display:flex;align-items:center;gap:6px;margin:2px 0}
+.pk-order li span{min-width:120px}
+.pk-count{display:inline-flex;align-items:center;gap:4px}

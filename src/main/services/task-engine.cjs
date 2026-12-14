@@ -28,7 +28,9 @@ function sleep(ms, signal) {
 const STOP_WAIT_MS = 10000; // a Stop waits this long for the task to end, then counts it as stopped
 
 class TaskEngine {
-  constructor({ store, credentials, registry, browserService, activity, onChanged, beforeRun = null, beforeRunNextAt = null, gameHealth = null, capWait = null, laneOf = null }) {
+  constructor({ store, credentials, registry, browserService, activity, onChanged, beforeRun = null, beforeRunNextAt = null, gameHealth = null, capWait = null, laneOf = null, pkGate = null }) {
+    // PK places (pk-gate.cjs, 2026-12-14): Quick Play waits for a place and counts its daily matches
+    this.pkGate = pkGate;
     // accountId → its Quick Play search queue ('main' unless told otherwise; see _matchTurn)
     this.laneOf = laneOf || (() => 'main');
     this.matchChains = new Map();
@@ -92,6 +94,8 @@ class TaskEngine {
         taskName: worker.taskName,
         mode: worker.mode || '',
         message: worker.message || '',
+        messageCode: worker.messageCode || null,
+        messageParams: worker.messageParams || null,
         phase: worker.phase || null,
         startedAt: worker.startedAt || null,
         lastActionAt: worker.lastActionAt || null,
@@ -141,9 +145,11 @@ class TaskEngine {
   buildRuntime(account, manifest, worker, signal) {
     // `{ quiet: true }`: only the account's status line (no Activity entry); `{ tally: code }`:
     // counted for the Daily Summary, no entry (user 2026-11-27: fewer routine log lines)
-    const log = (level, message, { quiet = false, tally = null } = {}) => {
+    const log = (level, message, { quiet = false, tally = null, code = null, params = null } = {}) => {
       worker.message = String(message);
       if (tally) this.activity.tally?.(tally, account.name);
+      // a line of its own (e.g. the game's IP limit refusal, 2026-12-14), not in the wave summary
+      if (code) { this.activity.add({ level, accountId: account.id, accountName: account.name, taskId: manifest.id, taskName: manifest.name, code, params: params || {}, message: String(message) }); this.onChanged?.(); return; }
       // info / success steps: the account's live status only; warnings / errors: counted + one summary line
       if (!quiet && !tally && (level === 'warning' || level === 'error')) this._fail(manifest.name, account.name, message);
       this.onChanged?.();
@@ -213,6 +219,14 @@ class TaskEngine {
         waitClear: () => waitInjuryClear(account.id, signal)
       },
       ownUserIds: () => this._ownUserIds(),
+      pk: this.pkGate && manifest.id === 'task1-quick-play' ? {
+        acquire: (o = {}) => this.pkGate.acquire(account.id, { signal, ...o }),
+        release: () => this.pkGate.release(account.id),
+        away: on => this.pkGate.setAway(account.id, on),
+        // the daily routine (or a Group Match help) holds the account: no Quick Play meanwhile
+        busy: () => this.gates.has(account.id),
+        played: () => this.pkGate.addPlayed(account.id)
+      } : null,
       // Plugins wait here while the game is unreachable instead of retrying on their own.
       gameHealth: this.gameHealth ? {
         isDown: () => this.gameHealth.isDown(),
@@ -311,6 +325,9 @@ class TaskEngine {
     // "… started." / "… stopped." were thousands of lines a day (pauses around other services):
     // the account's status shows it; Activity keeps the errors (user 2026-12-02)
 
+    // PK places: the account counts as running from now on (its routine first, then the PK line)
+    const pkJoined = Boolean(worker.runtime?.pk && this.pkGate);
+    if (pkJoined) this.pkGate.join(accountId);
     worker.donePromise = (async () => {
       try {
         if (this.beforeRun) {
@@ -332,6 +349,7 @@ class TaskEngine {
           if (!error?.suppressEngineLog) this._fail(worker.taskName, account.name, error.message);
         }
       } finally {
+        if (pkJoined) this.pkGate.leave(accountId);
         clearTimeout(worker.beforeRunTimer);
         worker.beforeRunTimer = null;
         try {

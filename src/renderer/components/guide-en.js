@@ -125,7 +125,7 @@ export const GUIDE_EN = {
         ["Roles", "Adds and removes roles and picks their colour. Main, 2nd Main and Side are fixed: they cannot be removed or renamed."],
         ["Create accounts", "Asks for a prefix, the number of accounts, a common password, a logo and the role of the new accounts (Side by default), and opens the accounts in bulk (below)."] // @strip(basic)
       ],
-      rules: ["Sign in and Cloudflare: the game's login page asks for a Cloudflare check. The app passes it by itself in a small Google Chrome window of its own (Chrome or Edge must be installed; it closes after a quiet minute); if it asks for a click, tick the box in that window. Sessions are kept encrypted, so the accounts do not sign in again when the app is opened again.", 
+      rules: ["Sign in and Cloudflare: the game's login page asks for a Cloudflare check. The app passes it by itself in a small Google Chrome window of its own (Chrome or Edge must be installed; it closes after a quiet minute); if it asks for a click, tick the box in that window. Sessions are kept encrypted, so the accounts do not sign in again when the app is opened again. While the app is open the sessions are checked once a day and kept alive; if the game has ended one, that account signs in again by itself at its next job. If the game refuses a request with \"not authenticated\", that account signs in again right away.", 
         "Passwords are stored encrypted on this computer.",
         "Usable APK / TIX: what would be left if everything were moved to main, shown as x/y. y counts every account; x leaves out side accounts with less than 20 APK (TIX), because those cannot be sent to main. On side accounts the 5% cut is rounded up (at least 3); main has no cut.", // @strip(match)
         "Create accounts: a temporary mail address is taken for each account, the account is opened in the game, the team name is prefix + number, the team is built and the logo chosen; the account is added to the daily routine and its Auto Play started.", // @strip(basic)
@@ -190,7 +190,7 @@ export const GUIDE_EN = {
     {
       id: "autoplay", icon: "▶️", name: "Auto Play",
       what: "Plays matches on the selected accounts and does the daily routine every day: Daily Signin, 600-Day sign-in, daily tasks, a 100 TK donation on accounts in an alliance, one Friendly Match, one Group Match (3v3 party) and collecting the task rewards.",
-      steps: [
+      steps: ["Match counts tab: the game lets at most 20 teams of one IP be in PK matches at the same time. Here you choose how many PK matches run at once (1–20), every account's daily match count (a number or unlimited; it starts again at 19:00 TR) and the order of the roles. Default: Main, 2. Main and Side unlimited (while places last), customers 0, other roles 5. Counted accounts take turns: when one has played all its matches the place goes to the next. An account with its count played waits without signing in; our own accounts never meet each other.", 
         "Tick accounts in the table (or pick a group / roles at the top).",
         "Press “Start selected”. For one account use ▶ on its row.",
         "The Status column shows what the account is doing and its last opponent.",
@@ -215,7 +215,8 @@ export const GUIDE_EN = {
         "The daily routine runs on the first start after 19:10, or at 19:12 while running.",
         "Accounts search Quick Play one after another, so your own accounts do not meet each other. An opponent that is one of your accounts shows in orange.",
         "If the team goes over the salary cap, Auto Play stops on that account and warns you.",
-        "When the daily PK limit is reached, Quick Play waits on that account until the 19:00 reset.",
+        "When the daily PK limit is reached, Quick Play waits on that account until the 19:10 reset; if the game still refuses right after the reset it tries again every 5 minutes (it does not wait a whole day).",
+        "Day change: no need to stop and start Auto Play. From 19:00 to 19:12 (while the game's day turns) the daily routine and reward claims wait; at 19:12 the routine starts by itself on every account, and an account in its routine does not enter Quick Play.",
         "Daily Reward has 6 steps a day; the table shows e.g. “4/6 01:23:45” (next step and time left), and waits for 19:00 at 6/6.",
         "The alliance donation is made once a day; it is skipped that day if TK is short or the account has just joined the alliance.",
         "The three Daily plan lines are independent; the Tournament and PVP lines use the accounts last chosen on their pages.", // @strip(basic)

@@ -125,7 +125,7 @@ export const GUIDE_TR = {
         ["Roller", "Rol ekler, siler ve rengini seçer. Main, 2. Main ve Side sabittir; silinmez, adı değişmez."],
         ["Hesap oluştur", "Ön ek, hesap sayısı, ortak şifre, logo ve yeni hesapların rolünü (varsayılan Side) sorar; hesapları toplu açar (aşağıda)."] // @strip(basic)
       ],
-      rules: ["Giriş ve Cloudflare: oyunun giriş sayfası Cloudflare doğrulaması istiyor. Uygulama doğrulamayı kendine ait küçük bir Google Chrome penceresinde kendisi yapar (Chrome ya da Edge kurulu olmalı; 1 dakika iş olmazsa kapanır); tıklama isterse o pencerede kutuyu işaretle. Oturumlar şifreli olarak saklanır, uygulama yeniden açılınca hesaplar tekrar giriş yapmaz.", 
+      rules: ["Giriş ve Cloudflare: oyunun giriş sayfası Cloudflare doğrulaması istiyor. Uygulama doğrulamayı kendine ait küçük bir Google Chrome penceresinde kendisi yapar (Chrome ya da Edge kurulu olmalı; 1 dakika iş olmazsa kapanır); tıklama isterse o pencerede kutuyu işaretle. Oturumlar şifreli olarak saklanır, uygulama yeniden açılınca hesaplar tekrar giriş yapmaz. Uygulama açıkken oturumlar günde bir kontrol edilir ve süreleri uzatılır; oyun bir oturumu kapatmışsa o hesap bir sonraki işte kendiliğinden yeniden giriş yapar. Oyun bir isteği \"oturum yok\" diye reddederse o hesap hemen yeniden giriş yapar.", 
         "Şifreler bu bilgisayarda şifrelenmiş olarak saklanır.",
         "Kullanılabilir APK / TIX: hepsi ana hesaba aktarılsaydı kalacak miktar, x/y olarak gösterilir. y bütün hesapları sayar; x, 20'den az APK (TIX) olan yan hesapları saymaz, çünkü onlar ana hesaba aktarılamaz. Yan hesaplarda %5 kesinti yukarı yuvarlanır (en az 3); ana hesapta kesinti yoktur.", // @strip(match)
         "Hesap oluştur: her hesap için geçici bir mail adresi alınır, oyunda hesap açılır, takım adı ön ek + numara olur, takım kurulur, logo seçilir; hesap günlük rutine eklenir ve Auto Play'i başlatılır.", // @strip(basic)
@@ -190,7 +190,7 @@ export const GUIDE_TR = {
     {
       id: "autoplay", icon: "▶️", name: "Auto Play",
       what: "Seçtiğin hesaplarda maçları otomatik oynatır ve her gün günlük rutini yapar: Daily Signin, 600 Günlük giriş, günlük görevler, ittifaktaki hesaplarda 100 TK bağış, 1 Dostluk Maçı, 1 Group Match (3v3 parti) ve görev ödüllerinin toplanması.",
-      steps: [
+      steps: ["Maç sayıları sekmesi: oyun aynı IP'den en fazla 20 takımın aynı anda PK maçında olmasına izin veriyor. Burada aynı anda kaç PK maçı açılacağını (1–20), her hesabın günlük maç sayısını (sayı ya da sonsuz; 19:00'da sıfırlanır) ve rollerin sırasını seçersin. Varsayılan: Main, 2. Main ve Side sonsuz (yer yettiği kadar), müşteri 0, diğer roller 5. Sayılı hesaplar sırayla oynar: biri maçlarının hepsini bitirince yer sıradakine geçer. Sayısı dolan hesap giriş yapmadan bekler; kendi hesaplarımız birbiriyle eşleşmez.", 
         "Tablodan hesapları işaretle (ya da üstteki gruptan/rol menüsünden seç).",
         "“Seçilileri Başlat”a bas. Tek hesap için satırdaki ▶ düğmesini kullan.",
         "Durum sütununda hesabın o an ne yaptığını ve son rakibini gör.",
@@ -215,7 +215,8 @@ export const GUIDE_TR = {
         "Günlük rutin 19:10'dan sonraki ilk başlatmada ya da çalışırken 19:12'de yapılır.",
         "Hesaplar Hızlı Oyun'u sırayla arar; böylece kendi hesapların birbirine denk gelmez. Rakip kendi hesabınsa turuncu görünür.",
         "Takım maaş sınırını aşarsa Auto Play o hesapta kendini durdurur ve uyarır.",
-        "Günlük PK sınırı dolunca Hızlı Oyun o hesapta 19:00'daki sıfırlamaya kadar bekler.",
+        "Günlük PK sınırı dolunca Hızlı Oyun o hesapta 19:10'daki sıfırlamaya kadar bekler; sıfırlamadan hemen sonra oyun hâlâ reddederse 5 dakikada bir yeniden dener (bütün gün beklemez).",
+        "Gün dönümü: Auto Play çalışırken durdurup başlatmana gerek yok. 19:00–19:12 arası (oyunun günü dönerken) günlük rutin ve ödül toplama bekler; 19:12'de rutin her hesapta kendiliğinden başlar, rutin sürerken o hesap Quick Play'e girmez.",
         "Daily Reward günde 6 kademedir; tabloda “4/6 01:23:45” gibi (sıradaki kademe ve kalan süre) görünür, 6/6 olunca 19:00 beklenir.",
         "İttifak bağışı günde bir kez yapılır; TK yetmezse ya da hesap ittifaka yeni katıldıysa o gün atlanır.",
         "Üç günlük plan satırı birbirinden bağımsızdır; Turnuva ve PVP satırları ilgili sayfada en son seçtiğin hesapları kullanır.", // @strip(basic)

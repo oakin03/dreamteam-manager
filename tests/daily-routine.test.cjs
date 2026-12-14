@@ -682,3 +682,16 @@ test('Daily Signin: still no reply after the retries → one failure, retried at
   assert.equal(game.calls.filter(c => c.event === 'claimSignInReward').length, 3);
   assert.ok(codes(logs).includes('dr.partial'), 'the routine is left for the next check');
 });
+
+test('day turn (19:00–19:12 TR): the routine and reward claims wait for 19:12, the timer points there', async () => {
+  const at = iso => Date.parse(iso);
+  for (const [now, until] of [['2026-12-13T16:03:00Z', '2026-12-13T16:12:00Z'], ['2026-12-13T16:11:00Z', '2026-12-13T16:12:00Z']]) {
+    const s = new DailyRoutineService({
+      store: { getSettings: () => ({ dailyRoutineAccountIds: ['a1'] }), getAccounts: () => [], getDailyRoutine: () => ({ version: 1, accounts: {} }), saveDailyRoutine() {} },
+      activity: { add() {} }, onChanged() {}, sessions: { get: async () => { throw new Error('must not sign in'); } }, now: () => at(now)
+    });
+    assert.equal(s.dayTurningUntil(), at(until));
+    assert.equal(await s.runIfDue({ id: 'a1', name: 'x' }), null, 'nothing runs while the day turns');
+    assert.equal(s.nextDueAt('a1'), at(until), 'next look at 19:12 TR (no 1-second loop)');
+  }
+});

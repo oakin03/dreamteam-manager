@@ -149,3 +149,53 @@ test('TurnstileFarm: tabs hand out fresh tokens, reset the widget, close the bro
   const bad = new TurnstileFarm({ open: async () => { throw new Error('no chrome'); } });
   await assert.rejects(bad.token(), /no chrome/, 'no browser: the sign in is not left waiting');
 });
+
+test('sessions in use are read again after a day: kept alive, or dropped and signed in again', async () => {
+  let logins = 0;
+  const alive = new Set(['A']);
+  const gs = new GameSessions({ browserService: {}, credentials: { decryptSecret: x => x }, retryWaits: [1],
+    httpLogin: async login => { logins++; return { userId: 'u-' + login, cookieHeader: 'c=' + login + logins }; },
+    checkSession: async s => (alive.has(s.userId.slice(2)) ? { ...s, cookieHeader: s.cookieHeader + '+' } : null) });
+  await gs.get({ id: 'A', login: 'A', passwordEncrypted: 'p' });
+  await gs.get({ id: 'B', login: 'B', passwordEncrypted: 'p' });
+  assert.deepEqual(await gs.recheck(), { checked: 0, dropped: 0 }, 'fresh sessions are not read');
+  const r = await gs.recheck({ now: Date.now() + 25 * 60 * 60 * 1000 });
+  assert.deepEqual(r, { checked: 2, dropped: 1 });
+  assert.match(gs.peek('A').cookieHeader, /\+$/, 'the renewed cookie is used');
+  assert.equal(gs.peek('B'), null);
+  await gs.get({ id: 'B', login: 'B', passwordEncrypted: 'p' });
+  assert.equal(logins, 3, 'the dropped account signs in again at its next job');
+});
+
+test('a reply "User not authenticated" signs that account in again right away (when the game no longer knows the session)', async () => {
+  let logins = 0;
+  let valid = true;
+  const gs = new GameSessions({ browserService: {}, credentials: { decryptSecret: x => x }, retryWaits: [1],
+    httpLogin: async login => { logins++; return { userId: 'u-' + login, cookieHeader: 'c' + logins }; },
+    checkSession: async s => (valid ? s : null) });
+  const acc = { id: 'A', login: 'A', passwordEncrypted: 'p' };
+  await gs.get(acc);
+  assert.equal(await gs.authLost('c1', () => acc), false, 'the game still knows it: nothing to do');
+  gs.authLostAt.clear();
+  valid = false;
+  assert.equal(await gs.authLost('c1', () => acc), true);
+  assert.equal(logins, 2);
+  assert.equal(gs.peek('A').cookieHeader, 'c2', 'the new session is in use at once');
+  assert.equal(await gs.authLost('c2', () => acc), false, 'at most once in 2 minutes per account');
+  assert.equal(await gs.authLost('unknown', () => acc), false);
+});
+
+test('GameSocket tells about a "User not authenticated" reply with its cookie', async () => {
+  const { GameSocket } = require('../src/main/services/game-socket.cjs');
+  const heard = [];
+  GameSocket.onAuthLost(c => heard.push(c));
+  const handlers = {};
+  const raw = { connected: true, on: (e, f) => { (handlers[e] ||= []).push(f); if (e === 'connect') setTimeout(f, 0); }, off: (e, f) => { handlers[e] = (handlers[e] || []).filter(x => x !== f); }, close() {},
+    emit: (ev) => { if (ev === 'x') setTimeout(() => (handlers['x:r'] || []).forEach(f => f({ success: false, error: 'User not authenticated' })), 0); } };
+  try {
+    const conn = await GameSocket.open({ createSocket: () => raw, cookie: 'ck=1' });
+    const r = await conn.call('x', undefined, 'x:r', { timeoutMs: 1000 });
+    assert.equal(r.success, false);
+    assert.deepEqual(heard, ['ck=1']);
+  } finally { GameSocket.onAuthLost(null); }
+});

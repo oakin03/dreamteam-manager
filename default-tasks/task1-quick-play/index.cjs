@@ -172,6 +172,8 @@ async function prepareBrowserMode(ctx, visible) {
 }
 
 async function prepare(ctx) {
+  // PK places (2026-12-14): the account signs in only when its place comes (see run)
+  if (ctx.pk) return { mode: 'socket', lazy: true };
   if (ctx.visibleBrowser) {
     return prepareBrowserMode(ctx, true);
   }
@@ -207,9 +209,10 @@ async function activeMatch(socket, userId) {
 
 // After quickPlay: wait (up to 30 s) until the match has its opponent, so the next own
 // account does not search at the same moment and get paired with this one.
-async function waitPaired(ctx, socket, userId) {
+async function waitPaired(ctx, socket, userId, seen = {}) {
   for (let i = 0; i < 15; i++) {
     const m = await activeMatch(socket, userId);
+    if (m) seen.match = m;
     // right after quickPlay the match can take a moment to show up: a few empty polls are
     // waited out instead of giving up (the opponent name was often missing)
     if (!m && i >= 3) return null;
@@ -229,11 +232,24 @@ async function doSocketAction(ctx, prepared) {
   }
 
   const turn = ctx.matchTurn || (fn => fn());
-  const { response, match } = await turn(async () => {
+  const { response, match, cancelled } = await turn(async () => {
     const response = await emitAck(socket, 'quickPlay', { userId }, 15000);
-    const match = response?.success ? await waitPaired(ctx, socket, userId).catch(() => null) : null;
+    const seen = {};
+    const match = response?.success ? await waitPaired(ctx, socket, userId, seen).catch(() => null) : null;
+    // no opponent in 30 s: the waiting match is closed before the next own account searches, so two
+    // of our accounts never meet (user 2026-12-14: both teams of such a match use our IP's PK places)
+    const open = !match && seen.match && seen.match.status !== 'started' && (!seen.match.opponent || seen.match.opponent === userId) ? seen.match : null;
+    if (open) {
+      const matchId = open.match_id ?? open.matchId ?? open.id;
+      const r = matchId != null ? await emitAck(socket, 'cancelMatch', { userId, matchId }, 10000).catch(() => null) : null;
+      if (r?.success) return { response, match: null, cancelled: true };
+    }
     return { response, match };
   });
+  if (cancelled) {
+    ctx.log('info', 'Quick Play found no opponent in 30 s · the waiting match was closed', { tally: 'qp.noOpponent' });
+    return false;
+  }
   if (response?.success) {
     const mine = match && match.host === userId;
     const opponentId = match ? (mine ? match.opponent : match.host) : null;
@@ -274,6 +290,12 @@ async function doSocketAction(ctx, prepared) {
     return false;
   }
 
+  // the game's 20-teams-per-IP PK limit (patch 2026-12-14): its text was not seen yet, so a refusal
+  // that names the IP is written with its own code (the user decides from it whether the limit is real)
+  if (/\bIP\b|same (network|internet)|too many teams/i.test(reason)) {
+    ctx.log('warning', `Quick Play refused by the IP limit: ${reason}`, { code: 'ap.ipLimit', params: { reason } });
+    return false;
+  }
   ctx.log('warning', `Quick Play was not started: ${reason}`);
   return false;
 }
@@ -347,11 +369,25 @@ async function doBrowserAction(ctx, prepared) {
   }
 }
 
-// Midnight Manila (UTC+8) = the game's daily reset, plus a few seconds.
+// Midnight Manila (UTC+8) = the game's day (19:00 TR), but its daily rights turn at ~19:10 TR.
 function nextManilaMidnight(now = Date.now()) {
   const H8 = 8 * 3600 * 1000;
   const d = new Date(now + H8);
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 30) - H8;
+}
+
+// When to try Quick Play again after the daily PK limit (user 2026-12-14: an Auto Play started
+// before 19:00 did not see the new day on some accounts). It woke at 19:00:30, the limit was still
+// there (the rights turn at ~19:10) and the next wait went to the NEXT midnight: 24 h asleep until
+// the user stopped and started it. Now: wake at 19:10:30; still refused within the first hour of
+// the day → try again every 5 minutes instead of waiting a whole day.
+const LIMIT_RESET_MS = 10.5 * 60 * 1000;
+const LIMIT_GRACE_MS = 60 * 60 * 1000;
+function limitRetryAt(now = Date.now()) {
+  const next = nextManilaMidnight(now) - 30000;
+  const last = next - 24 * 3600 * 1000;
+  if (now - last < LIMIT_GRACE_MS) return now + 5 * 60 * 1000;
+  return next + LIMIT_RESET_MS;
 }
 
 // Waits (polling every 20 s, at most 20 min) until the account has no running match.
@@ -365,7 +401,43 @@ async function waitMatchEnd(ctx, prepared) {
   }
 }
 
+// Auto Play under the PK places (pk-gate.cjs): wait for a place, sign in, play until the account's
+// daily count is played (or it cannot play), give the place back and sign out, wait again.
 async function run(ctx, prepared) {
+  if (!ctx.pk) return runLoop(ctx, prepared);
+  const onWait = w => ctx.setState(w.state === 'done'
+    ? { message: `Daily match count played (${w.played}/${w.count})`, messageCode: 'ap.pkDone', messageParams: { played: w.played, count: w.count }, nextActionAt: null }
+    : { message: `Waiting for a PK place · ${w.pos}. in line`, messageCode: 'ap.pkQueue', messageParams: { pos: w.pos }, nextActionAt: null });
+  while (!ctx.signal.aborted) {
+    // the daily routine runs first (19:12 TR while Auto Play runs): a place that came free
+    // meanwhile must not start a Quick Play next to its Friendly / Group Match
+    await ctx.sleep(0);
+    await ctx.pk.acquire({ onWait });
+    if (ctx.pk.busy?.()) { ctx.pk.release(); continue; }
+    let out;
+    try {
+      ctx.setState({ message: 'Signing in', messageCode: null, messageParams: null });
+      if (prepared.lazy) {
+        const real = await prepare({ ...ctx, pk: null });
+        for (const k of ['session', 'owner', 'accountId', 'browserRelease', 'button', 'lazy']) delete prepared[k];
+        Object.assign(prepared, real);
+      }
+      out = await runLoop(ctx, prepared);
+    } finally {
+      ctx.pk.release();
+      await disposePrepared(prepared).catch(() => {});
+      for (const k of Object.keys(prepared)) delete prepared[k];
+      Object.assign(prepared, { mode: 'socket', lazy: true });
+    }
+    if (out?.pkWaitUntil) {
+      ctx.setState({ message: 'Daily PK limit reached', messageCode: null, nextActionAt: new Date(out.pkWaitUntil).toISOString() });
+      ctx.pk.away?.(true);
+      try { await ctx.sleep(Math.max(30000, out.pkWaitUntil - Date.now())); } finally { ctx.pk.away?.(false); }
+    }
+  }
+}
+
+async function runLoop(ctx, prepared) {
   const intervalMs = Math.max(60, Number(ctx.config?.intervalSeconds || 270)) * 1000;
   const retryMs = Math.max(10, Number(ctx.config?.retrySeconds || 30)) * 1000;
   ctx.setState({ mode: prepared.mode === 'socket' ? '' : 'browser', message: prepared.mode === 'socket' ? 'Running' : 'Browser mode' });
@@ -486,13 +558,24 @@ async function run(ctx, prepared) {
       continue;
     }
     if (success === 'limit') {
-      const at = nextManilaMidnight();
+      const at = limitRetryAt();
+      // right after the reset the game may still refuse for a few minutes: only the status line
+      const early = at - Date.now() <= 5 * 60 * 1000;
+      if (ctx.pk) {
+        ctx.log('warning', 'Daily PK limit reached · the PK place goes to the next account, Quick Play continues after the daily reset (19:10 TR).', { quiet: early });
+        return { pkWaitUntil: at };
+      }
       ctx.setState({ message: 'Daily PK limit reached', nextActionAt: new Date(at).toISOString() });
-      ctx.log('warning', 'Daily PK limit reached · Quick Play continues after the daily reset (19:00 TR).');
-      await ctx.sleep(Math.max(60000, at - Date.now()));
+      ctx.log('warning', 'Daily PK limit reached · Quick Play continues after the daily reset (19:10 TR).', { quiet: early });
+      await ctx.sleep(Math.max(30000, at - Date.now()));
       continue;
     }
     if (success) { browserFailures = 0; if (capTries) { ctx.log('success', 'Back under the salary cap · Quick Play continues.'); capTries = 0; } }
+    // one more match of the account's daily count; the last one ends its turn (the place goes on)
+    if (success === true && ctx.pk && ctx.pk.played() <= 0) {
+      ctx.log('info', 'Daily match count played · the PK place goes to the next account', { tally: 'qp.countDone' });
+      return 'pkDone';
+    }
 
     const delay = success ? intervalMs : retryMs;
     const next = new Date(Date.now() + delay).toISOString();
@@ -517,4 +600,4 @@ async function disposePrepared(prepared) {
   }
 }
 
-module.exports = { prepare, run, disposePrepared };
+module.exports = { prepare, run, disposePrepared, _limitRetryAt: limitRetryAt };

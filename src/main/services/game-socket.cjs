@@ -33,6 +33,15 @@ function autoRegister(raw, userId) {
 // (2026-12-04: 16 of 23 Elite Ascent accounts on their first start, ~1700 Go-up finds, PVP saw it
 // first). Such a refusal did nothing in the game, so it is asked again after the register.
 const NOT_LOGGED_IN = /not logged in/i;
+// a session the game no longer knows (expired / ended cookie) answers "User not authenticated"
+// (checked 2026-12-14 with a bogus cookie); GameSessions hears it and signs that account in again
+const AUTH_LOST = /user not authenticated/i;
+let authLostListener = null;
+function noteReply(conn, data) {
+  if (!authLostListener || !conn?.cookie || !data || typeof data !== 'object' || data.success !== false) return;
+  if (!AUTH_LOST.test(String(data.error || data.message || ''))) return;
+  try { authLostListener(conn.cookie); } catch {}
+}
 const notLoggedIn = r => Boolean(r && typeof r === 'object' && r.success === false && NOT_LOGGED_IN.test(String(r.error || r.message || '')));
 
 function abortError() { const e = new Error('Aborted'); e.name = 'AbortError'; return e; }
@@ -77,7 +86,7 @@ class GameSocket {
         socket.off('connect', onConnect);
         socket.off('connect_error', onError);
         signal?.removeEventListener('abort', onAbort);
-        if (error) { socket.close(); reject(error); } else resolve(new GameSocket(socket));
+        if (error) { socket.close(); reject(error); } else { const conn = new GameSocket(socket); conn.cookie = cookie; resolve(conn); }
       }
       socket.on('connect', onConnect);
       socket.on('connect_error', onError);
@@ -105,7 +114,9 @@ class GameSocket {
       const onDisconnect = () => { const e = new Error(this.kicked ? 'Signed in elsewhere; the game closed this connection.' : 'Game socket disconnected.'); if (this.kicked) e.code = 'KICKED'; finish(e); };
       const onAbort = () => finish(abortError());
       const socket = this.socket;
+      const conn = this;
       function finish(error, data) {
+        if (!error) noteReply(conn, data);
         clearTimeout(timer);
         socket.off(replyEvent, onReply);
         for (const [name, fn] of onErrors) socket.off(name, fn);
@@ -145,7 +156,7 @@ class GameSocket {
       signal?.addEventListener('abort', onAbort, { once: true });
       this.socket.timeout(timeoutMs).emit(event, payload, (error, data) => {
         signal?.removeEventListener('abort', onAbort);
-        if (error) reject(new Error(`No reply to ${event}.`)); else resolve(data);
+        if (error) reject(new Error(`No reply to ${event}.`)); else { noteReply(this, data); resolve(data); }
       });
     });
   }
@@ -295,6 +306,8 @@ GameSocket.borrow = userId => {
 
 // `fn({ userId, owner, by, count, waitMs?, slowed? })` hears every kick (main.cjs logs it).
 GameSocket.onKick = fn => { kickListener = fn; };
+// `fn(cookie)` hears a reply that says the session is gone (main.cjs → GameSessions.authLost)
+GameSocket.onAuthLost = fn => { authLostListener = typeof fn === 'function' ? fn : null; };
 GameSocket._resetKicks = () => { registrants.clear(); kickTimes.clear(); };
 
 // tries after a refused connection (tests that simulate an outage set 0)

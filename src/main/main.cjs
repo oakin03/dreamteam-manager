@@ -36,17 +36,11 @@ const { CardsService } = require('./services/cards-service.cjs');
 const { AutoTradeEngine } = require('./services/auto-trade-engine.cjs'); // @strip(match)
 const { CardFactoryService, CardFactoryMulti } = require('./services/card-factory-service.cjs'); // @strip(match)
 const { eachAtOnce } = require('./services/wide.cjs');
-// Auto Play is started on accounts with the "Dummy" account role AUTOPLAY_START_PARALLEL at a time
-// (user 2026-11-25: 1000+ dummies one by one took most of an hour); the other accounts one by one, as
-// before. Both groups run at the same time. The Chromium fallback has its own limit.
-const AUTOPLAY_START_PARALLEL = 25;
+const { PkGate } = require('./services/pk-gate.cjs');
+let pkGate = null;
 function isDummyRoleId(roleId) {
   const def = (store.getSettings()?.accountRoleDefs || []).find(d => d.id === roleId);
   return /^dummy$/i.test(String(def?.name || '').trim());
-}
-function isDummyAccount(id) {
-  const role = store.getAccounts().find(a => a.id === id)?.role;
-  return Boolean(role) && isDummyRoleId(role);
 }
 // Fixed roles of 2026-12-12 (user): found by id or by name, added to the saved list when missing so
 // an account can hold them. Keep in step with LOCKED in AccountRoles.jsx.
@@ -72,11 +66,11 @@ function accountRoleOf(id) {
   const defs = store.getSettings()?.accountRoleDefs;
   return role && (!Array.isArray(defs) || defs.some(d => d.id === role)) ? role : 'side';
 }
-// fn(item) for every item: dummies AUTOPLAY_START_PARALLEL at once, the others one after another
+// (2026-12-14: the Dummy 25-at-once start is gone — Auto Play waits for its PK place without signing
+// in, so a start is quick for every account; one after another keeps the order of the line)
 async function startInGroups(items, idOf, fn) {
-  const dummies = items.filter(x => isDummyAccount(idOf(x)));
-  const others = items.filter(x => !isDummyAccount(idOf(x)));
-  await Promise.all([eachAtOnce(dummies, fn, AUTOPLAY_START_PARALLEL), eachAtOnce(others, fn, 1)]);
+  const rank = new Map((pkGate ? pkGate.sortForStart(items.map(idOf)) : items.map(idOf)).map((id, i) => [id, i]));
+  await eachAtOnce([...items].sort((a, b) => (rank.get(idOf(a)) ?? 0) - (rank.get(idOf(b)) ?? 0)), fn, 1);
 }
 const { FriendNetwork } = require('./services/friend-network.cjs');
 const { MarketService } = require('./services/market-service.cjs');
@@ -297,6 +291,7 @@ function snapshot({ incremental = false } = {}) {
     rotation: matchControl?.snapshot() || null, // @strip(basic)
     tournamentLive: tournamentLive?.snapshot() || null, // @strip(basic)
     ots: ots?.snapshot() || null, // @strip(basic)
+    autoPlayPk: pkGate ? pkGate.snapshot() : null,
     apBatch: startBatches.size ? [...startBatches].reduce((o, r) => ({ running: true, done: o.done + r.done, total: o.total + r.total, started: o.started + r.started }), { running: true, done: 0, total: 0, started: 0 }) : null,
     dailyRoutine: dailyRoutine?.snapshot({ withTasks: false }) || { selected: [], accounts: {} },
     dailyTasks: dailyRoutine?.tasksSnapshot?.() || {},
@@ -566,8 +561,8 @@ async function pauseTasksFor(accountIds, taskName, prefix, { keepSocket = false 
       for (const r of held) deferredAutoPlay.set(r.accountId, () => startOne(r));
       if (held.length) list = list.filter(r => !held.includes(r));
     }
-    // AUTOPLAY_START_PARALLEL at once (2026-11-25: one by one, 1141 accounts after the Daily Quiz took
-    // 40 minutes and "Daily Quiz" looked never finished in Toplu Başlat)
+    // one after another: Auto Play now waits for its PK place without signing in, so a start is quick
+    // (the 25-at-once Dummy start of 2026-11-25 is gone, user 2026-12-14)
     await startInGroups(list, r => r.accountId, startOne);
   };
   async function startOne(r) {
@@ -1418,16 +1413,23 @@ function initServices() {
     setTokenSource(signal => turnstileFarm.token(signal));
   }
   gameSessions = new GameSessions({ browserService, credentials, accountProfile, activity, savePath: path.join(dataDir, 'sessions.dat') });
+  gameSessions.startRecheck();
+  require('./services/game-socket.cjs').GameSocket.onAuthLost(cookie => { gameSessions.authLost(cookie, id => store.getAccounts().find(a => a.id === id)).catch(() => {}); });
   cards = new CardsService({ store, activity, accountProfile, sessions: gameSessions, onChanged: emitState });
   if (cards.clearedCustomTeams) activity.add({ level: 'info', accountId: null, accountName: '', taskName: 'Cards', code: 'cd.customCleared', params: { count: cards.clearedCustomTeams }, message: `User-given teams were removed · ${cards.clearedCustomTeams} player(s) back on the game's own team · roles kept` });
   ensureLockedRoles();
   dailyRoutine = new DailyRoutineService({ store, activity, sessions: gameSessions, gameHealth, onChanged: emitState });
   customerGuard.configure({ store, activity, onChanged: emitState, signIns: (id, steps) => dailyRoutine.signInsFor(id, steps) }); // @strip(pro,basic,match)
+  // PK places (game patch 2026-12-14: 20 teams per IP in PK matches at once) + daily match counts
+  pkGate = new PkGate({ store, roleOf: accountRoleOf, accounts: () => store.getAccounts(), onChanged: emitState });
+  dailyRoutine.pkGate = pkGate; // Friendly / Group Match refused for the IP limit wait for a place
   engine = new TaskEngine({
     gameHealth,
     // Quick Play search queue: the other accounts one at a time (never paired with each other);
     // Dummy accounts search whenever they are ready (user 2026-11-25)
-    laneOf: id => (isDummyAccount(id) ? null : 'main'),
+    // one Quick Play search at a time for every account: two of ours never meet (user 2026-12-14)
+    laneOf: () => 'main',
+    pkGate,
     capWait: autoPlayCapWait,
     store, credentials, registry, browserService, activity, onChanged: emitState,
     beforeRun: ({ account, signal }) => dailyRoutine.runIfDue(account, { signal }),
@@ -1837,6 +1839,8 @@ function registerIpc() {
   // the main process so a Stop from any page cancels what is not started yet (user 2026-11-14: after
   // "stop all" 131 accounts kept opening one by one). Every start carries `since`: an account the
   // user stopped after the batch began is skipped, and one that was starting is stopped once up.
+  ipcMain.handle('autoplay:pk-counts', async (_event, { ids, value } = {}) => { pkGate.setCounts(Array.isArray(ids) ? ids : [], value); emitState(); return pkGate.snapshot(); });
+  ipcMain.handle('autoplay:pk-config', async (_event, patch) => { pkGate.setConfig(patch || {}); emitState(); return pkGate.snapshot(); });
   ipcMain.handle('accounts:start-many', async (_event, ids) => {
     // Müşteri accounts are never started by a bulk start, only by their own Play button
     const list = customerGuard.withoutCustomers((Array.isArray(ids) ? ids : []).filter(id => store.getAccounts().some(a => a.id === id)), 'Auto Play');
@@ -1845,7 +1849,7 @@ function registerIpc() {
     apBatchState();
     const failed = [];
     try {
-      // Dummy accounts AUTOPLAY_START_PARALLEL at once, the others one by one
+      // one after another (PK places decide who plays)
       await startInGroups(list, id => id, async id => {
         if (run.cancelled) return;
         run.done++;
@@ -2582,7 +2586,7 @@ app.on('before-quit', async (event) => {
   event.preventDefault(); app.__closingTasks = true;
   try {
     try { store?.flush(); } catch {}
-    try { gameSessions?.flush(); turnstileFarm?.close(); } catch {}
+    try { gameSessions?.flush(); turnstileFarm?.close(); pkGate?.flush(); } catch {}
     if (pendingState) clearTimeout(pendingState);
     pendingState = null;
     await shutdownServices();

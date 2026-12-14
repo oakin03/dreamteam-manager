@@ -52,7 +52,8 @@ const TRANSIENT = /no reply|timed out|timeout|disconnect|could not connect|webso
 const SIGNIN_PARALLEL = 50;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const RUN_DELAY_MS = 2 * 60 * 1000;   // runs at 19:12 TR, after the game's reset settles
+const RUN_DELAY_MS = 2 * 60 * 1000;
+const TURN_EARLY_MS = 10 * 60 * 1000; // 19:00 TR: the game's day turns, rewards and matches wait for 19:12   // runs at 19:12 TR, after the game's reset settles
 const RETRY_MS = 30 * 60 * 1000;      // an incomplete routine is tried again after this
 const RECHECK_MS = 60 * 60 * 1000;    // and the schedule is looked at again at least hourly
 // while Auto Play runs, finished task rewards are claimed this often (was 30 min: the PK tasks
@@ -163,6 +164,9 @@ class DailyRoutineService {
   // runIfDue() decides for itself, so an early or extra call does nothing.
   nextDueAt(accountId) {
     const now = this.now();
+    // the game's day is turning (19:00–19:12 TR): nothing before the routine's start time
+    const turning = this.dayTurningUntil(now);
+    if (turning) return turning;
     const boundary = lastExpiryCutoff(now) + RUN_DELAY_MS;
     let next = now < boundary ? boundary : boundary + DAY_MS;
     const saved = this._saved(accountId);
@@ -178,6 +182,18 @@ class DailyRoutineService {
   }
 
   doneThisCycle(accountId) { return this._saved(accountId)?.cycle === this.cycle(); }
+
+  // 19:00–19:12 TR the game's day turns (tasks reset ~19:10): a routine started then played a
+  // Friendly Match that was counted for the old day ("the match ended but the task is not
+  // complete", 21 accounts on 2026-12-13) and reward claims failed ("Failed to claim reward",
+  // 26 accounts 19:04–19:12). The 10-minute reward check of a running Auto Play started it early.
+  // Returns when the window ends (the routine's start time), or 0 outside it.
+  dayTurningUntil(now = this.now()) {
+    const cut = lastExpiryCutoff(now);
+    if (now - cut < RUN_DELAY_MS) return cut + RUN_DELAY_MS;
+    if (cut + DAY_MS - now <= TURN_EARLY_MS) return cut + DAY_MS + RUN_DELAY_MS;
+    return 0;
+  }
 
   // withTasks:false — the page state sends the task lists (~2 MB with 1146 accounts) as a part of its
   // own (tasksSnapshot), versioned by the saved data, so the step updates of a run do not resend them
@@ -228,6 +244,7 @@ class DailyRoutineService {
   // so a failed routine never keeps Auto Play from starting.
   async runIfDue(account, { signal } = {}) {
     if (!this.selectedIds().includes(account.id)) return null;
+    if (this.dayTurningUntil()) return null;
     if (this.doneThisCycle(account.id)) {
       // Routine done today: only collect rewards of tasks finished since the last check.
       await this._leaveStaleParty(account, signal).catch(error => { if (error?.name === 'AbortError') throw error; });
@@ -276,11 +293,24 @@ class DailyRoutineService {
           return r;
         }]
       ];
+      // Friendly / Group Match refused for the game's IP limit (user 2026-12-14): it waits for a PK
+      // place like Quick Play and is played again (the text of that refusal was not seen yet)
+      const IP_LIMIT = /\bIP\b|same (network|internet)|too many teams/i;
+      const viaPk = async run => {
+        try {
+          const r = await run();
+          if (this.pkGate && typeof r === 'string' && IP_LIMIT.test(r)) return await this.pkGate.withPlace(account.id, run, signal);
+          return r;
+        } catch (error) {
+          if (this.pkGate && error?.name !== 'AbortError' && IP_LIMIT.test(String(error?.message || ''))) return this.pkGate.withPlace(account.id, run, signal);
+          throw error;
+        }
+      };
       for (const [key, run] of steps) {
         // a Müşteri account: a switched-off step is skipped (Müşteri page)
         if (STEP_SWITCH[key] && !customer.allows(account.id, STEP_SWITCH[key])) { results[key] = 'off'; continue; }
         try {
-          results[key] = await run();
+          results[key] = await (key === 'friendly' || key === 'group' ? viaPk(run) : run());
         } catch (error) {
           if (error?.name === 'AbortError') throw error;
           results[key] = 'failed';
@@ -735,6 +765,7 @@ class DailyRoutineService {
 
     // A Quick Play match from before must end first; the game allows one match.
     const busyUntil = this.now() + busyWaitMs;
+    (this.fmUncounted ||= new Map()).delete(account.id);
     for (;;) {
       const active = (await sim.ack('getUserActiveMatch', { userId }, { signal }))?.match;
       if (active && isFmEntry(active)) {
@@ -1208,6 +1239,10 @@ class DailyRoutineService {
           // joined while hundreds of our accounts raced for the same matches): the caller looks
           // for another match instead of giving the Friendly Match up
           if (!seen) return 'notStarted';
+          // played but not counted (seen right at the day's turn): play another one, twice at most
+          const n = (this.fmUncounted?.get(account.id) || 0) + 1;
+          this.fmUncounted?.set(account.id, n);
+          if (n <= 2) return 'notStarted';
           throw new Error('The match ended but the Friendly Match task is not complete.');
         }
       }

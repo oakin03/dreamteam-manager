@@ -23,6 +23,15 @@ const { httpLogin, checkSession: checkSessionHttp } = require('./http-login.cjs'
 // so the cookies are kept on disk (encrypted) and an app start reuses them after one session read
 const SAVE_DELAY_MS = 5000;
 const SAVED_MAX_AGE_MS = 20 * 24 * 60 * 60 * 1000;
+// a session in use is read again once a day (user 2026-12-14: "oturum düşerse nereden bilecek"):
+// the game moves its 30-day expiry forward, a session it no longer knows is dropped and that
+// account signs in again the next time a job needs it
+const RECHECK_EVERY_MS = 60 * 60 * 1000;
+const RECHECK_AGE_MS = 24 * 60 * 60 * 1000;
+// a reply "User not authenticated" (user 2026-12-14: "farkedilince hemen anahtar alsın"): the
+// session is read once; when the game no longer knows it, the account signs in again right away
+const AUTH_LOST_GAP_MS = 2 * 60 * 1000;
+const AUTH_LOG_DELAY_MS = 30 * 1000;
 const { noteSession } = require('./game-socket.cjs');
 
 // A sign in that did not get an answer (busy server, time out, dropped connection, an error
@@ -40,6 +49,12 @@ class GameSessions {
     this.savePath = savePath;
     this.saved = this._loadSaved(); // accountId -> { userId, cookieHeader, at }
     this.saveTimer = null;
+    this.checkedAt = new Map(); // accountId -> when the game last confirmed the session
+    this.recheckTimer = null;
+    this.rechecking = false;
+    this.authLostAt = new Map(); // accountId -> last time a lost session was looked at
+    this.reSigned = 0;
+    this.reSignTimer = null;
     this.browser = browserService;
     this.credentials = credentials;
     this.accountProfile = accountProfile;
@@ -118,6 +133,7 @@ class GameSessions {
   }
 
   _keep(accountId, session) {
+    this.checkedAt.set(accountId, Date.now());
     if (!this.savePath) return;
     this.saved.set(accountId, { userId: session.userId, cookieHeader: session.cookieHeader, at: Date.now() });
     this._saveSoon();
@@ -137,6 +153,74 @@ class GameSessions {
       fs.writeFileSync(`${this.savePath}.tmp`, out);
       fs.renameSync(`${this.savePath}.tmp`, this.savePath);
     } catch {}
+  }
+
+  startRecheck() {
+    if (this.recheckTimer) return;
+    this.recheckTimer = setInterval(() => { this.recheck().catch(() => {}); }, RECHECK_EVERY_MS);
+    this.recheckTimer.unref?.();
+  }
+
+  stopRecheck() { clearInterval(this.recheckTimer); this.recheckTimer = null; }
+
+  // sessions in use not confirmed for a day: one session read each, 20 at a time behind every sign in
+  async recheck({ now = Date.now() } = {}) {
+    if (this.rechecking) return { checked: 0, dropped: 0 };
+    this.rechecking = true;
+    let checked = 0, dropped = 0;
+    try {
+      const due = [...this.cache.keys()].filter(id => now - (this.checkedAt.get(id) || 0) >= RECHECK_AGE_MS && !this.pending.has(id));
+      let next = 0;
+      const worker = async () => {
+        while (next < due.length) {
+          const id = due[next++];
+          const session = this.cache.get(id);
+          if (!session) continue;
+          await this._httpSlot(id, true);
+          let fresh;
+          try { fresh = await this.checkSession(session); } catch { fresh = undefined; } finally { this._httpRelease(); }
+          if (fresh === undefined) continue; // no answer: next hour
+          checked++;
+          if (this.cache.get(id) !== session) continue; // signed in again meanwhile
+          if (fresh) { this.cache.set(id, fresh); noteSession(fresh.cookieHeader, fresh.userId); this._keep(id, fresh); }
+          else { dropped++; this.invalidate(id); }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(HTTP_CONCURRENCY, due.length) }, worker));
+    } finally { this.rechecking = false; }
+    if (dropped) this.activity?.add({ level: 'info', accountId: null, accountName: '', taskName: 'Sign in', code: 'gs.sessionsDropped', params: { count: dropped }, message: `The game ended the session of ${dropped} account(s) · they sign in again when a job needs them` });
+    return { checked, dropped };
+  }
+
+  // A socket reply said the session is gone. `accountOf(id)` gives the account record to sign in.
+  async authLost(cookie, accountOf) {
+    let id = null;
+    for (const [k, s] of this.cache) if (s.cookieHeader === cookie) { id = k; break; }
+    if (!id) return false;
+    const now = Date.now();
+    if (now - (this.authLostAt.get(id) || 0) < AUTH_LOST_GAP_MS) return false;
+    this.authLostAt.set(id, now);
+    const session = this.cache.get(id);
+    let fresh;
+    try { fresh = await this.checkSession(session); } catch { return false; } // no answer: not a lost session
+    if (this.cache.get(id) !== session) return false;
+    if (fresh) { this.cache.set(id, fresh); noteSession(fresh.cookieHeader, fresh.userId); this._keep(id, fresh); return false; }
+    this.invalidate(id);
+    const account = accountOf?.(id);
+    if (!account) return true;
+    try { await this.get(account, { owner: 'relogin' }); this._noteReSign(); } catch {}
+    return true;
+  }
+
+  _noteReSign() {
+    this.reSigned++;
+    if (this.reSignTimer || !this.activity) return;
+    this.reSignTimer = setTimeout(() => {
+      this.reSignTimer = null;
+      const count = this.reSigned; this.reSigned = 0;
+      this.activity.add({ level: 'info', accountId: null, accountName: '', taskName: 'Sign in', code: 'gs.reSigned', params: { count }, message: `The game had ended the session of ${count} account(s) · they signed in again` });
+    }, AUTH_LOG_DELAY_MS);
+    this.reSignTimer.unref?.();
   }
 
   // a session kept from an earlier run: one /api/auth/session read; null when it is gone
@@ -242,7 +326,7 @@ class GameSessions {
   }
 
   peek(accountId) { return this.cache.get(accountId) || null; }
-  invalidate(accountId) { this.cache.delete(accountId); if (this.saved.delete(accountId)) this._saveSoon(); }
+  invalidate(accountId) { this.cache.delete(accountId); this.checkedAt.delete(accountId); if (this.saved.delete(accountId)) this._saveSoon(); }
 }
 
 module.exports = { GameSessions, isTransient, HTTP_CONCURRENCY };
