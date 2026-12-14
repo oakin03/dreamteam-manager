@@ -584,6 +584,16 @@ async function runLoop(ctx, prepared) {
       nextActionAt: next,
       message: success ? `Next Quick Play in ${Math.round(delay / 1000)}s` : `Retrying in ${Math.round(delay / 1000)}s`
     });
+    // under the PK places: another job holding the account (Secret Arena, a Group Match help, the
+    // daily routine) gives the place to the next account meanwhile, then it waits in line again
+    if (ctx.pk?.busy && ctx.pause) {
+      for (const end = Date.now() + delay; Date.now() < end;) {
+        if (ctx.pk.busy()) return 'held';
+        await ctx.pause(Math.min(2000, end - Date.now()));
+      }
+      if (ctx.pk.busy()) return 'held';
+      continue;
+    }
     await ctx.sleep(delay);
   }
 }

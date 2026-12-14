@@ -117,7 +117,7 @@ class PvpService {
 
   // Plays PVP on every account until its attempts are used up. Accounts run side by
   // side; one account stopping (arena closed, error) never stops the others.
-  async runAndWait(accountIds, { signal, source = 'manual' } = {}) {
+  async runAndWait(accountIds, { signal, source = 'manual', onAccountDone = null } = {}) {
     if (this.controller) throw new Error('PVP is already running.');
     const controller = new AbortController();
     const onAbort = () => controller.abort();
@@ -132,7 +132,7 @@ class PvpService {
       // at most WIDE (200) accounts STARTING at once: the next 200 start as soon as these have
       // their first match, not when their whole run is over (user 2026-11-25 → 11-27)
       this._started = new Map();
-      await eachStaggered(ids, (id, _i, started) => { this._started.set(id, started); return this._account(id, controller.signal); }, WIDE);
+      await eachStaggered(ids, (id, _i, started) => { this._started.set(id, started); return this._account(id, controller.signal).finally(() => onAccountDone?.(id)); }, WIDE);
     } finally {
       signal?.removeEventListener('abort', onAbort);
       const report = this._report(controller.signal.aborted);

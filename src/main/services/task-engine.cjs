@@ -183,6 +183,8 @@ class TaskEngine {
       manifest,
       signal,
       browser: this.browserService,
+      // a wait no hold stops (the plugin looks at pk.busy() itself)
+      pause: ms => sleep(ms, signal),
       sleep: async (ms) => {
         await sleep(ms, signal);
         // a routine / Group Match help holding the account: waited for, but a Stop ends the wait

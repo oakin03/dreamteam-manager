@@ -178,7 +178,15 @@ class SchedulerService {
       this._update(schedule.id, { phase: 'running', message: 'Running…' });
       this._log(schedule, 'info', `started · ${accounts.length} account(s).`, null, 'sc.started', { count: accounts.length });
       const builtin = this.builtins.get(schedule.taskId);
-      if (builtin) await builtin.run(accounts.map(a => a.id), { signal });
+      // an account whose run is over gets its task (Auto Play) back at once, not when every
+      // account is done (user 2026-12-14: the others keep the PK places meanwhile)
+      const onAccountDone = id => {
+        const item = resume.find(r => r.accountId === id && !r.restored);
+        if (!item || signal.aborted) return;
+        item.restored = true;
+        this._restore(schedule, [item]).catch(() => {});
+      };
+      if (builtin) await builtin.run(accounts.map(a => a.id), { signal, onAccountDone });
       else await this._runPluginTask(schedule, accounts, signal);
       if (signal.aborted) throw abortError();
       this._log(schedule, 'success', 'task completed.', null, 'sc.completed');
@@ -189,7 +197,7 @@ class SchedulerService {
     } finally {
       this.controllers.delete(schedule.id);
       this._update(schedule.id, { phase: 'restoring', message: resume.length ? `Starting ${resume.length} task(s) again…` : 'Finishing…' });
-      await this._restore(schedule, resume);
+      await this._restore(schedule, resume.filter(r => !r.restored));
       if (resumeServices) await resumeServices().catch(() => {});
       this._update(schedule.id, { phase: 'done', completed: true, completedAt: new Date().toISOString(), result, message: signal.aborted ? 'Cancelled' : 'Completed' });
     }

@@ -945,7 +945,7 @@ async function startProvingManual(service, plan, label, prefix, setDone) {
   if (!ids.length) throw new Error('Select at least one account.');
   if (service.snapshot().running) throw new Error(`${label} is already running.`);
   const resume = await pauseTasksFor(ids, label, prefix);
-  setDone(service.runAndWait(plan, { source: 'manual' }).catch(() => {}).finally(resume));
+  setDone(service.runAndWait(plan, { source: 'manual', onAccountDone: id => { resume([id]).catch(() => {}); } }).catch(() => {}).finally(() => resume()));
   return service.snapshot();
 }
 
@@ -955,14 +955,14 @@ async function startGoUpManual(accountIds, options = {}) {
   if (!accountIds.length) throw new Error('Select at least one account.');
   if (goup.snapshot().running) throw new Error('Go-up is already running.');
   const resume = await pauseTasksFor(accountIds, 'Go-up', 'gu');
-  goupDone = goup.runAndWait(accountIds, { source: 'manual', mode: options.mode, gapSec: options.gapSec }).catch(() => {}).finally(resume);
+  goupDone = goup.runAndWait(accountIds, { source: 'manual', mode: options.mode, gapSec: options.gapSec, onAccountDone: id => { resume([id]).catch(() => {}); } }).catch(() => {}).finally(() => resume());
   return goup.snapshot();
 }
 async function startQuizManual(accountIds) {
   if (!accountIds.length) throw new Error('Select at least one account.');
   if (quiz.snapshot().running) throw new Error('Daily Quiz is already running.');
   const resume = await pauseTasksFor(accountIds, 'Daily Quiz', 'qz');
-  quizDone = quiz.runAndWait(accountIds, { source: 'manual' }).catch(() => {}).finally(resume);
+  quizDone = quiz.runAndWait(accountIds, { source: 'manual', onAccountDone: id => { resume([id]).catch(() => {}); } }).catch(() => {}).finally(() => resume());
   return quiz.snapshot();
 }
 
@@ -1009,7 +1009,7 @@ async function startPvpManual(accountIds) {
   if (!accountIds.length) throw new Error('Select at least one account.');
   if (pvp.snapshot().running) throw new Error('PVP is already running.');
   const resume = await pauseTasksFor(accountIds, 'PVP', 'pvp');
-  pvpDone = pvp.runAndWait(accountIds, { source: 'manual' }).catch(() => {}).finally(resume);
+  pvpDone = pvp.runAndWait(accountIds, { source: 'manual', onAccountDone: id => { resume([id]).catch(() => {}); } }).catch(() => {}).finally(() => resume());
   return pvp.snapshot();
 }
 
@@ -1168,7 +1168,8 @@ async function startTower(accountIds) {
   if (!accountIds.length) throw new Error('Select at least one account.');
   if (tower.snapshot().running) throw new Error('Tower is already running.');
   const resume = await pauseTasksFor(accountIds, 'Tower', 'tw');
-  towerDone = tower.runAndWait(accountIds).catch(() => {}).finally(resume);
+  // a finished account goes back to Auto Play (the PK line) at once (user 2026-12-14)
+  towerDone = tower.runAndWait(accountIds, { onAccountDone: id => { resume([id]).catch(() => {}); } }).catch(() => {}).finally(() => resume());
   return tower.snapshot();
 }
 
@@ -1625,8 +1626,8 @@ function initServices() {
     signal?.addEventListener('abort', onAbort, { once: true }); // @strip(match)
     try { await market.claim(accountIds, { concurrency: store.getSettings()?.marketScanParallel }); } finally { signal?.removeEventListener('abort', onAbort); } // @strip(match)
   }); // @strip(match)
-  scheduler.registerBuiltin('pvp-arena', (accountIds, { signal }) => pvp.runAndWait(customerGuard.filter(accountIds, 'pvp', 'PVP Arena'), { signal, source: 'schedule' }), { gate: (accountIds, { signal }) => pvp.waitForArena(signal) });
-  scheduler.registerBuiltin('goup', (accountIds, { signal }) => goup.runAndWait(customerGuard.filter(accountIds, 'goup', 'Go-up'), { signal, source: 'schedule', mode: store.getSettings()?.goupMode, gapSec: store.getSettings()?.goupGapSec }));
+  scheduler.registerBuiltin('pvp-arena', (accountIds, { signal, onAccountDone }) => pvp.runAndWait(customerGuard.filter(accountIds, 'pvp', 'PVP Arena'), { signal, source: 'schedule', onAccountDone }), { gate: (accountIds, { signal }) => pvp.waitForArena(signal) });
+  scheduler.registerBuiltin('goup', (accountIds, { signal, onAccountDone }) => goup.runAndWait(customerGuard.filter(accountIds, 'goup', 'Go-up'), { signal, source: 'schedule', onAccountDone, mode: store.getSettings()?.goupMode, gapSec: store.getSettings()?.goupGapSec }));
   scheduler.registerBuiltin('market-relist', (accountIds, { signal }) => market.relistRecent(accountIds, { signal })); // @strip(match)
   scheduler.start();
   new AutoPlayStop({ store, engine, activity, onChanged: emitState, onAttention: autoTradeAttention, scheduleTournament: addDailyTournamentSchedule, schedulePvp: addDailyPvpSchedule, cleanPvp: cleanStalePvp }).start();

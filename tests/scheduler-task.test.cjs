@@ -134,3 +134,12 @@ test('other services on the accounts stop before the task (and their Auto Play i
   await scheduler.runTaskSchedule(schedule());
   assert.deepEqual(steps, ['pauseServices:a,b', 'stop:a', 'run', 'start:a:task1-quick-play:{"mode":"x"}:true', 'resumeServices']);
 });
+
+test('an account whose run is over gets its Auto Play back at once, the others at the end', async () => {
+  const { scheduler, steps, schedule } = setup({ workers: { a: quickPlay({ q: 1 }), b: quickPlay({ q: 2 }) } });
+  scheduler.registerBuiltin('tournament-register', async (ids, { onAccountDone }) => {
+    steps.push('run:a'); onAccountDone('a'); await new Promise(r => setTimeout(r, 20)); steps.push('run:b');
+  });
+  await scheduler.runTaskSchedule(schedule());
+  assert.deepEqual(steps, ['stop:a', 'stop:b', 'run:a', 'start:a:task1-quick-play:{"q":1}:true', 'run:b', 'start:b:task1-quick-play:{"q":2}:true']);
+});
