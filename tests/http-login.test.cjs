@@ -246,3 +246,23 @@ test('Auto Play signs in through the shared sessions (a saved one is reused); "n
   await rt.httpLogin({ fresh: true });
   assert.deepEqual(calls, [['get', 'A', 'autoplay'], ['invalidate', 'A'], ['get', 'A', 'autoplay']]);
 });
+
+// A saved session the game does not answer for (internet / game down, 2026-12-14 power cut): asked
+// again, never a new sign in (a Cloudflare token each) while the saved one may still be good.
+test('game sessions: a saved session check without an answer is asked again, no new sign in', async () => {
+  let logins = 0, checks = 0;
+  const make = check => {
+    const s = new GameSessions({ browserService: {}, credentials: { decryptSecret: () => 'pw' }, retryWaits: [1],
+      httpLogin: async () => { logins++; return { userId: 'u1', cookieHeader: 'c=new' }; }, checkSession: check });
+    s.saved.set('a', { userId: 'u1', cookieHeader: 'c=old' });
+    return s;
+  };
+  const flaky = make(async saved => { if (++checks < 3) throw new Error('fetch failed'); return saved; });
+  assert.equal((await flaky.get({ id: 'a', login: 'a' })).cookieHeader, 'c=old');
+  assert.equal(checks, 3);
+  assert.equal(logins, 0);
+  const down = make(async () => { throw new Error('fetch failed'); });
+  await assert.rejects(down.get({ id: 'a', login: 'a' }), /no answer/);
+  assert.equal(logins, 0);
+  assert.ok(down.saved.has('a'), 'the saved session stays');
+});

@@ -246,19 +246,27 @@ class GameSessions {
   }
 
   // a session kept from an earlier run: one /api/auth/session read; null when it is gone
+  // No answer (the internet / the game is down; 2026-12-14 after a power cut ~220 accounts fell back
+  // to a new sign in with a Cloudflare token each while their saved sessions were still good): asked
+  // again a few times; still no answer → the sign in fails as "no answer" (a new sign in would not get
+  // one either) and the saved session stays for the next request.
   async _fromSaved(account, low) {
-    const saved = this.saved.get(account.id);
-    if (!saved) return null;
-    await this._httpSlot(account.id, low);
-    try {
-      const session = await this.checkSession(saved);
-      if (session) return session;
-      this.saved.delete(account.id); this._saveSoon();
-      return null;
-    } catch {
-      return null; // no answer: sign in as usual
-    } finally {
-      this._httpRelease();
+    for (let attempt = 1; ; attempt++) {
+      const saved = this.saved.get(account.id);
+      if (!saved) return null;
+      await this._httpSlot(account.id, low);
+      try {
+        const session = await this.checkSession(saved);
+        if (session) return session;
+        this.saved.delete(account.id); this._saveSoon();
+        return null;
+      } catch (error) {
+        this._noteFailure(error);
+        if (attempt >= HTTP_TRIES) throw new Error(`Sign in got no answer from the game (${error?.message || error}).`);
+      } finally {
+        this._httpRelease();
+      }
+      await this._sleep(this.retryWaits[Math.min(attempt - 1, this.retryWaits.length - 1)] + Math.floor(Math.random() * 1000));
     }
   }
 
