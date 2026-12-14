@@ -125,7 +125,7 @@ export const GUIDE_TR = {
         ["Roller", "Rol ekler, siler ve rengini seçer. Main, 2. Main ve Side sabittir; silinmez, adı değişmez."],
         ["Hesap oluştur", "Ön ek, hesap sayısı, ortak şifre, logo ve yeni hesapların rolünü (varsayılan Side) sorar; hesapları toplu açar (aşağıda)."] // @strip(basic)
       ],
-      rules: [
+      rules: ["Giriş ve Cloudflare: oyunun giriş sayfası Cloudflare doğrulaması istiyor. Uygulama doğrulamayı kendine ait küçük bir Google Chrome penceresinde kendisi yapar (Chrome ya da Edge kurulu olmalı; 1 dakika iş olmazsa kapanır); tıklama isterse o pencerede kutuyu işaretle. Oturumlar şifreli olarak saklanır, uygulama yeniden açılınca hesaplar tekrar giriş yapmaz.", 
         "Şifreler bu bilgisayarda şifrelenmiş olarak saklanır.",
         "Kullanılabilir APK / TIX: hepsi ana hesaba aktarılsaydı kalacak miktar, x/y olarak gösterilir. y bütün hesapları sayar; x, 20'den az APK (TIX) olan yan hesapları saymaz, çünkü onlar ana hesaba aktarılamaz. Yan hesaplarda %5 kesinti yukarı yuvarlanır (en az 3); ana hesapta kesinti yoktur.", // @strip(match)
         "Hesap oluştur: her hesap için geçici bir mail adresi alınır, oyunda hesap açılır, takım adı ön ek + numara olur, takım kurulur, logo seçilir; hesap günlük rutine eklenir ve Auto Play'i başlatılır.", // @strip(basic)

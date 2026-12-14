@@ -1,4 +1,5 @@
 const { GameSocket } = require('./game-socket.cjs');
+const { turnstileToken } = require('./http-login.cjs');
 const { lineupFix, rosterRows } = require('./injury-guard.cjs');
 
 // Bulk account creation (user 2026-10-31): "Hesap oluştur" asks a prefix, a count and one
@@ -180,10 +181,11 @@ class SignupService {
     keep(r);
     const csrfToken = (await r.json())?.csrfToken;
     if (!csrfToken) throw new Error('sign in: no csrf token');
+    const turnstile = await turnstileToken(signal); // Cloudflare check on the login (2026-12-14)
     r = await this.fetch(`${GAME}/api/auth/callback/credentials`, {
       method: 'POST', redirect: 'manual', signal,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', cookie: cookie() },
-      body: new URLSearchParams({ email, password, redirect: 'false', callbackUrl: '/main', csrfToken, json: 'true' }).toString()
+      body: new URLSearchParams({ email, password, redirect: 'false', callbackUrl: '/main', csrfToken, json: 'true', turnstileToken: turnstile || '' }).toString()
     });
     keep(r);
     r = await this.fetch(`${GAME}/api/auth/session`, { headers: { cookie: cookie() }, signal });

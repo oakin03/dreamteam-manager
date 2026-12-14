@@ -125,7 +125,7 @@ export const GUIDE_EN = {
         ["Roles", "Adds and removes roles and picks their colour. Main, 2nd Main and Side are fixed: they cannot be removed or renamed."],
         ["Create accounts", "Asks for a prefix, the number of accounts, a common password, a logo and the role of the new accounts (Side by default), and opens the accounts in bulk (below)."] // @strip(basic)
       ],
-      rules: [
+      rules: ["Sign in and Cloudflare: the game's login page asks for a Cloudflare check. The app passes it by itself in a small Google Chrome window of its own (Chrome or Edge must be installed; it closes after a quiet minute); if it asks for a click, tick the box in that window. Sessions are kept encrypted, so the accounts do not sign in again when the app is opened again.", 
         "Passwords are stored encrypted on this computer.",
         "Usable APK / TIX: what would be left if everything were moved to main, shown as x/y. y counts every account; x leaves out side accounts with less than 20 APK (TIX), because those cannot be sent to main. On side accounts the 5% cut is rounded up (at least 3); main has no cut.", // @strip(match)
         "Create accounts: a temporary mail address is taken for each account, the account is opened in the game, the team name is prefix + number, the team is built and the logo chosen; the account is added to the daily routine and its Auto Play started.", // @strip(basic)

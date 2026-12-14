@@ -17,7 +17,12 @@ const RETRY_WAIT_MS = [2000, 5000, 10000];
 const FAIL_LOG_EVERY_MS = 60 * 1000;
 // services that run by themselves over every account: they wait behind the user's own jobs
 const BACKGROUND = new Set(['session', 'daily-reward', 'daily-routine', 'daily-slot', 'rotation', 'cheer', 'props', 'friends', 'office', 'magic-team', 'scout-hunter']);
-const { httpLogin } = require('./http-login.cjs');
+const fs = require('fs');
+const { httpLogin, checkSession: checkSessionHttp } = require('./http-login.cjs');
+// Saved sessions (Cloudflare on the login, 2026-12-14): every sign in now costs a Turnstile token,
+// so the cookies are kept on disk (encrypted) and an app start reuses them after one session read
+const SAVE_DELAY_MS = 5000;
+const SAVED_MAX_AGE_MS = 20 * 24 * 60 * 60 * 1000;
 const { noteSession } = require('./game-socket.cjs');
 
 // A sign in that did not get an answer (busy server, time out, dropped connection, an error
@@ -29,8 +34,12 @@ function isTransient(error) {
 }
 
 class GameSessions {
-  constructor({ browserService, credentials, accountProfile = null, httpLogin: login = httpLogin, activity = null, retryWaits = RETRY_WAIT_MS }) {
+  constructor({ browserService, credentials, accountProfile = null, httpLogin: login = httpLogin, checkSession = checkSessionHttp, savePath = null, activity = null, retryWaits = RETRY_WAIT_MS }) {
     this.httpLogin = login;
+    this.checkSession = checkSession;
+    this.savePath = savePath;
+    this.saved = this._loadSaved(); // accountId -> { userId, cookieHeader, at }
+    this.saveTimer = null;
     this.browser = browserService;
     this.credentials = credentials;
     this.accountProfile = accountProfile;
@@ -96,6 +105,57 @@ class GameSessions {
 
   _sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 
+  _loadSaved() {
+    const map = new Map();
+    if (!this.savePath) return map;
+    try {
+      const raw = fs.readFileSync(this.savePath, 'utf8');
+      const data = JSON.parse(this.credentials?.decryptSecret ? this.credentials.decryptSecret(raw) : raw);
+      const now = Date.now();
+      for (const [id, s] of Object.entries(data || {})) if (s?.userId && s?.cookieHeader && now - (s.at || 0) < SAVED_MAX_AGE_MS) map.set(id, s);
+    } catch {}
+    return map;
+  }
+
+  _keep(accountId, session) {
+    if (!this.savePath) return;
+    this.saved.set(accountId, { userId: session.userId, cookieHeader: session.cookieHeader, at: Date.now() });
+    this._saveSoon();
+  }
+
+  _saveSoon() {
+    if (!this.savePath || this.saveTimer) return;
+    this.saveTimer = setTimeout(() => { this.saveTimer = null; this.flush(); }, SAVE_DELAY_MS);
+    this.saveTimer.unref?.();
+  }
+
+  flush() {
+    if (!this.savePath) return;
+    try {
+      const text = JSON.stringify(Object.fromEntries(this.saved));
+      const out = this.credentials?.encryptSecret ? this.credentials.encryptSecret(text) : text;
+      fs.writeFileSync(`${this.savePath}.tmp`, out);
+      fs.renameSync(`${this.savePath}.tmp`, this.savePath);
+    } catch {}
+  }
+
+  // a session kept from an earlier run: one /api/auth/session read; null when it is gone
+  async _fromSaved(account, low) {
+    const saved = this.saved.get(account.id);
+    if (!saved) return null;
+    await this._httpSlot(account.id, low);
+    try {
+      const session = await this.checkSession(saved);
+      if (session) return session;
+      this.saved.delete(account.id); this._saveSoon();
+      return null;
+    } catch {
+      return null; // no answer: sign in as usual
+    } finally {
+      this._httpRelease();
+    }
+  }
+
   // HTTP sign in, HTTP_TRIES times when the game does not answer. Throws `{ refused: true }`
   // when the game answered and refused (then the Chromium login is worth a try).
   async _http(account, low) {
@@ -128,9 +188,17 @@ class GameSessions {
       try {
         // HTTP sign in first: no Chromium, no slot to wait for (user 2026-10-31: less RAM, and
         // the browser login timed out when many accounts started together)
+        const kept = this.saved.has(account.id) ? await this._fromSaved(account, low) : null;
+        if (kept) {
+          this.cache.set(account.id, kept);
+          noteSession(kept.cookieHeader, kept.userId);
+          this._keep(account.id, kept);
+          return kept;
+        }
         try {
           const session = await this._http(account, low);
           this.cache.set(account.id, session);
+          this._keep(account.id, session);
           noteSession(session.cookieHeader, session.userId);
           this.accountProfile?.merge?.(account.id, { userId: session.userId });
           return session;
@@ -148,6 +216,7 @@ class GameSessions {
           if (!result?.userId || !result?.cookieHeader) throw new Error('Session or user ID could not be read.');
           const session = { userId: result.userId, cookieHeader: result.cookieHeader };
           this.cache.set(account.id, session);
+          this._keep(account.id, session);
           noteSession(session.cookieHeader, session.userId);
           this.accountProfile?.merge?.(account.id, { userId: session.userId });
           return session;
@@ -167,12 +236,13 @@ class GameSessions {
   seed(accountId, session) {
     if (!session?.userId || !session?.cookieHeader) return;
     this.cache.set(accountId, { userId: session.userId, cookieHeader: session.cookieHeader });
+    this._keep(accountId, session);
     noteSession(session.cookieHeader, session.userId);
     this.accountProfile?.merge?.(accountId, { userId: session.userId });
   }
 
   peek(accountId) { return this.cache.get(accountId) || null; }
-  invalidate(accountId) { this.cache.delete(accountId); }
+  invalidate(accountId) { this.cache.delete(accountId); if (this.saved.delete(accountId)) this._saveSoon(); }
 }
 
 module.exports = { GameSessions, isTransient, HTTP_CONCURRENCY };

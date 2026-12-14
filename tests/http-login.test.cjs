@@ -82,3 +82,70 @@ test('HTTP sign ins run a limited number at a time and the user\'s jobs go befor
   await Promise.all(all);
   assert.equal(most, HTTP_CONCURRENCY);
 });
+
+test('Cloudflare: the token is sent; a refused token is tried again with a new one; no source = no token', async () => {
+  const { setTokenSource, httpLogin: login } = require('../src/main/services/http-login.cjs');
+  const seen = [];
+  const fetchImpl = async (url, init = {}) => {
+    const res = (data, cookies = []) => ({ status: 200, ok: true, headers: { getSetCookie: () => cookies }, json: async () => data });
+    if (url.endsWith('/api/auth/csrf')) return res({ csrfToken: 'tok' });
+    if (url.endsWith('/api/auth/callback/credentials')) {
+      const t = new URLSearchParams(init.body).get('turnstileToken'); seen.push(t);
+      return t === 'good' ? res({ url: '/main' }, ['__Secure-next-auth.session-token=s1; Path=/']) : res({ url: 'https://x/api/auth/error?error=Security%20check%20failed.%20Please%20try%20again.' });
+    }
+    if (url.endsWith('/api/auth/session')) return res(/s1/.test(init.headers.cookie) ? { user: { id: 'u1' } } : {});
+    throw new Error(url);
+  };
+  try {
+    await assert.rejects(login('a', 'pw', { fetchImpl }), e => e.security && !e.transient);
+    const tokens = ['old', 'good'];
+    setTokenSource(async () => tokens.shift());
+    await assert.rejects(login('a', 'pw', { fetchImpl }), e => e.security && e.transient, 'a used token is worth another try');
+    assert.equal((await login('a', 'pw', { fetchImpl })).userId, 'u1');
+    assert.deepEqual(seen, ['', 'old', 'good']);
+  } finally { setTokenSource(null); }
+});
+
+test('saved sessions: reused after one session read, dropped when the game no longer knows them', async () => {
+  const os = require('os'), path = require('path'), fs = require('fs');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gs-')), 'sessions.dat');
+  let logins = 0;
+  const make = check => new GameSessions({ browserService: {}, credentials: { decryptSecret: x => x, encryptSecret: x => x }, savePath: file, retryWaits: [1],
+    httpLogin: async () => { logins++; return { userId: 'u1', cookieHeader: 'c=new' }; }, checkSession: check });
+  const a = make(async () => null);
+  assert.equal((await a.get({ id: 'A', login: 'x', passwordEncrypted: 'p' })).cookieHeader, 'c=new');
+  a.flush();
+  const b = make(async saved => ({ ...saved, cookieHeader: saved.cookieHeader + '2' }));
+  assert.equal((await b.get({ id: 'A', login: 'x', passwordEncrypted: 'p' })).cookieHeader, 'c=new2');
+  assert.equal(logins, 1, 'no new sign in after a restart');
+  const c = make(async () => null);
+  await c.get({ id: 'A', login: 'x', passwordEncrypted: 'p' });
+  assert.equal(logins, 2, 'a dead saved session signs in again');
+  c.invalidate('A'); c.flush();
+  assert.equal(make(async () => { throw new Error('should not read'); }).saved.size, 0);
+});
+
+test('TurnstileFarm: tabs hand out fresh tokens, reset the widget, close the browser', async () => {
+  const { TurnstileFarm } = require('../src/main/services/http-login.cjs');
+  let n = 0, resets = 0, opened = 0, closed = 0;
+  const newPage = async () => {
+    let value = '', dead = false;
+    const make = () => setTimeout(() => { value = 't' + (++n); }, 5);
+    return {
+      goto: async () => { make(); },
+      evaluate: async fn => { if (/reset/.test(String(fn))) { resets++; value = ''; make(); return; } return value; },
+      bringToFront: async () => {}, close: async () => { dead = true; }, isClosed: () => dead
+    };
+  };
+  const farm = new TurnstileFarm({ open: async () => { opened++; return { newPage, close: async () => { closed++; } }; }, tabs: 2 });
+  const got = await Promise.all([farm.token(), farm.token(), farm.token()]);
+  assert.equal(new Set(got).size, 3, 'every sign in gets its own token');
+  assert.ok(resets >= 2);
+  assert.equal(opened, 1, 'one browser for every tab');
+  assert.ok(farm.snapshot().tabs <= 2);
+  farm.close();
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(closed, 1);
+  const bad = new TurnstileFarm({ open: async () => { throw new Error('no chrome'); } });
+  await assert.rejects(bad.token(), /no chrome/, 'no browser: the sign in is not left waiting');
+});

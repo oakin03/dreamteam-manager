@@ -81,6 +81,7 @@ async function startInGroups(items, idOf, fn) {
 const { FriendNetwork } = require('./services/friend-network.cjs');
 const { MarketService } = require('./services/market-service.cjs');
 const { GameSessions } = require('./services/game-sessions.cjs');
+const { TurnstileFarm, chromeOpener, setTokenSource } = require('./services/http-login.cjs');
 // The old browser Player Market (player-market-*.cjs) is kept on disk but no longer used.
 const { PlayersService } = require('./services/players-service.cjs');
 const { RostersService } = require('./services/rosters-service.cjs'); // @strip(match)
@@ -196,6 +197,7 @@ let goupDone = null;
 let dailyBoss;
 let activate;
 let customerCards = null; // @strip(pro,basic,match)
+let turnstileFarm = null;
 let props;
 let eliteAscent;
 let office;
@@ -1405,7 +1407,17 @@ function initServices() {
     stadiumObserver: (accountId, page) => accountProfile.captureStadium(accountId, page)
   });
   accountProfile.setBasicInfoSource(page => browserService.basicInfoFor(page));
-  gameSessions = new GameSessions({ browserService, credentials, accountProfile, activity });
+  // Cloudflare Turnstile on the game's login (2026-12-14): the installed Chrome (own profile)
+  // makes the tokens every HTTP sign in needs (an Electron window always failed the check)
+  {
+    let tsLoggedAt = 0;
+    turnstileFarm = new TurnstileFarm({ open: chromeOpener({ profileDir: path.join(dataDir, 'turnstile-chrome'), connect: url => require('playwright').chromium.connectOverCDP(url) }), tabs: 4, log: (level, message) => {
+      if (Date.now() - tsLoggedAt < 60000) return; tsLoggedAt = Date.now();
+      activity.add({ level, accountId: null, accountName: '', taskName: 'Sign in', code: /tick the box/.test(message) ? 'gs.tsClick' : 'gs.tsError', params: { error: message }, message });
+    } });
+    setTokenSource(signal => turnstileFarm.token(signal));
+  }
+  gameSessions = new GameSessions({ browserService, credentials, accountProfile, activity, savePath: path.join(dataDir, 'sessions.dat') });
   cards = new CardsService({ store, activity, accountProfile, sessions: gameSessions, onChanged: emitState });
   if (cards.clearedCustomTeams) activity.add({ level: 'info', accountId: null, accountName: '', taskName: 'Cards', code: 'cd.customCleared', params: { count: cards.clearedCustomTeams }, message: `User-given teams were removed · ${cards.clearedCustomTeams} player(s) back on the game's own team · roles kept` });
   ensureLockedRoles();
@@ -2570,6 +2582,7 @@ app.on('before-quit', async (event) => {
   event.preventDefault(); app.__closingTasks = true;
   try {
     try { store?.flush(); } catch {}
+    try { gameSessions?.flush(); turnstileFarm?.close(); } catch {}
     if (pendingState) clearTimeout(pendingState);
     pendingState = null;
     await shutdownServices();
