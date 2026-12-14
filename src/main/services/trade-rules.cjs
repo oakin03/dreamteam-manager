@@ -57,6 +57,9 @@ function salaryAtBase(player, { projected = false } = {}) {
 // rule, then roles.
 function classify(player, config, roleMap, teamPlayers = null) {
   const cfg = normalizeConfig(config);
+  // "only Kart players" (user 2026-12-14): Kart-role players only, made into cards on the target;
+  // no cheap players under the price, no Satılabilir / Stok, no Base
+  if (config?.cardOnly && !config?.sideOnly) return (roleMap.get(player?.id || player?.playerId) || []).some(r => cfg.sideToMainRoleIds.includes(r)) ? 'main' : null;
   if (config?.baseAsSellable && teamPlayers?.has(player?.id || player?.playerId) && salaryAtBase(player, { projected: config.baseProjected !== false })) return 'side';
   const roles = roleMap.get(player?.id || player?.playerId) || [];
   const toMain = roles.some(r => cfg.sideToMainRoleIds.includes(r));
@@ -76,6 +79,7 @@ function classify(player, config, roleMap, teamPlayers = null) {
 // or null (the same order as classify).
 function signReason(player, config, roleMap, teamPlayers = null) {
   const cfg = normalizeConfig(config);
+  if (config?.cardOnly && !config?.sideOnly) return (roleMap.get(player?.id || player?.playerId) || []).some(r => cfg.sideToMainRoleIds.includes(r)) ? 'card' : null;
   if (config?.baseAsSellable && teamPlayers?.has(player?.id || player?.playerId) && salaryAtBase(player, { projected: config.baseProjected !== false })) return 'base';
   const roles = roleMap.get(player?.id || player?.playerId) || [];
   const toMain = roles.some(r => cfg.sideToMainRoleIds.includes(r));

@@ -25,6 +25,7 @@ const DEFAULTS = {
   loopCount: 2,
   baseAsSellable: false,             // team players signed at/below Base count as Satılabilir
   sideOnly: false,                   // only Satılabilir / Stok are signed (no Kart, no cheap players)
+  cardOnly: false,                   // only Kart players are signed and made into cards (no cheap, no Satılabilir / Stok)
   keepAutoPlay: false,               // Auto Play keeps running on the run's accounts (user 2026-11-13)
   synthAfter: true,                  // when the run ends for any reason: Synthesis "Do both" (user 2026-11-24)
   useCallbackItems: false,           // a Scout with no free attempts uses a Callback item (user 2026-11-24)
@@ -340,6 +341,7 @@ class AutoTradeEngine {
     if (raw.loopCount != null && Number(raw.loopCount) >= 1) last.loopCount = Math.min(999, Math.floor(Number(raw.loopCount)));
     if (raw.baseAsSellable != null) last.baseAsSellable = Boolean(raw.baseAsSellable);
     if (raw.sideOnly != null) last.sideOnly = Boolean(raw.sideOnly);
+    if (raw.cardOnly != null) last.cardOnly = Boolean(raw.cardOnly);
     if (raw.baseProjected != null) last.baseProjected = raw.baseProjected !== false;
     if (raw.friendBoards != null) last.friendBoards = raw.friendBoards !== false;
     // remembered as soon as they are ticked (user 2026-11-24)
@@ -393,6 +395,7 @@ class AutoTradeEngine {
       loopCount: Math.max(1, Math.min(999, Math.floor(Number(cfg.loopCount) || 1))),
       baseAsSellable: Boolean(cfg.baseAsSellable),
       sideOnly: Boolean(cfg.sideOnly),
+      cardOnly: Boolean(cfg.cardOnly) && !cfg.sideOnly,
       keepAutoPlay: Boolean(cfg.keepAutoPlay),
       endTime: options.prepOnly ? null : normalizeTime(cfg.endTime), // Bitiş saati (system clock)
       endAt: options.prepOnly || !normalizeTime(cfg.endTime) ? null : nextEndAt(cfg.endTime, this.now()),

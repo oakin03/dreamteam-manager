@@ -1486,6 +1486,21 @@ function initServices() {
   autoTrade.onFinished = state => {
     if (state.config?.synthAfter === false) return;
     const add = (level, code, params, message) => activity.add({ level, accountId: state.config?.mainId || null, accountName: '', taskName: 'Auto Trade', code, params, message });
+    // the run's main is not the profile's Main (user 2026-12-14: it always started on Main): a customer
+    // account gets the customer Cards synthesis; any other account none (Synthesis works on Main only)
+    const runMain = state.config?.mainId || null;
+    const accountNameOf = id => store.getAccounts().find(a => a.id === id)?.name || id;
+    const profileMain = store.getAccountProfile?.()?.mainAccountId || null;
+    if (runMain && profileMain && runMain !== profileMain) {
+      if (customerGuard.snapshot().ids.includes(runMain) && customerCards) { // @strip(pro,basic)
+        if (customerCards.synthesis.snapshot().running) { add('info', 'at2.synthBusy', {}, 'Synthesis is already running · not started again'); return; } // @strip(pro,basic)
+        try { customerCards.view.choose(runMain); customerCards.synthesis.start({ mode: 'both' }); add('info', 'at2.synthAfterCustomer', { name: accountNameOf(runMain) }, `Auto Trade is over · Synthesis started on ${accountNameOf(runMain)} (Customers › Cards)`); } // @strip(pro,basic)
+        catch (error) { add('warning', 'at2.synthFailed', { error: error.message }, `Synthesis could not start: ${error.message}`); } // @strip(pro,basic)
+        return; // @strip(pro,basic)
+      } // @strip(pro,basic)
+      add('info', 'at2.synthNotMain', { name: accountNameOf(runMain) }, `Synthesis was not started · it works on Main only, this run's main was ${accountNameOf(runMain)}`);
+      return;
+    }
     if (synthesis.snapshot().running) { add('info', 'at2.synthBusy', {}, 'Synthesis is already running · not started again'); return; }
     const levels = store.getSettings()?.synthLevels;
     try { synthesis.start({ mode: 'both', levels: Array.isArray(levels) && levels.length ? levels : undefined }); add('info', 'at2.synthAfter', {}, 'Auto Trade is over · Synthesis started (No Team, then Team)'); }

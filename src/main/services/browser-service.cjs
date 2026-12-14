@@ -431,6 +431,13 @@ class BrowserService {
 
     const button = page.getByRole('button', { name: /ENTER\s+THE\s+GAME/i }).first();
     await button.waitFor({ state: 'visible', timeout: 30000 });
+    // Cloudflare Turnstile on the login page (2026-12-14): the game refuses the sign in without its
+    // token ("Security check failed"), so the click waits until the widget has filled its hidden field
+    const tsOk = await page.waitForFunction(() => {
+      const field = document.querySelector('input[name="cf-turnstile-response"]');
+      return Boolean(field && field.value);
+    }, null, { timeout: 60000, polling: 500 }).then(h => h.jsonValue()).catch(() => null);
+    if (!tsOk) log('warning', 'Cloudflare security check did not finish in 60 s · trying to sign in anyway');
     log('info', 'Signing in…');
     // the login page's cover picture can lie over the button in a narrow window (2026-11-20: Go-up on
     // main waited 15 s, the <img> took every click): then the button is clicked directly / Enter pressed

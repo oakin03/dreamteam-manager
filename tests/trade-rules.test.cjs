@@ -127,3 +127,13 @@ test('Base: a value under Base pulls tomorrow\'s Base to value × 0.95 (Isaiah C
   assert.equal(R.salaryAtBase({ baseSalary: 50, signedSalary: 48, newBaseSalary: 50 }, { projected: true }), true);
   assert.equal(R.salaryAtBase({ baseSalary: 50, signedSalary: 50, newBaseSalary: 50 }, { projected: true }), false);
 });
+
+test('cardOnly: only Kart players go to main; cheap, Satılabilir and Stok are not signed', () => {
+  const c = { ...cfg, cardOnly: true };
+  assert.equal(R.classify(p('sorber', 900), c, roles), 'main');
+  assert.equal(R.classify(p('castle', 90), c, roles), null, 'cheap Satılabilir is not signed');
+  assert.equal(R.classify(p('stock', 1300), c, roles), null);
+  assert.equal(R.classify(p('nobody', 60), c, roles), null, 'no cheap player under the price');
+  assert.equal(R.signReason(p('sorber', 900), c, roles), 'card');
+  assert.equal(R.classify(p('sorber', 900), { ...c, sideOnly: true }, roles), null, 'sideOnly wins');
+});
