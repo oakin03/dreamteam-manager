@@ -1,5 +1,5 @@
 const { GameSocket } = require('./game-socket.cjs');
-const { WIDE, eachAtOnce, eachWithSocket } = require('./wide.cjs');
+const { WIDE, eachAtOnce, eachWithSocket, eachOnFewSockets } = require('./wide.cjs');
 const { isNetError } = require('./game-health.cjs');
 const { TradeGameAccount, sleep, abortError } = require('./trade-game-client.cjs');
 const { OwnedSwap } = require('./owned-swap.cjs');
@@ -67,9 +67,18 @@ const STOP_GRACE_MS = 10000;
 // what frees salary on an account: listed, traded, fired, made into cards, handed to a spender
 const ROSTER_CODES = new Set(['at2.listed', 'at2.listDone', 'at2.traded', 'at2.fired', 'at2.converted', 'at2.toSpender', 'at2.unload']);
 const STOP_DETACH_MS = 5000;
+// rows of a run that need nothing more
+const DONE_ROW = new Set(['converted', 'listed', 'none', 'fired', 'done']);
 // The game refuses a Make for 5 s after the last one ("Please wait N seconds"); ~20 calls into that
 // wait lock Make for 120 s (live test 2026-12-06). Makes go 5.3 s apart; a refused one is tried again.
 const MAKE_GAP_MS = 5300;
+// TK of accounts that are not signed in (user 2026-12-14: every side start read ~1000 accounts one by
+// one, ~4 min, inside the claim lock, so the sides waited for each other): read over a few anonymous
+// connections at once and kept a while (a trade updates its own numbers).
+const FUNDS_TTL_MS = 3 * 60 * 1000;
+const FUNDS_SOCKETS = 20;
+// Sides with nothing to do are not signed in (user 2026-12-14); their boards are read without a sign-in.
+const IDLE_SOCKETS = 20;
 const MAKE_RETRY_MS = [5000, 10000, 20000, 40000, 60000];
 const PREFLIGHT_PARALLEL = WIDE; // every account at once (user 2026-11-11)
 const ACCEPT_TRIES = 3;
@@ -576,6 +585,11 @@ class AutoTradeEngine {
     this._end.set(this.state.config?.prepOnly ? null : (this.state.config?.endAt ?? null));
     this.controller = new AbortController();
     const signal = this.controller.signal;
+    // a new claim lock and fresh side checks per run: the claims of a run cut loose by a stop kept
+    // the lock for minutes and the next run's sides waited behind them (2026-12-14: "turns one
+    // player into cards, then hangs")
+    this._claimLock = new Lock();
+    this._idle = new Map();
     // a run cut loose by a forced stop (see stop) can no longer change anything when it ends
     const gen = this._gen = (this._gen || 0) + 1;
     const mine = () => gen === this._gen;
@@ -817,7 +831,7 @@ class AutoTradeEngine {
     if (s.currentSideId && !s.activeSides.includes(s.currentSideId)) s.activeSides.push(s.currentSideId);
     const resume = [...s.activeSides];
     const claim = () => this._claimLock.run(async () => {
-      const next = resume.shift() || await this._nextSide();
+      const next = resume.shift() || await this._nextSide(signal);
       if (next && !s.activeSides.includes(next)) s.activeSides.push(next);
       s.currentSideId = s.activeSides[0] || null;
       this._save();
@@ -1003,26 +1017,98 @@ class AutoTradeEngine {
     }
   }
 
-  async _nextSide() {
+  async _nextSide(signal = null) {
     const s = this.state;
     const left = s.config.accountIds.filter(id => id !== s.config.mainId && !s.sidesDone.includes(id) && !s.sidesSkipped.includes(id) && !(s.activeSides || []).includes(id));
     if (!left.length) return null;
-    await this._refreshFunds(left);
-    return R.sideOrder(left.map(id => ({ id, funds: this._acc(id).funds })))[0].id;
+    await this._refreshFunds(left, { signal });
+    const order = R.sideOrder(left.map(id => ({ id, funds: this._acc(id).funds }))).map(x => x.id);
+    // main holds players for the sides: the next side takes them, idle or not
+    if (this.timing.skipIdle === false || this._mainHasForSides()) return order[0];
+    await this._idleCheck(left, signal);
+    const pick = order.find(id => !this._isIdle(id));
+    if (pick) return pick;
+    // nothing left to do on any remaining side: they are all skipped at once (no sign-in)
+    for (const id of left) { this._acc(id).status = 'skipped'; s.sidesSkipped.push(id); }
+    this._log('info', 'at2.idleSkipped', { count: left.length }, `${left.length} side account(s) had nothing to do · not signed in`);
+    this._save();
+    return null;
   }
 
-  // TK of accounts that are not connected, read without logging in.
-  async _refreshFunds(ids) {
-    const todo = ids.filter(id => !this.conns.has(id) && this._userIdOf(id));
+  // main's players for the sides that are not handed on yet
+  _mainHasForSides() {
+    const rows = Object.values(this._acc(this.state.config.mainId)?.players || {});
+    return rows.some(p => p.dir === 'side' && !DONE_ROW.has(p.status));
+  }
+  // A side is idle when its own Scout has nothing it may take, no free refresh is left (and no
+  // Callback item is used), it holds no player of this run and no friend's board outside this run
+  // has one. Unknown = not idle.
+  _isIdle(id) {
+    const i = this._idle?.get(id);
+    if (!i?.idle) return false;
+    const acc = this._acc(id);
+    if (Object.values(acc.players || {}).some(p => !DONE_ROW.has(p.status))) return false;
+    if (this.state.config.useCallbackItems && !acc.noCallbackItems) return false;
+    return true;
+  }
+  async _idleCheck(ids, signal) {
+    const cfg = this.state.config;
+    const roleMap = this._roleMap();
+    const info = (this._idle ||= new Map());
+    const now = this.now();
+    const todo = ids.filter(id => { const i = info.get(id); return !i || (i.until && i.until <= now); });
     if (!todo.length) return;
-    let anon = null;
-    try {
-      anon = await GameSocket.open({ createSocket: this.createSocket });
-      for (const id of todo) {
-        const info = await anon.call('getUserBasicInfo', { userId: this._userIdOf(id) }, 'userBasicInfo', { timeoutMs: 8000 }).catch(() => null);
-        if (Number.isFinite(Number(info?.funds))) { const a = this._acc(id); a.funds = Number(info.funds); if (a.fundsStart == null) a.fundsStart = a.funds; }
+    const mainUser = this._userIdOf(cfg.mainId);
+    // the boards of our accounts in this run and of the spenders are worked on by their own turns
+    const handled = new Set([...cfg.accountIds, ...this._spenderIds()].map(id => this._userIdOf(id)).filter(Boolean));
+    const boards = this._idleBoards ||= new Map(); // userId -> { useful, attempts, until }
+    const readBoard = async (gs, u) => {
+      const b0 = boards.get(u);
+      if (b0 && !(b0.until && b0.until <= this.now())) return b0;
+      const r = await gs.ack('getFreeAgent', { userId: u }, { timeoutMs: 10000 });
+      const fa = this._unmaskBoard(r);
+      const b = { useful: (fa?.freeAgents || []).some(a => !a.isSigned && (a.secretUnknown || R.classify(a, cfg, roleMap))), attempts: Number(r?.attemptsLeft) || 0, until: Number(r?.cooldownEnds) || 0 };
+      boards.set(u, b);
+      return b;
+    };
+    this._step('idleCheck', { count: todo.length }, null);
+    await eachOnFewSockets(todo, () => GameSocket.open({ createSocket: this.createSocket }), async (gs, id) => {
+      if (signal?.aborted) return;
+      const u = this._userIdOf(id);
+      if (!u) return;
+      const own = await readBoard(gs, u);
+      let until = own.until || 0;
+      let friendsUseful = false;
+      if (this._friendsOn() && !own.useful) {
+        const fr = await gs.ack('getFriendsBootstrap', { userId: u }, { timeoutMs: 10000 }).catch(() => null);
+        if (!fr?.success) friendsUseful = true;
+        else for (const f of fr.friends || []) {
+          if (!f?.id || f.id === mainUser || handled.has(f.id)) continue;
+          const b = await readBoard(gs, f.id).catch(() => null);
+          if (!b) continue;
+          if (b.useful) { friendsUseful = true; break; }
+          if (b.until && (!until || b.until < until)) until = b.until;
+        }
       }
-    } catch {} finally { try { anon?.close(); } catch {} }
+      info.set(id, { idle: !own.useful && own.attempts <= 0 && !friendsUseful, until: until ? until + 2000 : 0 });
+    }, { sockets: IDLE_SOCKETS, perSocket: 1 });
+    if (signal?.aborted) throw abortError();
+  }
+
+  // TK of accounts that are not connected, read without logging in (several connections at once,
+  // a value read in the last few minutes is used again).
+  async _refreshFunds(ids, { signal = null, maxAgeMs = FUNDS_TTL_MS } = {}) {
+    const at = (this._fundsAt ||= new Map());
+    const now = this.now();
+    const todo = [...new Set(ids)].filter(id => !this.conns.has(id) && this._userIdOf(id) && !(Number.isFinite(this.state.accounts[id]?.funds) && (at.get(id) || 0) > now - maxAgeMs));
+    if (!todo.length) return;
+    if (todo.length > 20) this._step('readingFunds', { count: todo.length }, null);
+    await eachOnFewSockets(todo, () => GameSocket.open({ createSocket: this.createSocket }), async (anon, id) => {
+      if (signal?.aborted) return;
+      const info = await anon.call('getUserBasicInfo', { userId: this._userIdOf(id) }, 'userBasicInfo', { timeoutMs: 8000 }).catch(() => null);
+      if (Number.isFinite(Number(info?.funds))) { const a = this._ensureAcc(id) || this._acc(id); if (!a) return; a.funds = Number(info.funds); if (a.fundsStart == null) a.fundsStart = a.funds; at.set(id, this.now()); }
+    }, { sockets: FUNDS_SOCKETS, perSocket: 1 });
+    if (signal?.aborted) throw abortError();
   }
 
   async _mainTurn(signal) {
@@ -1940,7 +2026,7 @@ this._log('info', 'at2.leftovers', { count: spenders, cheap, kept, seconds: Math
     ids.forEach(id => this._ensureAcc(id));
     // TK of 60 spenders is read at most every 2 minutes (each trade updates its own number)
     if (!this._spenderFundsAt || this.now() - this._spenderFundsAt > 2 * 60 * 1000 || ids.some(id => this.state.accounts[id].funds == null)) {
-      await this._refreshFunds(ids);
+      await this._refreshFunds(ids, { maxAgeMs: 0 });
       this._spenderFundsAt = this.now();
     }
     return R.sideOrder(ids.map(id => ({ id, funds: this.state.accounts[id].funds })))

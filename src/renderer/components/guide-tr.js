@@ -319,7 +319,7 @@ export const GUIDE_TR = {
         ["Karta çevrilen oyuncular", "Bu çalıştırmada ve toplamda karta çevrilen oyuncuların sayısı; “Tabloyu sıfırla” sayıları siler."],
         ["Bitiş saati", "İsteğe bağlı saat (SS:DD, sistem saati). Saat gelip durunca kutu boşalır. Saat gelince Auto Trade Durdur'a basılmış gibi durur (aynı toparlama) ve Aktivite'ye “Bitiş saati geldi, durduruldu” yazar. Saat şimdiden önceyse ertesi gün o saat sayılır. Boş = bitiş saati yok; çalışırken değiştirilebilir ya da silinebilir. Uygulama kapanıp açılırsa ve Devam edilirse saat hâlâ geçerlidir (geçmişse hemen durur). Birden fazla hedefte her hedef kendi çalışmasını aynı saatte durdurur."]
       ],
-      rules: [
+      rules: ["Yapacak işi olmayan side hesaplara giriş yapılmaz: her side'ın Scout'u ve arkadaşlarının Scout'ları girişsiz okunur; alınacak oyuncu yoksa, ücretsiz yenileme hakkı kalmadıysa (ve Callback eşyası kullanılmıyorsa) ve elinde bu çalışmanın oyuncusu yoksa o hesap atlanır. Main side'lara oyuncu dağıtacaksa sıradaki side yine açılır. Hesapların TK'sı birkaç dakikada bir, aynı anda okunur (her side'dan önce baştan okunmaz).", 
         "\"Auto Play'i durdurma\" seçiliyse auto Play bu hesaplarda çalışmaya devam eder (soket modunda Auto Trade ile çakışmaz; yalnızca tarayıcı moduna düşmüş hesaplar kısa süre durdurulur). Maaş sınırı aşılırsa Auto Play durmaz: Auto Trade o hesapta oyuncu listeleyince, takas edince, kovunca ya da karta çevirince hemen, olmazsa 2 dakikada bir tekrar dener; 10 denemede (yaklaşık 20 dakika) açılmazsa eskisi gibi durur ve uyarır.",
         "Başlamadan önce seçili hesapların kadrosu ve TK'sı giriş yapmadan okunur. Seviyesi 10'un altındaki hesaplar kullanılmaz (takas oyunda 10. seviyede açılır).",
         "Kadro 5 + 6 = 11'dir; yalnızca bench kullanılır. Ekipmanlı, X ve süreli oyuncular hiç taşınmaz.",
@@ -866,6 +866,7 @@ export const GUIDE_TR = {
         ["Görünüm", "Koyu ya da Açık mod; hemen uygulanır ve hatırlanır."],
         ["Menü düzeni", "Sol menüdeki listelerin adını, sırasını ve sayfaların yerini değiştirir; “Varsayılana dön” eski haline getirir."],
         ["Uygulama davranışı", "Pencere kapatılınca tepside çalışmaya devam etme ve Windows açılınca başlama."],
+        ["Oyun bakıma girerse", "Kapalı (varsayılan): sistemler bekler, oyun dönünce devam eder. Hepsini durdur · kendiliğinden devam: oyuna ulaşılamayınca bütün otomasyonlar \"Tüm otomasyonları durdur\" gibi durur, oyun dönünce yeniden başlar. Hepsini durdur · ben başlatırım: durur, oyun dönünce bildirim ve ses gelir; Devam ettir ile sen başlatırsın."],
         ["Fabrika ayarları", "Uygulamayı ilk haline döndürür; “Kayıtlı şifreleri koru” işaretliyse hesaplar silinmez. Quiz'in öğrendiği cevaplar her zaman korunur."]
       ],
       rules: ["Menü düzeni: sayfayı basılı tutup sürükleyerek sırala ya da başka listeye taşı; listeyi ⋮⋮ tutamacından sürükle."], tips: [], problems: []

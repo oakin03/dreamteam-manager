@@ -404,6 +404,7 @@ class ScoutHunter {
   }
   async _refreshLoop() {
     while (this.timer) {
+      if (this.gameHealth?.isDown?.()) return; // the next scan (it skips while the game is down) starts it again
       const list = this._refreshCandidates();
       if (!list.length) return; // the next scan starts it again
       await eachAtOnce(list, acc => this._refreshAccount(acc), REFRESH_LIMIT);
@@ -443,6 +444,7 @@ class ScoutHunter {
       while (this.timer) {
         const gate = this._holdGate(); if (gate) await gate;
         if (!this.timer || this.isBusy(acc) || this._boardWaits(acc)) return;
+        if (this.gameHealth?.isDown?.()) return; // the game is unreachable: the next scan starts it again
         const useFree = free && info.attemptsLeft > 0;
         const useItem = !useFree && items && !(this.noItemsUntil?.get(acc) > this.now());
         if (!useFree && !useItem) return;

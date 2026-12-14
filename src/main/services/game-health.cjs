@@ -48,6 +48,7 @@ class GameHealth {
 
   _declareDown() {
     this.checking = false;
+    try { this.onDeclaredDown?.(); } catch {} // the maintenance option (main.cjs)
     this.activity?.add({ level: 'warning', accountId: null, accountName: '', taskName: 'Game', code: 'gh.down', params: { source: this.source, error: this.lastError }, message: `The game is not reachable (${this.source}: ${this.lastError}) · checking every 2 minutes with one connection` });
   }
 
@@ -78,6 +79,7 @@ class GameHealth {
     if (!quick) this.activity?.add({ level: 'success', accountId: null, accountName: '', taskName: 'Game', code: 'gh.up', params: { minutes }, message: `The game is reachable again (after ~${minutes} min) · automations continue` });
     for (const w of this.waiters) w();
     this.waiters.clear();
+    if (!quick) { try { this.onBack?.(); } catch {} }
     this.onChanged?.();
   }
 

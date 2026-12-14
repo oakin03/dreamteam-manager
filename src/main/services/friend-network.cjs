@@ -31,7 +31,10 @@ const TIMEOUT_MS = 12000;
 const FRIENDS_TTL_MS = 10 * 60 * 1000;
 const MAX_FRIENDS = 50;
 const SPENDER_KEEP_FREE = 1; // a spender keeps one slot free
-const DEFAULT_PER_SIDE = 5; // Harcayıcı friends of every account: when one runs out of TK another one signs
+// Harcayıcı friends of every account: when one runs out of TK another one signs. 2 since 2026-12-14
+// (5 filled the lists: 1555 of 2736 new friendships failed with "Friends list is full")
+const DEFAULT_PER_SIDE = 2;
+const FULL_RE = /list is full|friends? list.*full|max(imum)? friends/i;
 const MAX_SOCKETS = 40;      // plain (cookie) connections kept open at once, for the writes only
 const LANES = 20;            // spenders worked on at the same time (each one's own steps in order)
 
@@ -185,33 +188,53 @@ class FriendNetwork {
     this._log('info', 'fn.reading', { count: spenders.length + sides.length }, `Friend network: reading ${spenders.length + sides.length} friend lists`);
     try {
       const friendsBy = new Map();
-      await Promise.all([...spenders, ...sides].map(async id => {
+      // a list that could not be read is left out (it was taken as empty, and every pair planned on it
+      // failed with "Friends list is full")
+      const { eachAtOnce: each } = require('./wide.cjs');
+      await each([...spenders, ...sides], async id => {
         if (signal?.aborted) return;
-        friendsBy.set(id, await this.friendsOf(id, { fresh: true, signal }).catch(() => ({ ids: new Set() })));
+        const f = await this.friendsOf(id, { fresh: true, signal }).catch(() => null);
+        if (f) friendsBy.set(id, f);
         this.setupRun.read++;
-      }));
+      }, 40);
       this.onChanged();
-      const pairs = this.plan(spenders, sides, friendsBy);
+      const readSides = sides.filter(id => friendsBy.has(id));
+      const readSpenders = spenders.filter(id => friendsBy.has(id));
+      const trimmed = await this._trimExtras(readSpenders, readSides, friendsBy, signal);
+      if (trimmed) this._log('info', 'fn.trimmed', { count: trimmed }, `${trimmed} extra Harcayıcı friendship(s) removed (each account keeps ${this.perSide()})`);
+      const pairs = this.plan(readSpenders, readSides, friendsBy);
       Object.assign(this.setupRun, { total: pairs.length, step: 'adding' });
       this.onChanged();
       this._log('info', 'fn.planned', { count: pairs.length }, `Friend network: ${pairs.length} new friendship(s) to make`);
       const bySpender = new Map();
       for (const p of pairs) { if (!bySpender.has(p.spender)) bySpender.set(p.spender, []); bySpender.get(p.spender).push(p); }
       const { eachAtOnce } = require('./wide.cjs');
+      const full = new Set(); // accounts whose list turned out full: no more pairs with them
       await eachAtOnce([...bySpender.values()], async list => { for (const { spender, side } of list) {
         if (signal?.aborted) break;
+        if (full.has(spender)) break;
+        if (full.has(side)) continue;
         try {
           await this._befriend(spender, side, signal);
           this.setupRun.done++;
           if (this.setupRun.done % 10 === 0) this._log('info', 'fn.progress', { done: this.setupRun.done, total: pairs.length }, `Friend network: ${this.setupRun.done}/${pairs.length}`);
         } catch (error) {
           this.setupRun.failed++;
+          if (FULL_RE.test(error.message)) {
+            // whose list is full: read both again (anonymous, cheap)
+            const [a, b] = await Promise.all([spender, side].map(id => this.friendsOf(id, { fresh: true, signal }).catch(() => null)));
+            if (!a || a.ids.size >= MAX_FRIENDS - SPENDER_KEEP_FREE) full.add(spender);
+            if (!b || b.ids.size >= MAX_FRIENDS - 1) full.add(side);
+            this.onChanged();
+            continue; // counted only, one line at the end
+          }
           this._log('warning', 'fn.failed', { spender: this._name(spender), side: this._name(side), error: error.message }, `Friendship ${this._name(spender)} ↔ ${this._name(side)} failed: ${error.message}`, side);
         }
         this.onChanged();
         await sleep(150);
       } }, LANES);
       this._log('success', 'fn.setupDone', { done: this.setupRun.done, total: pairs.length, failed: this.setupRun.failed }, `Friend network ready · ${this.setupRun.done}/${pairs.length} new friendship(s)`);
+      if (full.size) this._log('info', 'fn.fullSkipped', { count: full.size }, `${full.size} account(s) with a full friend list were left out`);
       return { done: this.setupRun.done, total: pairs.length, failed: this.setupRun.failed };
     } finally {
       this.setupRun = { ...this.setupRun, running: false, finishedAt: new Date(this.now()).toISOString() };
@@ -265,6 +288,43 @@ class FriendNetwork {
     this.store.saveSettings?.({ ...s, friendNetSync: { key, at: new Date(this.now()).toISOString() } });
     if (removed) this._log('info', 'fn.cleaned', { count: removed }, `${removed} old friend(s) removed from the Harcayıcı lists`);
     return { ...result, removed };
+  }
+
+  // An account with more Harcayıcı friends than it needs loses the extras (a Lv30+ one is kept when
+  // it has one; the spenders with the longest lists lose them first). Lists are updated in place.
+  async _trimExtras(spenders, sides, friendsBy, signal) {
+    const per = this.perSide();
+    const level = id => Number(this.store.getAccountProfile?.()?.accounts?.[id]?.level) || 0;
+    const spUser = new Map(spenders.map(id => [id, this.userIdOf(id)]));
+    const drops = new Map(); // spender -> [sideId]
+    for (const side of sides) {
+      const ids = friendsBy.get(side)?.ids;
+      if (!ids) continue;
+      const have = spenders.filter(sp => ids.has(spUser.get(sp)));
+      if (have.length <= per) continue;
+      const hi = have.find(sp => level(sp) >= 30);
+      const keep = new Set(hi ? [hi] : []);
+      for (const sp of [...have].sort((a, b) => (friendsBy.get(a)?.ids?.size || 0) - (friendsBy.get(b)?.ids?.size || 0))) { if (keep.size >= per) break; keep.add(sp); }
+      for (const sp of have) if (!keep.has(sp)) { if (!drops.has(sp)) drops.set(sp, []); drops.get(sp).push(side); }
+    }
+    if (!drops.size) return 0;
+    this.setupRun.step = 'trimming';
+    this.onChanged();
+    let n = 0;
+    const { eachAtOnce } = require('./wide.cjs');
+    await eachAtOnce([...drops.entries()], async ([sp, list]) => {
+      for (const side of list) {
+        if (signal?.aborted) return;
+        try {
+          await this._unfriend(sp, this.userIdOf(side), signal);
+          friendsBy.get(sp)?.ids?.delete(this.userIdOf(side));
+          friendsBy.get(side)?.ids?.delete(spUser.get(sp));
+          n++;
+        } catch {}
+        await sleep(150);
+      }
+    }, LANES);
+    return n;
   }
 
   async _unfriend(accountId, friendUserId, signal) {

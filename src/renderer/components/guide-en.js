@@ -319,7 +319,7 @@ export const GUIDE_EN = {
         ["Players turned into cards", "How many players became cards in this run and in total; “Reset table” clears the numbers."],
         ["End time", "Optional time (HH:MM, system clock). Once reached, the box empties. When it comes Auto Trade stops as if Stop was pressed (same wrap-up) and Activity gets “End time reached, stopped”. A time earlier than now means that time tomorrow. Empty = no end time; it can be changed or cleared while running. After an app restart and Continue the time still applies (a passed one stops it right away). With several targets each target stops its own run at the same time."]
       ],
-      rules: [
+      rules: ["Side accounts with nothing to do are not signed in: every side's Scout and its friends' Scouts are read without a sign-in; with no player to take, no free refresh left (and no Callback item used) and no player of this run on it, the account is skipped. When main has players to hand to the sides, the next side is opened anyway. The TK of the accounts is read every few minutes, all at once (not again before every side).", 
         "With \"Keep Auto Play running\" auto Play keeps running on these accounts (in socket mode it does not clash with Auto Trade; only accounts that fell back to browser mode are stopped for a moment). Over the salary cap Auto Play does not stop: it tries again as soon as Auto Trade lists, trades, fires or makes cards on that account, otherwise every 2 minutes; when 10 tries (about 20 minutes) do not get it under the cap it stops and alerts as before.",
         "Before starting, the rosters and TK of the chosen accounts are read without signing in. Accounts under level 10 are not used (trading opens at level 10 in the game).",
         "A roster is 5 + 6 = 11; only the bench is used. Equipped, X and temporary players are never moved.",
@@ -866,6 +866,7 @@ export const GUIDE_EN = {
         ["Look", "Dark or Light mode; applied at once and remembered."],
         ["Menu layout", "Changes the names and order of the sidebar lists and where pages are; “Back to default” restores it."],
         ["App behaviour", "Keep running in the tray when the window is closed, and start with Windows."],
+        ["When the game goes into maintenance", "Off (default): the systems wait and go on when the game is back. Stop everything · start again by itself: when the game cannot be reached every automation stops like \"Stop all automations\" and starts again when the game is back. Stop everything · tell me: they stop, and when the game is back a notice and a sound come; you start them with Resume."],
         ["Factory reset", "Puts the app back to a fresh install; with “Keep saved passwords” the accounts stay. The answers learned by the Quiz are always kept."]
       ],
       rules: ["Menu layout: press and drag a page to sort it or move it to another list; drag a list by its ⋮⋮ handle."], tips: [], problems: []

@@ -143,8 +143,8 @@ export function FactoryReset({ t, toast }) {
 }
 
 const BEHAVIOR = {
-  tr: { title: 'Uygulama davranışı', tray: 'Pencere kapatılınca sistem tepsisinde çalışmaya devam et', trayHint: 'Çarpıya basınca uygulama kapanmaz; saat yanındaki DT simgesinden açılır. Tamamen kapatmak için simgeye sağ tıklayıp Çıkış.', login: 'Windows açılınca DreamTeam Manager\'ı başlat', loginHint: 'Yalnızca uygulama açılır; hiçbir servis kendiliğinden başlamaz.' },
-  en: { title: 'App behaviour', tray: 'Keep running in the system tray when the window is closed', trayHint: 'The close button does not quit; open it again from the DT icon next to the clock. Right-click the icon → Quit to exit.', login: 'Start DreamTeam Manager with Windows', loginHint: 'Only the app opens; no service starts by itself.' },
+  tr: { title: 'Uygulama davranışı', tray: 'Pencere kapatılınca sistem tepsisinde çalışmaya devam et', trayHint: 'Çarpıya basınca uygulama kapanmaz; saat yanındaki DT simgesinden açılır. Tamamen kapatmak için simgeye sağ tıklayıp Çıkış.', login: 'Windows açılınca DreamTeam Manager\'ı başlat', loginHint: 'Yalnızca uygulama açılır; hiçbir servis kendiliğinden başlamaz.', maint: 'Oyun bakıma girerse (oyuna ulaşılamazsa)', maintHint: 'Kısa denemeler de başarısız olunca bütün otomasyonlar "Tüm otomasyonları durdur" gibi tamamen durur.', maintOff: 'Kapalı · sistemler bekler, oyun dönünce devam eder', maintResume: 'Hepsini durdur · oyun dönünce kendiliğinden devam etsin', maintManual: 'Hepsini durdur · oyun dönünce uyar (ses), ben başlatırım' },
+  en: { title: 'App behaviour', tray: 'Keep running in the system tray when the window is closed', trayHint: 'The close button does not quit; open it again from the DT icon next to the clock. Right-click the icon → Quit to exit.', login: 'Start DreamTeam Manager with Windows', loginHint: 'Only the app opens; no service starts by itself.', maint: 'When the game goes into maintenance (cannot be reached)', maintHint: 'When the quick checks fail too, every automation stops completely like "Stop all automations".', maintOff: 'Off · the systems wait and go on when the game is back', maintResume: 'Stop everything · start again by itself when the game is back', maintManual: 'Stop everything · tell me (sound) when the game is back, I start them' },
   get fil() { return filOf(this.en); }
 };
 //@only(match) BEHAVIOR.tr.login = 'Windows açılınca DreamTeam Match and Cards\'ı başlat'; BEHAVIOR.en.login = 'Start DreamTeam Match and Cards with Windows';
@@ -156,6 +156,7 @@ export function AppBehavior({ state, t }) {
     <b>{x.title}</b>
     <label className="behavior-row"><input type="checkbox" checked={Boolean(s.closeToTray)} onChange={e => set({ closeToTray: e.target.checked })} /><span><b>{x.tray}</b><small>{x.trayHint}</small></span></label>
     <label className="behavior-row"><input type="checkbox" checked={Boolean(s.openAtLogin)} onChange={e => set({ openAtLogin: e.target.checked })} /><span><b>{x.login}</b><small>{x.loginHint}</small></span></label>
+    <label className="behavior-row"><span><b>{x.maint}</b><small>{x.maintHint}</small></span><select value={['resume', 'manual'].includes(s.maintenanceStop) ? s.maintenanceStop : 'off'} onChange={e => set({ maintenanceStop: e.target.value })}><option value="off">{x.maintOff}</option><option value="resume">{x.maintResume}</option><option value="manual">{x.maintManual}</option></select></label>
   </div>;
 }
 

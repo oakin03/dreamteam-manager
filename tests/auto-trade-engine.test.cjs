@@ -31,7 +31,7 @@ function setup(users, opts = {}) {
   const engine = new AutoTradeEngine({
     friendNet, pauseAccount: opts.pauseAccount, onSpenderListed: opts.onSpenderListed, store, credentials: { encryptSecret: s => `enc:${s}`, decryptSecret: s => String(s).replace(/^enc:/, '') },
     activity: { add: e => logs.push(e) }, onChanged() {}, onAttention: (k, t) => attention.push(k), onCycleEnd: async () => { scans.push(Date.now()); if (opts.scanFails) throw new Error('scan failed'); }, onScout: (id, reply) => scoutUpdates.push({ id, signed: (reply.freeAgents || []).filter(a => a.isSigned).map(a => a.id) }),
-    sessions: { get: async a => ({ userId: a.id, cookieHeader: 'c' }) }, createSocket, timing: { stepMs: 0, makeGapMs: 0, makeRetryMs: [10, 20] }
+    sessions: { get: async a => ({ userId: a.id, cookieHeader: 'c' }) }, createSocket, timing: { stepMs: 0, makeGapMs: 0, makeRetryMs: [10, 20], skipIdle: Boolean(opts.skipIdle) }
   });
   return { world, engine, logs, attention, mem, scoutUpdates, scans };
 }
@@ -1138,4 +1138,50 @@ test('a refused Make is tried again and the run goes on', async () => {
   assert.equal(run.status, 'done', JSON.stringify(run.error));
   assert.equal(logs.filter(l => l.code === 'at2.makeRetry').length, 2);
   assert.ok(cards.every(p => world.users.M.made.includes(p.id)), 'made after the retries: ' + world.users.M.made);
+});
+
+// 2026-12-14: a side with nothing to do is not signed in; TK reads are shared and fast
+test('a side with nothing on its Scout, no free refresh and no player of the run is not signed in', async () => {
+  const { world, engine, logs } = setup({
+    M: { funds: 20000, lists: [[]] },
+    A: { funds: 90000, lists: [[player('card2', 500)]] },
+    B: { funds: 80000, lists: [[player('nobody', 700)]], attempts: 0 },
+    C: { funds: 70000, lists: [[]], attempts: 1 }
+  }, { roles: { card2: 'card' }, skipIdle: true });
+  await engine.start({ accountIds: ['M', 'A', 'B', 'C'], mainToSideRoleIds: ['sellable'], sideToMainRoleIds: ['card'], maxPrice: 100 });
+  const run = await finish(engine);
+  assert.equal(run.status, 'done', JSON.stringify(run.error));
+  const opened = logs.filter(l => l.code === 'at2.sideTurn').map(l => l.accountId);
+  assert.ok(opened.includes('A'), 'A has a Kart player');
+  assert.ok(opened.includes('C'), 'C still has a free refresh');
+  assert.ok(!opened.includes('B'), 'B has nothing to do');
+  assert.ok(!world.calls.some(c => c.user === 'B' && ['CallBackFreeAgent', 'signFreeAgent', 'createTradeRoom', 'joinTradeRoom'].includes(c.event)), 'nothing done on B');
+  assert.ok(codes(logs).includes('at2.idleSkipped'));
+  assert.ok(world.users.M.made.includes('card2'));
+});
+
+test('TK of the sides is read once for the run, not again before every side', async () => {
+  const { world, engine } = setup({
+    M: { funds: 20000, lists: [[]] },
+    A: { funds: 90000, lists: [[player('card2', 500)]] },
+    B: { funds: 80000, lists: [[player('card3', 500)]] },
+    C: { funds: 70000, lists: [[player('card4', 500)]] }
+  }, { roles: { card2: 'card', card3: 'card', card4: 'card' } });
+  await engine.start({ accountIds: ['M', 'A', 'B', 'C'], mainToSideRoleIds: ['sellable'], sideToMainRoleIds: ['card'], maxPrice: 100, parallelSides: 1 });
+  const run = await finish(engine);
+  assert.equal(run.status, 'done', JSON.stringify(run.error));
+  const anonReads = world.calls.filter(c => c.event === 'getUserBasicInfo' && !c.user).map(c => c.payload.userId);
+  for (const id of ['B', 'C']) assert.ok(anonReads.filter(u => u === id).length <= 1, `${id} read ${anonReads.filter(u => u === id).length} times`);
+});
+
+test('friend network: each account keeps 2 Harcayıcı friends by default, extras are removed, a list that cannot be read is left out', async () => {
+  const users = { M: {}, S1: {}, S2: {}, S3: {}, A: { friends: ['S1', 'S2', 'S3'] }, B: {} };
+  users.S1.friends = ['A']; users.S2.friends = ['A']; users.S3.friends = ['A'];
+  const { world, engine } = setup(users, { friends: true, accountRoles: { S1: 'spender', S2: 'spender', S3: 'spender' } });
+  const fn = engine.friendNet;
+  const r = await fn.setup({ spenderIds: ['S1', 'S2', 'S3'], sideIds: ['A', 'B'] });
+  const spendersOf = u => [...world.users[u].friends].filter(f => f.startsWith('S'));
+  assert.equal(spendersOf('A').length, 2, 'A had 3, keeps 2');
+  assert.equal(spendersOf('B').length, 2, 'B gets 2');
+  assert.equal(r.failed, 0);
 });

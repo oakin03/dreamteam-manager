@@ -321,6 +321,7 @@ function snapshot({ incremental = false } = {}) {
     chat: chat?.snapshot() || { running: false, run: null, limits: { minIntervalSec: 11, maxText: 50 }, lastReport: null },
     tower: tower?.snapshot() || { running: false, run: null, lastReport: null },
     gameHealth: gameHealth?.snapshot() || { down: false },
+    maintenance: { mode: store?.getSettings?.()?.maintenanceStop || 'off', paused: maintenance.paused, backAt: maintenance.backAt },
     dataCleanup: dataCleanup?.snapshot() || null,
     globalPause: globalPauseSnapshot(),
     synthesis: synthesis?.snapshot() || { running: false, run: null, summary: {} },
@@ -501,8 +502,8 @@ function autoTradeAttention(kind, text) {
     }
     if (Notification.isSupported()) {
       const tr = !['en', 'fil'].includes(store?.getSettings()?.language || 'tr');
-      const titles = { error: tr ? 'Auto Trade durdu' : 'Auto Trade stopped', listing: tr ? 'Auto Trade: pazara listeleme' : 'Auto Trade: market listing', roleAsk: tr ? 'Auto Trade: seçimini bekliyor' : 'Auto Trade: waiting for your choice', draftTurn: tr ? 'Draft: sıra sende' : 'Draft: your turn', done: tr ? 'Auto Trade bitti' : 'Auto Trade finished', conflict: tr ? 'Auto Trade: hesaplar kullanımda' : 'Auto Trade: accounts in use', autoPlayStop: tr ? 'Auto Play durduruldu (günlük saat)' : 'Auto Play stopped (daily time)', watchAlert: tr ? 'İzleme listesi: değer değişimi' : 'Watch list: value change', buyNoFunds: tr ? 'Auto Buy durdu' : 'Auto Buy stopped', buyCannot: tr ? 'Auto Buy: oyuncu alınamadı' : 'Auto Buy: could not buy', buyError: tr ? 'Auto Buy durdu' : 'Auto Buy stopped' };
-      const bodies = { roleAsk: tr ? `${text} · rolü iki yönlü: karta mı çevrilsin, satılabilir mi kalsın?` : `${text} · roles both ways: card or Satılabilir?`, listing: tr ? `${text} kadrosu doldu · hangi oyuncuların listeleneceğini seç` : `${text}'s roster is full · choose players to list`, done: tr ? 'Tüm hesaplar tamamlandı' : 'All accounts are done', draftTurn: tr ? `${text} seçim yapacak · 30 saniye` : `${text} picks now · 30 seconds`, autoPlayStop: tr ? `${text} hesapta Auto Play durduruldu · turnuva öncesi` : `Auto Play stopped on ${text} account(s) · before the tournament`, watchAlert: text, buyNoFunds: tr ? `Hesapların ${text} miktarı yetersiz` : `The accounts do not have enough ${text}`, buyCannot: tr ? `${text} · hiçbir hesap alamadı (kadroda var / bakiye yetersiz) · tarama sürüyor` : `${text} · no account could buy it (already owned / not enough funds) · still scanning` };
+      const titles = { error: tr ? 'Auto Trade durdu' : 'Auto Trade stopped', listing: tr ? 'Auto Trade: pazara listeleme' : 'Auto Trade: market listing', roleAsk: tr ? 'Auto Trade: seçimini bekliyor' : 'Auto Trade: waiting for your choice', draftTurn: tr ? 'Draft: sıra sende' : 'Draft: your turn', done: tr ? 'Auto Trade bitti' : 'Auto Trade finished', conflict: tr ? 'Auto Trade: hesaplar kullanımda' : 'Auto Trade: accounts in use', autoPlayStop: tr ? 'Auto Play durduruldu (günlük saat)' : 'Auto Play stopped (daily time)', watchAlert: tr ? 'İzleme listesi: değer değişimi' : 'Watch list: value change', buyNoFunds: tr ? 'Auto Buy durdu' : 'Auto Buy stopped', buyCannot: tr ? 'Auto Buy: oyuncu alınamadı' : 'Auto Buy: could not buy', buyError: tr ? 'Auto Buy durdu' : 'Auto Buy stopped', maintStop: tr ? 'Oyun bakımda' : 'Game under maintenance', maintBack: tr ? 'Oyun geri geldi' : 'The game is back' };
+      const bodies = { maintStop: tr ? 'Oyuna ulaşılamıyor · bütün otomasyonlar durduruldu' : 'The game cannot be reached · every automation is stopped', maintBack: tr ? 'Otomasyonlar durdurulmuş bekliyor · Devam ettir ile başlat' : 'The automations are stopped · start them with Resume', roleAsk: tr ? `${text} · rolü iki yönlü: karta mı çevrilsin, satılabilir mi kalsın?` : `${text} · roles both ways: card or Satılabilir?`, listing: tr ? `${text} kadrosu doldu · hangi oyuncuların listeleneceğini seç` : `${text}'s roster is full · choose players to list`, done: tr ? 'Tüm hesaplar tamamlandı' : 'All accounts are done', draftTurn: tr ? `${text} seçim yapacak · 30 saniye` : `${text} picks now · 30 seconds`, autoPlayStop: tr ? `${text} hesapta Auto Play durduruldu · turnuva öncesi` : `Auto Play stopped on ${text} account(s) · before the tournament`, watchAlert: text, buyNoFunds: tr ? `Hesapların ${text} miktarı yetersiz` : `The accounts do not have enough ${text}`, buyCannot: tr ? `${text} · hiçbir hesap alamadı (kadroda var / bakiye yetersiz) · tarama sürüyor` : `${text} · no account could buy it (already owned / not enough funds) · still scanning` };
       const n = new Notification({ title: titles[kind] || 'Auto Trade', body: bodies[kind] || String(text || '') });
       n.on('click', () => { if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus(); } });
       n.show();
@@ -833,6 +834,30 @@ function applyLoginItem(enabled) {
   try {
     app.setLoginItemSettings({ openAtLogin: Boolean(enabled), path: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] });
   } catch (error) { console.warn('[login item]', error?.message || error); }
+}
+
+let maintenance = { paused: false, backAt: null };
+function maintenanceMode() { const m = store.getSettings()?.maintenanceStop; return m === 'resume' || m === 'manual' ? m : 'off'; }
+async function maintenanceDown() {
+  if (maintenanceMode() === 'off' || globalPause || maintenance.paused) return;
+  maintenance = { paused: true, backAt: null };
+  activity.add({ level: 'warning', accountId: null, accountName: '', taskName: 'Automations', code: 'mt.stopped', params: {}, message: 'The game is down (maintenance?) · every automation is stopped' });
+  await pauseAll();
+  autoTradeAttention('maintStop');
+  emitState();
+}
+async function maintenanceUp() {
+  if (!maintenance.paused) return;
+  const mode = maintenanceMode();
+  maintenance = { paused: false, backAt: new Date().toISOString() };
+  if (mode === 'resume' && globalPause) {
+    activity.add({ level: 'success', accountId: null, accountName: '', taskName: 'Automations', code: 'mt.resumed', params: {}, message: 'The game is back · the stopped automations start again' });
+    await resumeAll();
+  } else {
+    activity.add({ level: 'warning', accountId: null, accountName: '', taskName: 'Automations', code: 'mt.back', params: {}, message: 'The game is back · the automations stay stopped until you resume them' });
+    autoTradeAttention('maintBack');
+  }
+  emitState();
 }
 
 async function pauseAll() {
@@ -1367,6 +1392,11 @@ function initServices() {
   const addActivity = activity.add.bind(activity);
   activity.add = entry => { const r = addActivity(entry); notifyDone(entry); return r; };
   gameHealth = new GameHealth({ activity, onChanged: emitState });
+  // Bakım seçeneği (user 2026-12-14): when the game is down (the quick checks failed) every automation
+  // stops like "Stop all automations"; when it is back they start again ('resume') or wait for the
+  // user with a notice and a sound ('manual'). Off by default.
+  gameHealth.onDeclaredDown = () => { maintenanceDown().catch(() => {}); };
+  gameHealth.onBack = () => { maintenanceUp().catch(() => {}); };
   accountProfile = new AccountProfileService({ store, onChanged: emitState, activity });
   registry = new TaskRegistry({ taskDir: taskDir(), bundledTaskDir: bundledTasksDir() });
   browserService = new BrowserService({

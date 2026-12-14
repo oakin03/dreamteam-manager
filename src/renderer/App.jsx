@@ -892,6 +892,12 @@ const MSG = {
     "at2.tradeFailed":"{side} ile takas başarısız: {error}",
     "at2.tradeStuck":"{side} ile takas tekrar başarısız oldu: {error}",
     "at2.dupNextSide":"{names} zaten {side} hesabında · sıradaki Side'a verilecek",
+    "at2.idleSkipped":"{count} side hesabın yapacak işi yoktu · bunlara giriş yapılmadı",
+    "mt.stopped":"Oyuna ulaşılamıyor (bakım?) · bütün otomasyonlar durduruldu",
+    "mt.resumed":"Oyun geri geldi · durdurulan otomasyonlar yeniden başlıyor",
+    "mt.back":"Oyun geri geldi · otomasyonlar sen başlatana kadar durdurulmuş bekliyor",
+    "fn.trimmed":"{count} fazla Harcayıcı arkadaşlığı silindi",
+    "fn.fullSkipped":"Arkadaş listesi dolu {count} hesap atlandı",
     "at2.dupOnMain":"{names} zaten Main'de var · karta çevirme sonrası da çözülmedi. Düzeltip devam et.",
     "at2.mainFunds":"Main ({name}) TK yetmiyor: {funds} TK var, {need} TK gerekiyor. Düzeltip devam et.",
     "at2.mainFull":"Main ({name}) dolu ve hiçbir Side oyuncuları alamadı. Düzeltip devam et.",
@@ -1824,6 +1830,12 @@ const MSG = {
     "at2.tradeFailed":"Trade with {side} failed: {error}",
     "at2.tradeStuck":"Trade with {side} failed again: {error}",
     "at2.dupNextSide":"{names} already on {side} · kept for the next side",
+    "at2.idleSkipped":"{count} side account(s) had nothing to do · not signed in",
+    "mt.stopped":"The game is down (maintenance?) · every automation is stopped",
+    "mt.resumed":"The game is back · the stopped automations start again",
+    "mt.back":"The game is back · the automations stay stopped until you resume them",
+    "fn.trimmed":"{count} extra Harcayıcı friendship(s) removed",
+    "fn.fullSkipped":"{count} account(s) with a full friend list were left out",
     "at2.dupOnMain":"{names} is already on main · Make did not solve it. Fix it and continue.",
     "at2.mainFunds":"Main ({name}) lacks TK: has {funds}, needs {need}. Fix it and continue.",
     "at2.mainFull":"Main ({name}) is full and no side could take its players. Fix it and continue.",
@@ -2864,7 +2876,7 @@ function dropStale(held,seq){if(!held)return held;for(const k of Object.keys(hel
 // a short two-tone alarm for things that need the user now (Web Audio: no sound file)
 function alertSound(){try{const ctx=new (window.AudioContext||window.webkitAudioContext)();const g=ctx.createGain();g.gain.value=0.14;g.connect(ctx.destination);[[988,0],[740,0.22],[988,0.44]].forEach(([f,at])=>{const o=ctx.createOscillator();o.type='triangle';o.frequency.value=f;o.connect(g);o.start(ctx.currentTime+at);o.stop(ctx.currentTime+at+0.18)});setTimeout(()=>ctx.close(),1200)}catch{}}
 export default function App(){
-  const [state,setState]=useState({accounts:[],accountProfile:{accounts:{},effectiveApk:{},effectiveTix:{},totalUsableApk:null,totalUsableTix:null},tradeAccount:null,tasks:[],schedules:[],settings:{},activity:[],runtime:{},scout:{},market:{},playerMarket:{ players:[], scanRuntime:null},trading:{runtime:{},rows:[]},autoTrade:{runtime:null,lastRun:null},cards:{players:[],roles:[],teams:[],trackedTeams:[],scannerReady:false},rewards:{},systemLocale:'en-US'});
+  const [state,setState]=useState({accounts:[],accountProfile:{accounts:{},effectiveApk:{},effectiveTix:{},totalUsableApk:null,totalUsableTix:null},tradeAccount:null,tasks:[],schedules:[],settings:{},activity:[],runtime:{},scout:{},market:{},playerMarket:{ players:[], scanRuntime:null},trading:{runtime:{},rows:[]},autoTrade:{runtime:null,lastRun:null},cards:{players:[],roles:[],teams:[],trackedTeams:[],scannerReady:false},rewards:{},systemLocale:'en-US'}); const mtBack=state?.maintenance?.backAt; const mtMode=state?.maintenance?.mode; useEffect(()=>{ if(mtBack&&mtMode==='manual') alertSound(); },[mtBack,mtMode]); /* the game is back after a maintenance stop (Settings: manual) */
   const [page,setPageRaw]=useState('home');
   // the user's account order (Accounts page): every table and pick below sorts by it
   setAccountOrder(state.accounts);
