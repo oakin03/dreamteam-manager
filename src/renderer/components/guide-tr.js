@@ -117,7 +117,7 @@ export const GUIDE_TR = {
         "Satırları sürükleyerek sırayı değiştir; diğer sayfalar da bu sırayı kullanır."
       ],
       buttons: [
-        ["Hesapları aç / Tarayıcıda aç","Üstteki “Hesapları aç” seçtiğin hesapları (arama, Tümünü seç), satırdaki ↗ düğmesi o hesabı görünür tarayıcıda kayıtlı şifreyle açar. “Aynı anda” kadar pencere açık kalır, birini kapatınca sıradaki açılır; açık hesabın diğer işleri (Auto Play vb.) pencere kapanana kadar bekler. “Durdur” sırayı boşaltır ve pencereleri kapatır."],
+        ["Hesapları aç / Tarayıcıda aç","Üstteki “Hesapları aç” seçtiğin hesapları (arama, Tümünü seç), satırdaki ↗ düğmesi o hesabı bilgisayardaki Chrome (yoksa Edge) penceresinde kayıtlı şifreyle açar; giriş ve Cloudflare kontrolü kendiliğinden yapılır, her hesabın kendi Chrome profili olduğu için sonraki açılışta zaten girişlidir. “Aynı anda” kadar pencere açık kalır, birini kapatınca sıradaki açılır; açık hesabın diğer işleri (Auto Play vb.) pencere kapanana kadar bekler. “Durdur” sırayı boşaltır ve pencereleri kapatır."],
         ["Hesap Ekle", "Kullanıcı adı ve şifreyle yeni hesap ekler; rolünü de seçersin (varsayılan Side). Müşteri rolündeki hesaplar listelerde her zaman Main'in hemen altında görünür."],
         ["Düzenle / Sil", "Hesap bilgisini değiştirir ya da hesabı kaldırır."],
         ["Ana Yap", "Bu hesabı ana hesap yapar."],

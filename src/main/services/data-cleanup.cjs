@@ -100,6 +100,7 @@ class DataCleanup {
       const accountIds = new Set((this.store.getAccounts?.() || []).map(a => a.id));
       // the app's own account profiles: caches, and the folders of removed accounts
       await this._profiles(path.join(this.dataDir, 'browser-profiles'), { cutoff, out, accountIds });
+      await this._profiles(path.join(this.dataDir, 'view-chrome'), { cutoff, out, accountIds });
       // the Playwright MCP profiles (development only): their caches
       await this._profiles(path.join(this.dataDir, 'mcp-profiles'), { cutoff, out, accountIds: null });
       const logs = this.activity?.prune?.(days) || { files: 0, bytes: 0 };

@@ -117,7 +117,7 @@ export const GUIDE_EN = {
         "Drag rows to change the order; the other pages use the same order."
       ],
       buttons: [
-        ["Open accounts / Open in the browser","“Open accounts” on top opens the accounts you choose (search, Select all), the ↗ button on a row opens that account, in a visible browser with the saved password. “At once” windows stay open, closing one opens the next; the open account's other jobs (Auto Play etc.) wait until its window is closed. “Stop” empties the queue and closes the windows."],
+        ["Open accounts / Open in the browser","“Open accounts” on top opens the accounts you choose (search, Select all), the ↗ button on a row opens that account, in a window of the installed Chrome (or Edge; the sign in and the Cloudflare check happen by themselves, and each account keeps its own Chrome profile so the next open is already signed in) with the saved password. “At once” windows stay open, closing one opens the next; the open account's other jobs (Auto Play etc.) wait until its window is closed. “Stop” empties the queue and closes the windows."],
         ["Add Account", "Adds an account with username and password; you also pick its role (Side by default). Customer-role accounts always show right under Main in the lists."],
         ["Edit / Delete", "Changes or removes an account."],
         ["Make Main", "Makes this the main account."],

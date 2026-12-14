@@ -110,14 +110,14 @@ function freePort() {
 
 // opens the installed Chrome with its own profile and returns { newPage, close }; `connect(url)`
 // is the DevTools client (main.cjs passes chromium.connectOverCDP)
-function chromeOpener({ profileDir, connect, chromePath = null }) {
+function chromeOpener({ profileDir, connect, chromePath = null, windowSize = '460,760' }) {
   return async () => {
     const exe = chromePath || findChrome();
     if (!exe) throw new Error('Google Chrome or Microsoft Edge is not installed');
     const port = await freePort();
     const { spawn } = require('child_process');
     const proc = spawn(exe, [`--remote-debugging-port=${port}`, `--user-data-dir=${profileDir}`, '--no-first-run', '--no-default-browser-check',
-      '--window-size=460,760', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', 'about:blank'], { stdio: 'ignore', windowsHide: false });
+      `--window-size=${windowSize}`, '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', 'about:blank'], { stdio: 'ignore', windowsHide: false });
     let browser = null;
     for (let i = 0; i < 40 && !browser; i++) {
       await sleep(250);

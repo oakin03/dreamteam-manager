@@ -1239,8 +1239,14 @@ async function injuryViewOne(accountId) {
   try {
     resume = await pauseAccountForBuy(accountId, 'Anestezi').catch(() => null);
     const creds = { login: account.login, password: credentials.decryptSecret(account.passwordEncrypted) };
-    const r = await browserService.authenticate(account, creds, { visible: true, keepOpen: true, owner });
-    session = r.session;
+    // the installed Chrome (user 2026-12-14): Cloudflare's check on the login does not pass in the
+    // Playwright Chromium, in Chrome it passes by itself; the sign in fills the form and clicks when
+    // the check is done. Each account keeps its own Chrome profile, so the next open is signed in.
+    const chrome = await chromeOpener({ profileDir: path.join(dataDir, 'view-chrome', accountId), windowSize: '1280,860', connect: url => require('playwright').chromium.connectOverCDP(url) })();
+    const page = await chrome.newPage();
+    session = { accountId, page, context: page.context(), close: () => chrome.close() };
+    page.context().browser()?.on?.('disconnected', () => { session.closed = true; finish(); });
+    await browserService.ensureAuthenticated(account, creds, session, { log: () => {} });
     entry.status = 'open';
     injuryViewLog('info', accountId, 'viewOpened', {}, 'Opened in the browser · close the window to open the next one');
     const onGone = () => { finish(); };
