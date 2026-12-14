@@ -151,3 +151,19 @@ test('Quick Play daily PK limit: wakes at 19:10:30 TR, retries every 5 min in th
   assert.equal(at(t('2026-12-13T16:59:00Z')), t('2026-12-13T17:04:00Z'));
   assert.equal(at(t('2026-12-13T17:30:00Z')), t('2026-12-14T16:10:30Z'), 'limit reached during the day: next reset');
 });
+
+// 1145 accounts in line (user 2026-12-14 "uygulama yanıt vermiyor"): a place given back must not
+// stall the main process (it ran counts() with a role search per account for every waiting account)
+test('a release with ~1150 accounts in line stays fast', async () => {
+  const list = Array.from({ length: 1150 }, (_, i) => ({ id: 'a' + i, role: i < 20 ? 'side' : 'dummy' }));
+  let s = { autoPlayPk: { slots: 20 } };
+  const store = { getSettings: () => s, saveSettings: next => { s = next; } };
+  const gate = new PkGate({ store, roleOf: id => list.find(a => a.id === id).role, accounts: () => list });
+  const all = list.map(a => gate.acquire(a.id));
+  await tick();
+  const t = Date.now();
+  for (let i = 0; i < 20; i++) { gate.release('a' + i); await tick(); }
+  assert.ok(Date.now() - t < 1500, `20 releases took ${Date.now() - t} ms`);
+  assert.equal(gate.holders.size, 20);
+  void all;
+});

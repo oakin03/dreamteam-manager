@@ -20,6 +20,7 @@
 //   waits without signing in.
 const DEFAULT_SLOTS = 20;
 const MAX_SLOTS = 20;
+const COUNTS_TTL_MS = 2000;
 const DEFAULT_COUNT = 5;
 const UNLIMITED = -1;
 const UNLIMITED_ROLES = ['main', 'main2', 'side'];
@@ -71,10 +72,16 @@ class PkGate {
     };
   }
 
-  // every account's count: the saved one, else the default
+  // every account's count: the saved one, else the default. Kept while the settings and the account
+  // list are the same objects, at most COUNTS_TTL_MS (user 2026-12-14 "uygulama yanıt vermiyor": with
+  // 1145 accounts every release ran remaining() per waiting account, each one counts() with a role
+  // look-up per account (a search of the list) - ~10^9 steps, the main process stood still)
   counts() {
     const cfg = this.config();
     const list = this.accounts();
+    const memo = this._countsMemo;
+    if (memo && memo.settings === this.store.getSettings() && memo.list === list && this.now() - memo.at < COUNTS_TTL_MS) return memo.out;
+    const roles = this._roles(list);
     const out = {};
     let unlimited = 0;
     for (const a of list) {
@@ -82,15 +89,25 @@ class PkGate {
       if (v != null && Number.isFinite(Number(v))) { out[a.id] = Number(v) < 0 ? UNLIMITED : Math.floor(Number(v)); if (out[a.id] === UNLIMITED) unlimited++; }
     }
     // defaults: Main / 2. Main first, then Side in account order, while places are left
-    const rank = id => { const r = this.roleOf(id); return r === 'main' ? 0 : r === 'main2' ? 1 : r === 'side' ? 2 : 3; };
+    const rank = id => { const r = roles.get(id); return r === 'main' ? 0 : r === 'main2' ? 1 : r === 'side' ? 2 : 3; };
     const pending = list.filter(a => out[a.id] == null);
     for (const a of [...pending].sort((x, y) => rank(x.id) - rank(y.id))) {
-      const role = this.roleOf(a.id);
+      const role = roles.get(a.id);
       if (role === 'customer') out[a.id] = 0;
       else if (UNLIMITED_ROLES.includes(role) && unlimited < cfg.slots) { out[a.id] = UNLIMITED; unlimited++; }
       else out[a.id] = DEFAULT_COUNT;
     }
+    this._countsMemo = { settings: this.store.getSettings(), list, at: this.now(), out };
     return out;
+  }
+
+  // every account's role, read once (same list object, at most COUNTS_TTL_MS)
+  _roles(list = this.accounts()) {
+    const memo = this._rolesMemo;
+    if (memo && memo.list === list && this.now() - memo.at < COUNTS_TTL_MS) return memo.roles;
+    const roles = new Map(list.map(a => [a.id, this.roleOf(a.id)]));
+    this._rolesMemo = { list, at: this.now(), roles };
+    return roles;
   }
 
   // save counts for ids; value: number ≥ 0 or -1 (unlimited). Refuses more unlimited than places.
@@ -167,8 +184,8 @@ class PkGate {
 
   playedOf(id) { return this._today()[id] || 0; }
 
-  remaining(id) {
-    const c = this.counts()[id];
+  remaining(id, counts = this.counts()) {
+    const c = counts[id];
     if (c === UNLIMITED) return Infinity;
     return Math.max(0, (c ?? DEFAULT_COUNT) - this.playedOf(id));
   }
@@ -227,13 +244,14 @@ class PkGate {
     const cfg = this.config();
     const counts = this.counts();
     const order = new Map(this.accounts().map((a, i) => [a.id, i]));
-    const key = id => this._rankKey(id, counts, cfg, order);
+    const roles = this._roles();
+    const key = id => this._rankKey(id, counts, cfg, order, roles);
     return [...ids].sort((a, b) => { const x = key(a), y = key(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; });
   }
 
-  _rankKey(id, counts, cfg, order) {
+  _rankKey(id, counts, cfg, order, roles = null) {
     const unlimited = counts[id] === UNLIMITED;
-    const role = this.roleOf(id);
+    const role = roles ? roles.get(id) : this.roleOf(id);
     const first = cfg.fullMode === 'countFirst' ? !unlimited : unlimited;
     const list = unlimited ? cfg.priorityRoles : cfg.roleOrder;
     const ri = list.indexOf(role);
@@ -244,8 +262,11 @@ class PkGate {
     const cfg = this.config();
     const counts = this.counts();
     const order = new Map(this.accounts().map((a, i) => [a.id, i]));
-    const cmp = (a, b) => { const x = this._rankKey(a, counts, cfg, order), y = this._rankKey(b, counts, cfg, order); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
-    const ready = [...this.waiting.keys()].filter(id => this.remaining(id) > 0).sort(cmp);
+    const roles = this._roles();
+    const keys = new Map();
+    const keyOf = id => { let k = keys.get(id); if (!k) { k = this._rankKey(id, counts, cfg, order, roles); keys.set(id, k); } return k; };
+    const cmp = (a, b) => { const x = keyOf(a), y = keyOf(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
+    const ready = [...this.waiting.keys()].filter(id => this.remaining(id, counts) > 0).sort(cmp);
     const places = cfg.enabled ? cfg.slots : Infinity;
     // places kept for unlimited accounts that run but are not in line yet (their routine runs)
     const reserved = cfg.fullMode === 'countFirst' ? 0 : [...this.joined].filter(id => counts[id] === UNLIMITED && !this.holders.has(id) && !this.waiting.has(id) && !this.away.has(id)).length;
@@ -261,7 +282,7 @@ class PkGate {
     }
     // tell the rest where they are
     ready.forEach((id, i) => this.waiting.get(id)?.onWait?.({ state: 'queue', pos: i + 1 }));
-    for (const [id, entry] of this.waiting) if (this.remaining(id) <= 0) entry.onWait?.({ state: 'done', played: this.playedOf(id), count: counts[id] ?? DEFAULT_COUNT });
+    for (const [id, entry] of this.waiting) if (this.remaining(id, counts) <= 0) entry.onWait?.({ state: 'done', played: this.playedOf(id), count: counts[id] ?? DEFAULT_COUNT });
   }
 
   snapshot() {
