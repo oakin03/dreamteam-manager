@@ -11,7 +11,7 @@ const api = window.dreamteam;
 const TEXT = {
   tr: {
     title: 'Kart Fabrikası', subtitle: 'Yan hesaplar ucuz oyuncu alır, hedef hesaba verir, hedef hepsini karta çevirir',
-    target: 'Hedef hesap', targets: 'Hedef hesaplar', clockHint: 'Bu hedefin toplam süresi: Başlat\'a bastığından bitene kadar', multiHint: 'Birden fazla hedef: yan hesaplar rollerine göre hedeflere eşit bölünür; her hedef kendi sayacıyla ayrı çalışır, biri bitince ya da hata verince diğerleri devam eder. Oyuncu sayısı ve fiyat her hedef için ayrıdır.', chooseTarget: 'Hedef hesabı seç…', maxPrice: 'Maksimum fiyat (TK)', goal: 'Kaç oyuncu', parallel: 'Aynı anda yan hesap',
+    target: 'Hedef hesap', targets: 'Hedef hesaplar', clockHint: 'Bu hedefin toplam süresi: Başlat\'a bastığından bitene kadar', multiHint: 'Birden fazla hedef: yan hesaplar rollerine göre hedeflere eşit bölünür; her hedef kendi sayacıyla ayrı çalışır, biri bitince ya da hata verince diğerleri devam eder. Sayısına ulaşan hedefin yan hesapları hemen çalışmaya devam eden hedeflere bölünür. Fiyat her hedef için ayrıdır; kart sayısını aşağıdan hedef başına ayrı girebilirsin.', perTarget: 'Hedef başına kart sayısı', perTargetHint: 'Boş bırakılan hedef “Kaç oyuncu” sayısını kullanır.', chooseTarget: 'Hedef hesabı seç…', maxPrice: 'Maksimum fiyat (TK)', goal: 'Kaç oyuncu', parallel: 'Aynı anda yan hesap',
     sides: 'Yan hesaplar', selectAll: 'Tümünü seç', clear: 'Temizle', sidesN: '{n} yan hesap seçili',
     hint: 'Scout fiyatı maksimum fiyat ve altındaki her oyuncu alınır (rol bakılmaz; Satılabilir / Stok / ekstra kart rolü yok). Her hesap kendi Scout’unu, ücretsiz yenilemelerini (Callback eşyası kullanılmaz) ve arkadaşlarının Scout’larını kullanır; kimseyi arkadaş eklemez. Yan hesap elindekileri 5’erli takasla hedefe verir (oyuncu bulamadıysa daha azını); hedef kendi aldıklarını 6 olunca, takasla aldıklarını her 5’te karta çevirir. Hedef sayıdan fazla oyuncu alınmaz. Hedef de kendi Scout’undan alır. Sadece bu servisin aldığı oyuncular takas edilir ve karta çevrilir.',
     tk: 'TK kontrolü', tkCheck: 'TK’yı kontrol et', tkOk: 'Hedefte {funds} TK var · kalan {remaining} oyuncu için en fazla {need} TK gerekiyor · yeterli', tkShort: 'Hedefte {funds} TK var · kalan {remaining} oyuncu için en fazla {need} TK gerekiyor · yetmiyor (~{covers} oyuncuya yeter). Başlatılmaz.',
@@ -28,7 +28,7 @@ const TEXT = {
   },
   en: {
     title: 'Card Factory', subtitle: 'Side accounts sign cheap players, give them to the target, the target turns them all into cards',
-    target: 'Target account', targets: 'Target accounts', clockHint: 'Total time of this target: from Start to the end', multiHint: 'Several targets: the side accounts are split evenly by role among the targets; every target runs with its own count, one that ends or fails does not stop the others. The player count and the price are for each target.', chooseTarget: 'Choose the target…', maxPrice: 'Max price (TK)', goal: 'How many players', parallel: 'Side accounts at once',
+    target: 'Target account', targets: 'Target accounts', clockHint: 'Total time of this target: from Start to the end', multiHint: 'Several targets: the side accounts are split evenly by role among the targets; every target runs with its own count, one that ends or fails does not stop the others. The side accounts of a target that reaches its count go on at once for the targets still running. The price is for each target; the card count can be set per target below.', perTarget: 'Card count per target', perTargetHint: 'A target left empty uses “How many players”.', chooseTarget: 'Choose the target…', maxPrice: 'Max price (TK)', goal: 'How many players', parallel: 'Side accounts at once',
     sides: 'Side accounts', selectAll: 'Select all', clear: 'Clear', sidesN: '{n} side account(s) chosen',
     hint: 'Every player with a Scout price at or under the max price is signed (no roles; no Satılabilir / Stok / extra card role). Every account uses its own Scout, its free callbacks (no Callback items) and its friends’ Scouts; it befriends no one. A side gives its players to the target in trades of 5 (fewer when it found no more); the target makes its own signings into cards at 6 and the traded ones after every 5. No more players are signed than the goal needs. The target signs off its own Scout too. Only players this service signed are traded and made into cards.',
     tk: 'TK check', tkCheck: 'Check TK', tkOk: 'The target has {funds} TK · the remaining {remaining} players need up to {need} TK · enough', tkShort: 'The target has {funds} TK · the remaining {remaining} players need up to {need} TK · not enough (~{covers} players). It does not start.',
@@ -54,7 +54,7 @@ export default function CardFactoryPage({ state, t, toast, msgText }) {
   const running = Boolean(cf.running);
   const saved = cf.config || {};
   // several targets at once (user 2026-11-28): each one is a factory of its own
-  const [form, setForm] = useState(() => ({ targetIds: (saved.targetIds?.length ? saved.targetIds : [saved.targetId]).filter(Boolean), sideIds: saved.sideIds || [], maxPrice: saved.maxPrice ?? 70, goal: saved.goal ?? 1000, parallel: saved.parallel ?? 10 }));
+  const [form, setForm] = useState(() => ({ targetIds: (saved.targetIds?.length ? saved.targetIds : [saved.targetId]).filter(Boolean), sideIds: saved.sideIds || [], maxPrice: saved.maxPrice ?? 70, goal: saved.goal ?? 1000, goals: saved.goals || {}, parallel: saved.parallel ?? 10 }));
   const [tk, setTk] = useState(null);
   const [ask, setAsk] = useState(false);
   const [askReset, setAskReset] = useState(false);
@@ -63,7 +63,10 @@ export default function CardFactoryPage({ state, t, toast, msgText }) {
   const set = patch => { const next = { ...form, ...patch }; setForm(next); setTk(null); api.cardFactory.config(patch).catch(() => {}); };
   const sides = form.sideIds.filter(id => !form.targetIds.includes(id) && accounts.some(a => a.id === id));
   const problem = !form.targetIds.length ? x.needTarget : !sides.length ? x.needSides : !(Number(form.maxPrice) >= 1 && Number(form.goal) >= 1) ? x.needNums : null;
-  const cfg = () => ({ ...form, targetId: form.targetIds[0] || null, sideIds: sides, maxPrice: Number(form.maxPrice), goal: Number(form.goal), parallel: Number(form.parallel) });
+  // a count per target (user 2026-12-15); an empty box uses the general count
+  const goalOf = id => Number(form.goals?.[id]) >= 1 ? Number(form.goals[id]) : Number(form.goal);
+  const goalsNum = () => Object.fromEntries(form.targetIds.filter(id => Number(form.goals?.[id]) >= 1).map(id => [id, Math.floor(Number(form.goals[id]))]));
+  const cfg = () => ({ ...form, targetId: form.targetIds[0] || null, sideIds: sides, maxPrice: Number(form.maxPrice), goal: Number(form.goal), goals: goalsNum(), parallel: Number(form.parallel) });
   const check = async () => { try { setTk(await api.cardFactory.tkCheck(cfg())); } catch (e) { toast(e.message, 'error'); } };
   const start = async fresh => {
     setAsk(false);
@@ -74,10 +77,13 @@ export default function CardFactoryPage({ state, t, toast, msgText }) {
   };
   useEffect(() => { setTk(null); }, [cf.made]);
   // several targets: the start goes on while any of them is under the goal
-  const made = Math.min(...(cf.targets?.length ? cf.targets : [cf]).map(v => v.made || 0));
+  const parts = cf.targets?.length ? cf.targets : [cf];
+  const made = Math.min(...parts.map(v => v.made || 0));
+  const madeAll = parts.reduce((n, v) => n + (v.made || 0), 0);
+  const goalAll = form.targetIds.reduce((n, id) => n + goalOf(id), 0);
   // a finished (or stopped) run stays on screen until Sıfırla (user 2026-12-04)
   const hasResult = (cf.targets?.length ? cf.targets : [cf]).some(v => (v.made || 0) > 0 || v.run);
-  const reachedGoal = made > 0 && made >= Number(form.goal);
+  const reachedGoal = form.targetIds.length > 0 && form.targetIds.every(id => { const v = parts.find(p => (p.targetId || form.targetIds[0]) === id); return (v?.made || 0) > 0 && (v.made || 0) >= goalOf(id); });
   const reset = async () => { setAskReset(false); try { await api.cardFactory.resetCount(); setTk(null); } catch (e) { toast(e.message, 'error'); } };
   return <div className="page card-factory">
     <div className="page-title"><div><h1>{x.title}</h1><span className="subtitle">{x.subtitle}</span></div>
@@ -88,8 +94,8 @@ export default function CardFactoryPage({ state, t, toast, msgText }) {
           <button className="btn danger-soft" title={x.stopNowHint} onClick={() => api.cardFactory.stop(true).catch(e => toast(e.message, 'error'))}>{x.stopNow}</button>
         </> : <button className="btn danger-soft" title={x.stopHint} onClick={() => api.cardFactory.stop().catch(e => toast(e.message, 'error'))}>{x.stop}</button>) : <>
           <button className="btn" title={x.prepHint} disabled={!form.targetIds.length} onClick={() => setPrep(true)}>{x.prep}{cf.toFinish > 0 ? ` (${cf.toFinish})` : ''}</button>
-          <button className="btn primary" disabled={Boolean(problem) || reachedGoal} title={problem || (reachedGoal ? x.doneHint : '')} onClick={() => start(false)}>{made > 0 ? fill(x.cont, { made, goal: form.goal }) : x.start}</button>
-          {made > 0 && <button className="btn ghost" disabled={Boolean(problem)} onClick={() => setAsk(true)}>{x.fresh}</button>}
+          <button className="btn primary" disabled={Boolean(problem) || reachedGoal} title={problem || (reachedGoal ? x.doneHint : '')} onClick={() => start(false)}>{madeAll > 0 ? fill(x.cont, { made: madeAll, goal: goalAll }) : x.start}</button>
+          {madeAll > 0 && <button className="btn ghost" disabled={Boolean(problem)} onClick={() => setAsk(true)}>{x.fresh}</button>}
           {hasResult && <button className="btn ghost" onClick={() => setAskReset(true)}>{x.reset}</button>}
         </>}
       </div>
@@ -118,6 +124,9 @@ export default function CardFactoryPage({ state, t, toast, msgText }) {
         <label><span>{x.goal}</span><input type="number" min="1" value={form.goal} disabled={running} onChange={e => set({ goal: e.target.value })} /></label>
         <label><span>{x.parallel}</span><input type="number" min="1" max="20" value={form.parallel} disabled={running} onChange={e => set({ parallel: e.target.value })} /></label>
       </div>
+      {form.targetIds.length > 1 && <div className="cf-goals"><b>{x.perTarget}</b>
+        {form.targetIds.map(id => <label key={id}><span>{accounts.find(a => a.id === id)?.name || id}</span><input type="number" min="1" placeholder={String(form.goal)} value={form.goals?.[id] ?? ''} disabled={running} onChange={e => set({ goals: { ...(form.goals || {}), [id]: e.target.value } })} /></label>)}
+        <small className="muted-text">{x.perTargetHint}</small></div>}
       <small className="muted-text">{x.hint}</small>
       <small className="muted-text">{x.endHint}</small>
       <small className="muted-text">{x.resetHint}</small>
@@ -184,7 +193,7 @@ function CfTarget({ part, cf, running, many, accounts, form, x, t, msgText }) {
   const grp = useGroupedRows('cf-rows');
   const run = cf.run;
   const made = cf.made || 0;
-  const goal = Number(run?.config?.goal || form.goal) || 0;
+  const goal = Number((!running && Number(form.goals?.[cf.targetId]) >= 1 && form.goals[cf.targetId]) || run?.config?.goal || form.goal) || 0;
   const pct = goal ? Math.min(100, Math.round(made / goal * 100)) : 0;
   const dur = h => (h >= 1 ? `${Math.floor(h)} ${x.hours} ${Math.round((h % 1) * 60)} ${x.mins}` : `${Math.round(h * 60)} ${x.mins}`);
   const name = id => accounts.find(a => a.id === id)?.name || id;

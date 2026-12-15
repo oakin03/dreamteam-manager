@@ -215,6 +215,24 @@ class CardFactoryService {
     return this.snapshot();
   }
   async shutdown() { this.controller?.abort(); await this.done?.catch(() => {}); }
+  // side accounts join a running run (user 2026-12-15: the sides of a target that reached its count
+  // go on for the targets still running); not while it is finishing. Returns the ids taken.
+  addSides(list = []) {
+    const run = this.data.run;
+    if (!this.controller || this.finishing || !run?.config || !this._ids) return [];
+    const cfg = run.config;
+    const taken = [];
+    for (const id of list) {
+      if (!id || id === cfg.targetId || cfg.sideIds.includes(id) || !this._accounts().some(a => a.id === id)) continue;
+      cfg.sideIds.push(id);
+      this._ids.push(id);
+      this._readyAt.set(id, 0);
+      run.accounts[id] = { id, name: this._name(id), role: 'side', signed: 0, traded: 0, spent: 0, status: 'waiting', readyAt: null, note: null };
+      taken.push(id);
+    }
+    if (taken.length) this._save();
+    return taken;
+  }
   // Sıfırla (user 2026-12-04): the count and the last run's result (status, per-account table) go;
   // the settings, the history and the players still held (they are ours, the next run trades and
   // makes them) stay.
@@ -282,9 +300,9 @@ class CardFactoryService {
     const cfg = this.data.run.config;
     const target = await this._open(cfg.targetId, signal);
     this._row(cfg.targetId, { status: 'open' });
-    const ids = [cfg.targetId, ...cfg.sideIds];
+    const ids = this._ids = [cfg.targetId, ...cfg.sideIds];
     const busy = new Set();
-    const readyAt = new Map(ids.map(id => [id, 0]));
+    const readyAt = this._readyAt = new Map(ids.map(id => [id, 0]));
     const finished = () => this.finishing ? !this._toFinish() : (this.data.made || 0) >= cfg.goal;
     // sides that still hold players from an earlier run go first
     const order = () => [...ids].sort((a, b) => ((this.data.holds[b] || []).length - (this.data.holds[a] || []).length) || (readyAt.get(a) - readyAt.get(b)));
@@ -742,7 +760,37 @@ class CardFactoryMulti {
     const targetIds = [...new Set((Array.isArray(raw.targetIds) && raw.targetIds.length ? raw.targetIds : [raw.targetId]).filter(id => id && has(id)))];
     const one = this._child(targetIds[0] || '_')._normalize({ ...raw, targetId: targetIds[0] || null });
     if (!targetIds[0]) this.children.delete('_');
-    return { ...one, targetId: targetIds[0] || null, targetIds, sideIds: (raw.sideIds || []).filter(id => has(id) && !targetIds.includes(id)), endTime: normalizeTime(raw.endTime) };
+    // a count per target (user 2026-12-15): goals[targetId]; a target without its own uses goal
+    const goals = {};
+    for (const t of targetIds) { const n = Math.floor(Number(raw.goals?.[t])); if (n >= 1) goals[t] = n; }
+    return { ...one, targetId: targetIds[0] || null, targetIds, goals, sideIds: (raw.sideIds || []).filter(id => has(id) && !targetIds.includes(id)), endTime: normalizeTime(raw.endTime) };
+  }
+  _goalOf(cfg, tid) { return cfg.goals?.[tid] || cfg.goal; }
+  // a target that reached its count gives its side accounts to the targets still running, split
+  // evenly by role (user 2026-12-15: they sat idle until every target was done). A side still holding
+  // players of that target stays with it (its finish trades them).
+  _handOver(tid) {
+    const child = this.children.get(tid);
+    const run = child?.data?.run;
+    if (!run || run.status !== 'done' || this._stopping) return;
+    const free = (run.config?.sideIds || []).filter(id => !(child.data.holds?.[id] || []).length && !this.usesAccount(id));
+    const open = [...this.children.entries()].filter(([t, c]) => t !== tid && c.isRunning() && !c.finishing).map(([t]) => t);
+    if (!free.length || !open.length) return;
+    const roleOf = id => this._accounts().find(a => a.id === id)?.role || 'side';
+    const share = open.length === 1 ? { [open[0]]: free } : splitByRole(free, open, roleOf);
+    const moved = [];
+    for (const t of open) {
+      const got = this.children.get(t).addSides(share[t] || []);
+      if (got.length) moved.push(`${this._accounts().find(a => a.id === t)?.name || t}: ${got.length}`);
+    }
+    if (moved.length) {
+      const name = this._accounts().find(a => a.id === tid)?.name || tid;
+      this.deps.activity.add({ level: 'info', accountId: tid, accountName: name, taskName: 'Kart Fabrikası', code: 'cf.sidesMoved', params: { name, list: moved.join(', ') }, message: `${name} reached its count · its side accounts went on for the others (${moved.join(', ')})` });
+    }
+  }
+  _watch(tid) {
+    const child = this.children.get(tid);
+    Promise.resolve(child?.done).then(() => this._handOver(tid), () => this._handOver(tid)).catch(() => {});
   }
   isRunning() { return [...this.children.values()].some(c => c.isRunning()); }
   usesAccount(id) { return [...this.children.values()].some(c => c.usesAccount(id)); }
@@ -764,7 +812,7 @@ class CardFactoryMulti {
     const cfg = this._normalize({ ...(this.all.config || {}), ...raw });
     if (!cfg.targetIds.length) return { ok: false, code: 'cf.noTarget' };
     const per = [];
-    for (const tid of cfg.targetIds) per.push({ targetId: tid, ...(await this._child(tid).tkCheck({ ...cfg, targetId: tid }, { fresh })) });
+    for (const tid of cfg.targetIds) per.push({ targetId: tid, ...(await this._child(tid).tkCheck({ ...cfg, targetId: tid, goal: this._goalOf(cfg, tid) }, { fresh })) });
     const bad = per.find(p => !p.ok);
     return { ...(bad || per[0]), ok: !bad, perTarget: per };
   }
@@ -781,15 +829,17 @@ class CardFactoryMulti {
       this._end.endTime = cfg.endTime;
       this._end.set(keep || nextEndAt(cfg.endTime, this.now()));
     };
-    if (cfg.targetIds.length === 1) return this._child(cfg.targetId).start({ ...cfg }, { fresh }).then(() => { armEnd(); return this.snapshot(); });
+    this._stopping = false;
+    if (cfg.targetIds.length === 1) return this._child(cfg.targetId).start({ ...cfg, goal: this._goalOf(cfg, cfg.targetId) }, { fresh }).then(() => { armEnd(); return this.snapshot(); });
     const roleOf = id => this._accounts().find(a => a.id === id)?.role || 'side';
     const share = splitByRole(cfg.sideIds, cfg.targetIds, roleOf);
     let short = null;
     for (const tid of cfg.targetIds) {
       if (!share[tid].length) continue;
       try {
-        const r = await this._child(tid).start({ ...cfg, targetId: tid, sideIds: share[tid] }, { fresh });
+        const r = await this._child(tid).start({ ...cfg, targetId: tid, sideIds: share[tid], goal: this._goalOf(cfg, tid) }, { fresh });
         if (r?.tkShort) short ||= { ...r.tkShort, targetId: tid };
+        else this._watch(tid);
       } catch (error) {
         this._child(tid)._log('error', 'failed', { error: error.message }, `Kart Fabrikası not started: ${error.message}`, tid);
       }
@@ -799,7 +849,7 @@ class CardFactoryMulti {
   }
   // keepEnd: another task steps the run aside and starts it again (at once, the end moment stays);
   // otherwise Stop finishes the started players first (a second Stop / force: at once)
-  stop({ keepEnd = false, force = false } = {}) { if (!keepEnd) this._end.clear(); for (const c of this.children.values()) c.stop({ force: force || keepEnd }); return this.snapshot(); }
+  stop({ keepEnd = false, force = false } = {}) { if (!keepEnd) this._end.clear(); this._stopping = true; for (const c of this.children.values()) c.stop({ force: force || keepEnd }); return this.snapshot(); }
   // Hazırlık (user 2026-12-06): the benches of the chosen accounts (targets + sides), read
   // anonymously 20 at a time; a player the game will not trade (starter, equipped, temporary,
   // X, 1-salary) cannot be chosen; the factory's own started players are marked
@@ -853,7 +903,7 @@ class CardFactoryMulti {
     for (const tid of ids) {
       const c = this._child(tid);
       if (!c._toFinish()) continue;
-      try { await c.start({ ...cfg, targetId: tid, sideIds: [] }, { finishOnly: true }); started++; }
+      try { await c.start({ ...cfg, targetId: tid, sideIds: [], goal: this._goalOf(cfg, tid) }, { finishOnly: true }); started++; }
       catch (error) { c._log('error', 'failed', { error: error.message }, `Kart Fabrikası not started: ${error.message}`, tid); }
     }
     if (!started) throw new Error('Nothing to finish: no started player is waiting.');

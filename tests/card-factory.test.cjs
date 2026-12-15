@@ -319,3 +319,48 @@ test('Kart Fabrikası: a dead target connection is signed in again once, a live 
   await svc._checkTarget(null);
   assert.equal(opened, 1, 'a live target is not signed in again');
 });
+
+// user 2026-12-15: a card count per target; a target that reaches its count gives its free side
+// accounts to the targets still running
+test('Kart Fabrikası (several targets): a count per target and the sides of a finished target go to the others', async () => {
+  const { CardFactoryMulti } = require('../src/main/services/card-factory-service.cjs');
+  const accs = [{ id: 'Y', name: 'Yozgat' }, { id: 'E', name: 'Eithan' }, { id: 'O', name: 'OdunSpor' }, ...['a', 'b', 'c', 'd', 'e', 'f'].map(id => ({ id, name: id }))];
+  let saved = { multi: true, config: null, byTarget: {} };
+  const logs = [];
+  const m = new CardFactoryMulti({ store: { getAccounts: () => accs, getCardFactory: () => saved, saveCardFactory: v => { saved = JSON.parse(JSON.stringify(v)); } }, activity: { add: e => logs.push(e) } });
+  const started = {};
+  const finishers = {};
+  // children that run until told to finish
+  for (const tid of ['Y', 'E', 'O']) {
+    const c = m._child(tid);
+    c.start = async cfg => {
+      started[tid] = { goal: cfg.goal, sides: [...cfg.sideIds] };
+      c.controller = new AbortController();
+      c.finishing = false;
+      c.data.run = { status: 'running', config: { ...cfg, sideIds: [...cfg.sideIds] }, accounts: {} };
+      c._ids = [tid, ...cfg.sideIds]; c._readyAt = new Map();
+      c.done = new Promise(res => { finishers[tid] = (status = 'done') => { c.data.run.status = status; c.controller = null; res(); }; });
+      return c.snapshot();
+    };
+  }
+  await m.start({ targetIds: ['Y', 'E', 'O'], sideIds: ['a', 'b', 'c', 'd', 'e', 'f'], maxPrice: 70, goal: 100, goals: { Y: 30, E: 500 }, parallel: 2 });
+  assert.equal(started.Y.goal, 30);
+  assert.equal(started.E.goal, 500);
+  assert.equal(started.O.goal, 100, 'no own count: the general one');
+  assert.deepEqual(saved.config.goals, { Y: 30, E: 500 });
+  const ySides = started.Y.sides;
+  assert.ok(ySides.length >= 1);
+  // Yozgat reaches its count: its sides go to Eithan and OdunSpor
+  m.children.get('Y').data.holds = {};
+  finishers.Y('done');
+  await new Promise(r => setTimeout(r, 10));
+  const eNow = m.children.get('E').data.run.config.sideIds, oNow = m.children.get('O').data.run.config.sideIds;
+  for (const id of ySides) assert.ok(eNow.includes(id) || oNow.includes(id), id + ' went on');
+  assert.equal(eNow.length + oNow.length, 6);
+  assert.ok(logs.some(l => l.code === 'cf.sidesMoved'));
+  // a stopped target (not done) gives nothing; after Stop nothing moves
+  m.stop();
+  finishers.O('stopped');
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(m.children.get('E').data.run.config.sideIds.length, eNow.length);
+});

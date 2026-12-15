@@ -172,6 +172,27 @@ contextBridge.exposeInMainWorld('dreamteam', {
     catalog: () => ipcRenderer.invoke('skills:catalog')
   },
   pricing: { save: (pricing) => ipcRenderer.invoke('pricing:save', pricing) },
+  // Kartlar sayfaları (user 2026-12-15): the other pages of the Kartlar page, every call names its page
+  cardSheets: {
+    add: (name) => ipcRenderer.invoke('csheets:add', name),
+    rename: (id, name) => ipcRenderer.invoke('csheets:rename', { id, name }),
+    remove: (id) => ipcRenderer.invoke('csheets:remove', id),
+    choose: (id, accountId) => ipcRenderer.invoke('csheet:choose', { id, accountId }),
+    settings: (id, patch) => ipcRenderer.invoke('csheet:settings', { id, patch }),
+    refresh: (id) => ipcRenderer.invoke('csheet:refresh', id),
+    reset: (id) => ipcRenderer.invoke('csheet:reset', id),
+    addRole: (id, name, color) => ipcRenderer.invoke('csheet:add-role', { id, name, color }),
+    updateRole: (id, roleId, patch) => ipcRenderer.invoke('csheet:update-role', { id, roleId, patch }),
+    deleteRole: (id, roleId) => ipcRenderer.invoke('csheet:delete-role', { id, roleId }),
+    setPlayerRoles: (id, playerKey, roleIds) => ipcRenderer.invoke('csheet:set-player-roles', { id, playerKey, roleIds }),
+    setHiddenRoles: (id, playerKey, roleIds) => ipcRenderer.invoke('csheet:set-hidden-roles', { id, playerKey, roleIds }),
+    setTrackedTeams: (id, teams) => ipcRenderer.invoke('csheet:set-tracked-teams', { id, teams }),
+    synthesisStart: (id, options) => ipcRenderer.invoke('csheet:synthesis-start', { id, options }),
+    synthesisStop: (id) => ipcRenderer.invoke('csheet:synthesis-stop', id),
+    activateStart: (id, options) => ipcRenderer.invoke('csheet:activate-start', { id, options }),
+    activateStop: (id) => ipcRenderer.invoke('csheet:activate-stop', id),
+    activateLevels: (id, levels) => ipcRenderer.invoke('csheet:activate-levels', { id, levels })
+  },
   customerCards: { // @strip(pro,basic,match)
     choose: (id) => ipcRenderer.invoke('ccards:choose', id), // @strip(pro,basic,match)
     settings: (patch) => ipcRenderer.invoke('ccards:settings', patch), // @strip(pro,basic,match)

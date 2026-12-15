@@ -32,7 +32,7 @@ const MAIN = [
     'daily-routine-service', 'daily-slot-service', 'daily-summary', 'data-cleanup', 'friend-network', 'game-events', 'game-health',
     'game-sessions', 'game-socket', 'customer-guard', 'goup-service', 'http-login', 'injury-guard', 'injury-service', 'license', 'market-pages', 'market-service', 'match-control',
     'match-start-gate', 'office-service', 'ots-service', 'owned-swap', 'buy-service', 'end-time', 'equipment-service',
-    'page-scripts', 'pk-gate', 'players-service', 'scout-hunter', 'scout-service', 'skills-service', 'trade-game-client', 'trade-pricing', 'trade-rules', 'prop-service', 'proving-service', 'pvp-service', 'quiz-service', 'run-summary', 'scheduler',
+    'page-scripts', 'card-sheets', 'pk-gate', 'players-service', 'scout-hunter', 'scout-service', 'skills-service', 'trade-game-client', 'trade-pricing', 'trade-rules', 'prop-service', 'proving-service', 'pvp-service', 'quiz-service', 'run-summary', 'scheduler',
     'secret-arena-service', 'signup-service', 'sio', 'store', 'synthesis-rules', 'synthesis-service', 'task-engine', 'task-registry',
     'tournament-level-service', 'tournament-live', 'tournament-service', 'tower-service', 'wide'].map(S)
 ];
@@ -54,7 +54,7 @@ const RENDERER = [
   'src/renderer/legacy-messages.mjs',
   'src/shared/features.json',
   ...['AccountAvatar.jsx', 'AccountGroups.jsx', 'AccountRoles.jsx', 'AccountsOpen.jsx', 'ActivateTab.jsx', 'AutoPlayStopBar.jsx', 'AutoPlayPkTab.jsx',
-    'BagInjury.jsx', 'CardsPage.jsx', 'DailyPage.jsx', 'DailySummary.jsx', 'GuidePage.jsx', 'HomePage.jsx', 'InjuryMark.jsx', 'PvpPage.jsx',
+    'BagInjury.jsx', 'CardsPage.jsx', 'CardsBook.jsx', 'DailyPage.jsx', 'DailySummary.jsx', 'GuidePage.jsx', 'HomePage.jsx', 'InjuryMark.jsx', 'PvpPage.jsx',
     'PvpPanel.jsx', 'RatingBadge.jsx', 'ResetProgress.jsx', 'RotationPanel.jsx', 'SettingsExtras.jsx', 'SignupPanel.jsx', 'SortTable.jsx',
     'SynthesisTab.jsx', 'OtsTab.jsx', 'BuyParts.jsx', 'EndTime.jsx', 'EquipmentBulk.jsx', 'EquipmentPage.jsx', 'HunterPage.jsx', 'PricingTab.jsx', 'SkillsTab.jsx', 'TournamentLevelTab.jsx', 'TournamentLiveTab.jsx', 'TowerPage.jsx', 'guide-en.js', 'guide-tr.js', 'roleColors.js', 'ui.jsx', 'useDismiss.js'].map(C)
 ];

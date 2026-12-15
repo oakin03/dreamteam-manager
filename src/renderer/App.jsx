@@ -43,7 +43,7 @@ import MarketCountTab from './components/MarketCountTab'; // @strip(match)
 import { GroupedPicks, useGroupedRows, sumOf, groupAccounts, setAccountOrder, byAccountOrder, useAccountDrag } from './components/AccountGroups';
 import { MultiPick } from './components/MultiPick'; // @strip(match)
 import { Icon, Modal, StarValue, RoleBadge, MultiSelectFilter, filterPasses, progressText, ProgressValue, fmtNumber, fmtTime, starText, roleStyle, ROLE_COLOR_PALETTE, GRADE_ORDER, gradeRank } from './components/ui';
-import CardsPage from './components/CardsPage';
+import CardsBook from './components/CardsBook';
 
 const api = window.dreamteam;
 const BRAND_SUB = 'Manager'; // @strip(match)
@@ -829,6 +829,7 @@ const MSG = {
     "cf.targetOutOfTk":"Kart Fabrikası durdu · hedefte {funds} TK kaldı, sıradaki oyuncuya yetmiyor",
     "cf.targetFull":"Kart Fabrikası durdu · hedefin kadrosu fabrikaya ait olmayan oyuncularla dolu, orada yer aç",
     "cf.holdersAdded":"{names} fabrika oyuncusu tutuyor · bu çalışmaya katıldı",
+    "cf.sidesMoved":"{name} sayısına ulaştı · yan hesapları diğer hedeflere geçti ({list})",
     "cf.signed":"{player} alındı · {price} TK",
     "cf.callback":"Scout yenilendi (ücretsiz) · {left} hak kaldı",
     "cf.befriended":"{name} arkadaş eklendi (Scout'una ulaşmak için)",
@@ -1770,6 +1771,7 @@ const MSG = {
     "cf.targetOutOfTk":"Kart Fabrikası stopped · the target has {funds} TK left, not enough for the next player",
     "cf.targetFull":"Kart Fabrikası stopped · the target roster is full of players that are not the factory's; make room there",
     "cf.holdersAdded":"{names} still hold factory players · they join this run",
+    "cf.sidesMoved":"{name} reached its count · its side accounts went on for the others ({list})",
     "cf.signed":"{player} signed · {price} TK",
     "cf.callback":"Scout called back (free) · {left} left",
     "cf.befriended":"{name} added as a friend (to reach its Scout)",
@@ -3003,7 +3005,7 @@ return()=>{active=false;off?.();offHotkey?.();clearTimeout(heldTimer);document.r
 {page==='market'&&<Market state={state} t={t} refresh={refresh} toast={toast}/>}{/* @strip(match) */}
 {page==='tournament'&&<Tournament state={state} t={t} refresh={refresh} toast={toast}/>}
 {page==='trade'&&<TradingHall state={state} t={t} refresh={refresh} toast={toast}/>}{/* @strip(match) */}
-{page==='cards'&&<CardsPage state={state} t={t} refresh={refresh} toast={toast} msgText={msgText}/>}
+{page==='cards'&&<CardsBook state={state} t={t} refresh={refresh} toast={toast} msgText={msgText}/>}
 {page==='equipment'&&<EquipmentPage state={state} t={t} toast={toast} msgText={msgText}/>}
 {page==='bag'&&<BagPage key={'bag:'+(subTab||'')} tab={subTab} state={state} t={t} toast={toast}/>}{/* @strip(match) */}
 {/*@only(match) {page==='bag'&&<div className="page bag-page"><div className="page-title"><div><h1>{t.bagPage}</h1></div></div><InjuryTab state={state} t={t} toast={toast}/></div>} */}
