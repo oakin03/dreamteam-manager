@@ -5,7 +5,7 @@ const { OwnedSwap, PARK_PRICE } = require('../src/main/services/owned-swap.cjs')
 // A small fake account (2026-11-21): roster players with slots, own market listings, and the
 // game's refusals — taking back a player already in the roster, selling a temporary player. A
 // player taken back from the market lands on the BENCH, so the starting five must be checked.
-function fakeAccount({ squad, listings, temporary = [], scout = [], funds = 1000, refuse = [] }) {
+function fakeAccount({ squad, listings, temporary = [], scout = [], funds = 1000, refuse = [], capFull = false }) {
   const st = { squad: squad.map(p => ({ ...p })), my: listings.map(l => ({ status: 'LISTED', createdAt: '2026-11-21T08:00:00Z', ...l })), seq: 0, events: [], scout: scout.map(a => ({ ...a })), fired: [] };
   const benchNext = () => Math.max(0, ...st.squad.map(p => p.benchSlot || 0)) + 1;
   const gs = {
@@ -13,7 +13,7 @@ function fakeAccount({ squad, listings, temporary = [], scout = [], funds = 1000
       st.events.push(event);
       if (event === 'equipment:getUserPlayerAndInventory') return { players: st.squad.map(x => ({ ...x })) };
       if (event === 'market:getMyPlayerListings') return { tickets: st.my.filter(t => t.status !== 'CANCELLED').map(t => ({ id: t.id, playerId: t.playerId, price: t.price, paymentMode: t.paymentMode || 'TICKET', status: t.status, createdAt: t.createdAt, signedSalary: 10, player: { id: t.playerId, name: t.name } })), total: st.my.length };
-      if (event === 'getUserBasicInfo') return { funds, salaryCap: 100000, totalSalaryUsed: 0 };
+      if (event === 'getUserBasicInfo') return { funds, salaryCap: capFull ? 1000 : 100000, totalSalaryUsed: capFull ? 1000 : 0 };
       if (event === 'equipment:unequipSelected' || event === 'equipment:equipItem' || event === 'skills:unassignContainer' || event === 'skills:assignContainerToPlayer') return { success: true };
       if (event === 'market:sellPlayer') {
         if (temporary.includes(p.playerId)) return { success: false, message: 'Temporary players cannot be sold' };
@@ -99,4 +99,31 @@ test('owned swap: after everything else (room-maker listed again too) the starti
   // the lineup is set only after the room-maker was fired
   assert.ok(st.events.lastIndexOf('updatePlayerPositions') > st.events.lastIndexOf('firePlayer'), 'checked at the very end');
   assert.ok(!st.my.some(t => t.playerId === 'ace' && t.status === 'LISTED' && t.price === PARK_PRICE), 'no park left on the market');
+});
+
+test('owned swap: a full salary cap does not stop the room-maker (user 2026-12-16: the game lets an account go over the cap; the player is fired after)', async () => {
+  const { st, os } = fakeAccount({
+    squad: five(['deni', 'b', 'c', 'd', 'e']),
+    listings: [{ id: 'L-deni', playerId: 'deni', name: 'Deni Avdija', price: 50 }],
+    scout: [{ id: 'cheap1', name: 'Cheap One', baseSalary: 10 }],
+    funds: 100, capFull: true
+  });
+  const prep = await os.prepare('deni', 'Deni Avdija');
+  assert.equal(prep.ok, true, prep.message);
+  assert.equal(prep.record.filler.playerId, 'cheap1');
+  const back = await os.restore(prep.record);
+  assert.equal(back.ok, true);
+  assert.deepEqual(st.fired, ['cheap1']);
+});
+
+test('Market: a write job waits while Scout Avcısı signs on the account, and marks the account while it works (2026-12-16)', async () => {
+  const { MarketService } = require('../src/main/services/market-service.cjs');
+  let busy = true;
+  setTimeout(() => { busy = false; }, 1500);
+  const m = new MarketService({ store: { getAccounts: () => [{ id: 'a1', name: 'A1' }], getSettings: () => ({}) }, activity: { add() {} }, sessions: {}, onChanged() {}, createSocket: () => null, isBusy: () => busy, busyWaitMs: 10000 });
+  let startedBusy = null, marked = null;
+  await m._runJob('relist', ['a1'], async () => { startedBusy = busy; marked = m.usesAccount('a1'); return true; });
+  assert.equal(startedBusy, false, 'it waited for the other service');
+  assert.equal(marked, true);
+  assert.equal(m.usesAccount('a1'), false, 'free again after the job');
 });

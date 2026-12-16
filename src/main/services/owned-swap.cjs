@@ -145,7 +145,7 @@ class OwnedSwap {
     // out of the roster).
     if (squad.length <= ROSTER_MIN) {
       const f = await this._signFiller(squad).catch(error => ({ error: error.message }));
-      if (!f?.playerId) return { ok: false, reason: f?.error ? 'failed' : 'noFiller', message: f?.error || 'No Scout player the account\'s TK and salary cap cover' };
+      if (!f?.playerId) return { ok: false, reason: f?.error ? 'failed' : 'noFiller', message: f?.error || 'No Scout player the account\'s TK covers' };
       record.filler = { playerId: f.playerId, name: f.name, signed: true };
       this.log('info', 'os.fillerTaken', { name: f.name, kind: 'scout' }, `${f.name} signed from the Scout to make room (fired again afterwards)`);
     }
@@ -156,11 +156,11 @@ class OwnedSwap {
     }
     if (record.skillContainerId) {
       const r = await this._call('skills:unassignContainer', { userId: this.userId, playerId }, 'skills:containerUnassigned');
-      if (!r?.success) { await this._dress(record).catch(() => {}); await undo(); return { ok: false, reason: 'failed', message: `Skill could not be taken off: ${r?.message || r?.error || '?'}` }; }
+      if (!r?.success) { await this._redress(record); await undo(); return { ok: false, reason: 'failed', message: `Skill could not be taken off: ${r?.message || r?.error || '?'}` }; }
     }
     const parked = await this.sell(playerId, PARK_PRICE, 'TIX');
     if (!parked?.success) {
-      await this._dress(record).catch(() => {}); await undo();
+      await this._redress(record); await undo();
       return { ok: false, reason: isTemporaryError(parked?.message) ? 'temporary' : 'failed', message: `${record.name} could not be parked: ${parked?.message || '?'}` };
     }
     // Remember which listing is the park, so restore takes back exactly this one (a
@@ -171,6 +171,11 @@ class OwnedSwap {
     return { ok: true, record };
   }
 
+  // after a failed park: equipment and skill back on, and a problem is written (it was dropped)
+  async _redress(record) {
+    const problems = await this._dress(record).catch(error => [error.message]);
+    if (problems.length) this.log('warning', 'os.redressFailed', { name: record.name, problems: problems.join(' · ') }, `${record.name} could not be parked and its equipment / skill could not all be put back · ${problems.join(' · ')}`);
+  }
   // Equipment and skill back on the player.
   async _dress(record) {
     const problems = [];
@@ -184,16 +189,19 @@ class OwnedSwap {
     }
     return problems;
   }
-  // The cheapest Scout player the account can pay (TK) and fit under its salary cap, not in its roster
+  // The cheapest Scout player the account can pay (TK), not in its roster. The salary cap does not
+  // matter (user 2026-12-16): the game lets an account sign over its cap (it only cannot play a match
+  // then) and the filler is fired again when the swap ends; accounts with a full cap got "No Scout
+  // player the account's TK and salary cap cover" on every relist.
   async _signFiller(squad) {
     this.onActivity();
     const fa = await this.gs.ack('getFreeAgent', { userId: this.userId }, { timeoutMs: TIMEOUT_MS }).catch(() => null);
     const info = await this.gs.call('getUserBasicInfo', { userId: this.userId }, 'userBasicInfo', { timeoutMs: TIMEOUT_MS }).catch(() => null);
-    const funds = Number(info?.funds) || 0, cap = Number(info?.salaryCap) || 0, used = Number(info?.totalSalaryUsed) || 0;
+    const funds = Number(info?.funds) || 0;
     const inRoster = new Set(squad.map(p => p.playerId));
     const cands = (fa?.freeAgents || []).filter(a => {
       const sal = Number(a.baseSalary) || 0;
-      return !a.isSigned && sal > 0 && sal <= funds && (!cap || used + sal <= cap) && !inRoster.has(a.id);
+      return !a.isSigned && sal > 0 && sal <= funds && !inRoster.has(a.id);
     }).sort((a, b) => Number(a.baseSalary) - Number(b.baseSalary));
     let lastError = null;
     for (const a of cands.slice(0, FILLER_TRIES)) {

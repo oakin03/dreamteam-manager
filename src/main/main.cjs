@@ -1515,7 +1515,7 @@ function initServices() {
   // the other targets' runs count as Auto Trade for every other service
   { const uses = autoTrade.usesAccount.bind(autoTrade); autoTrade.usesAccount = id => uses(id) || [...autoTradeExtra.values()].some(e => e.usesAccount(id)); }
   { const works = autoTrade.worksWith?.bind(autoTrade); if (works) autoTrade.worksWith = id => works(id) || [...autoTradeExtra.values()].some(e => e.worksWith?.(id) && e.isRunning?.()); }
-  market = new MarketService({ store, activity, accountProfile, sessions: gameSessions, onChanged: emitState });
+  market = new MarketService({ store, activity, accountProfile, sessions: gameSessions, onChanged: emitState, isBusy: id => Boolean(hunter?.usesAccount?.(id)) });
   // its own accounts never in Auto Trade at the same time (and the other way round)
   cardFactory = new CardFactoryMulti({ store, activity, sessions: gameSessions, createSocket: undefined, friendNet, gameHealth, onChanged: emitState,
     roomDetails: () => autoTrade?.roomDetails?.() || null,
@@ -1593,7 +1593,7 @@ function initServices() {
     priceOf: (player, accountId) => { const r = (autoTrade || tradePricing)?._listPrice?.(player, accountId); return r ? (r.fire ? { fire: true } : { price: r.price, currency: r.currency, isDefault: r.isDefault }) : null; },
     recordListed: e => buy?.recordListed?.(e),
     roleOf: accountRoleOf,
-    isBusy: id => Boolean(autoTrade?.usesAccount?.(id)) || (engine?.workers?.get(id)?.status === 'running' && engine.workers.get(id).mode === 'browser')
+    isBusy: id => Boolean(autoTrade?.usesAccount?.(id)) || Boolean(market?.usesAccount?.(id)) || (engine?.workers?.get(id)?.status === 'running' && engine.workers.get(id).mode === 'browser')
   });
   // @strip-end
   // a "Stop all automations" from before the restart holds: nothing resumes until Resume

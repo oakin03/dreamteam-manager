@@ -738,6 +738,8 @@ class ScoutHunter {
     return Boolean(st?.ids?.has(playerId));
   }
 
+  // an account Scout Avcısı is signing on (its signing may park the roster copy): Market waits for it
+  usesAccount(id) { return Boolean(this._buyerLocks?.has(id)); }
   // the signings of one account one after the other
   _buyerTurn(id, fn) {
     this._buyerLocks ||= new Map();

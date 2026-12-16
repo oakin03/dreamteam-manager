@@ -142,7 +142,9 @@ function lastExpiryCutoff(now = Date.now()) {
 }
 
 class MarketService {
-  constructor({ store, activity, accountProfile = null, sessions, onChanged, createSocket, concurrency = ACCOUNT_CONCURRENCY, minRetryMs = 0, writeTimeoutMs = 15000, checkCooldown = true, accountTimeoutMs = ACCOUNT_TIMEOUT_MS, readSockets = READ_SOCKETS }) {
+  constructor({ store, activity, accountProfile = null, sessions, onChanged, createSocket, concurrency = ACCOUNT_CONCURRENCY, minRetryMs = 0, writeTimeoutMs = 15000, checkCooldown = true, accountTimeoutMs = ACCOUNT_TIMEOUT_MS, readSockets = READ_SOCKETS, isBusy = () => false, busyWaitMs = 3 * 60 * 1000 }) {
+    this.isBusy = isBusy;
+    this.busyWaitMs = busyWaitMs;
     this.readSockets = readSockets;
     this.checkCooldown = checkCooldown;
     this.store = store;
@@ -207,6 +209,9 @@ class MarketService {
     return this.sum ||= new RunSummary({ everyMs: 30 * 60 * 1000, log: (level, message, code, params) => this.activity.add({ level, accountId: 'market', taskName: 'Market', code, params, message }) });
   }
 
+  // an account a write job (relist, take off, fire, claim) is working on: Scout Avcısı does not sign on it
+  usesAccount(id) { return Boolean(this.job?.writing?.has(id)); }
+
   // ---------- plumbing ----------
   // `concurrency`: how many accounts work at the same time (the relist setting).
   async _runJob(kind, accountIds, perAccount, { onDone, concurrency = null } = {}) {
@@ -214,7 +219,7 @@ class MarketService {
     const accounts = this.store.getAccounts().filter(a => accountIds.includes(a.id));
     if (!accounts.length) throw new Error('Select at least one account.');
     const controller = new AbortController();
-    this.job = { kind, controller };
+    this.job = { kind, controller, writing: new Set() };
     this.onChanged?.();
     const jobStart = Date.now();
     if (kind === 'scan' || kind === 'claim') this.log(null, 'info', `Market ${kind} started · ${accounts.length} account(s)`, 'mk.jobStart', { kind, count: accounts.length });
@@ -233,6 +238,13 @@ class MarketService {
         while (next < accounts.length) {
           const account = accounts[next++];
           if (controller.signal.aborted) return;
+          // a write job on an account another service is changing the roster of (Scout Avcısı's
+          // "already own" park, 2026-12-16: both swapped Jokić on Main at 20:40 TR and the original
+          // was lost): wait for it first, at most busyWaitMs
+          if (!reads) {
+            for (const until = Date.now() + this.busyWaitMs; this.isBusy(account.id) && Date.now() < until && !controller.signal.aborted;) await new Promise(r => setTimeout(r, 1000));
+            this.job.writing.add(account.id);
+          }
           const socket = { current: null };
           // one account never holds the whole job (2026-11-25: a scan stopped after 33 of 141
           // accounts with no error): after ACCOUNT_TIMEOUT_MS it is given up, with the step it was on
@@ -252,6 +264,7 @@ class MarketService {
             clearTimeout(timer);
             controller.signal.removeEventListener('abort', relay);
             socket.current?.close();
+            this.job?.writing?.delete(account.id);
           }
         }
       }));

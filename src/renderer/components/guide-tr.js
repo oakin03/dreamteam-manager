@@ -834,7 +834,7 @@ export const GUIDE_TR = {
       steps: [],
       buttons: [
         ["1 · Hazırlık", "Kopyanın ekipmanı, skill'i ve ilk 5 dizilişi not edilir; ekipman ve skill çıkarılır, oyuncu 9.999.999 TIX ile pazara park edilir."],
-        ["5 kişilik kadro", "Kadro 4'e düşemediği için önce Scout'tan, hesabın TK'sının ve maaş sınırının yettiği en ucuz oyuncu alınır; iş bitince bu oyuncu kovulur."],
+        ["5 kişilik kadro", "Kadro 4'e düşemediği için önce Scout'tan, hesabın TK'sının yettiği en ucuz oyuncu alınır; iş bitince bu oyuncu kovulur. Maaş sınırı dolu olsa da alınır (oyun sınırı aşmaya izin verir, yalnızca maça girilemez; oyuncu birkaç saniye sonra kovulur). Pazar bir hesapta yeniden listeleme / kaldırma yaparken Scout Avcısı o hesapta imza atmaz; Scout Avcısı bir hesapta imza atarken de Pazar o hesabı bekler (en çok 3 dakika)."],
         ["2 · Asıl iş", "Oyuncu alınır, Scout'tan imzalanır ya da yeni fiyatla listelenir."],
         ["3 · Geri yükleme", "Asıl oyuncu pazardan geri alınır, aynı ekipman ve skill takılır, ilk 5 eski yerine dizilir; yer açmak için alınan Scout oyuncusu kovulur. Kadro okuması cevapsız kalırsa birkaç kez tekrar denenir."]
       ],

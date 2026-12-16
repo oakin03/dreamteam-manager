@@ -834,7 +834,7 @@ export const GUIDE_EN = {
       steps: [],
       buttons: [
         ["1 · Preparation", "The copy's equipment, skill and the starting five are noted; equipment and skill are removed and the player is parked on the market at 9,999,999 TIX."],
-        ["5-player roster", "The roster cannot go down to 4, so the cheapest Scout player the account's TK and salary cap cover is signed first; it is fired again when the work is done."],
+        ["5-player roster", "The roster cannot go down to 4, so the cheapest Scout player the account's TK covers is signed first; it is fired again when the work is done. A full salary cap does not stop it (the game lets an account go over the cap, it only cannot play a match then; the player is fired seconds later). While Market relists / takes off on an account, Scout Avcısı signs nothing there; while Scout Avcısı signs on an account, Market waits for it (at most 3 minutes)."],
         ["2 · The work", "The player is bought, signed from Scout or listed at the new price."],
         ["3 · Restore", "The original is taken back from the market, the same equipment and skill are put on and the starting five go back to their places; the Scout player signed to make room is fired. A roster read with no answer is tried again a few times."]
       ],
