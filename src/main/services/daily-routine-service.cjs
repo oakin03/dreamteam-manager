@@ -23,6 +23,11 @@ function lastExpiryCutoff(now = Date.now()) {
 const SIGNIN_600_URL = 'https://www.dreamteamph.com/api/daily-signin-600';
 const DEFAULT_TIMING = {
   pollMs: 3000,
+  // Friendly Match (2026-12-16, 1146 accounts: "No reply to requestMatchList" again and again, 3718
+  // matches created and 79 joined in a day): the whole FM list is read by a waiting host only this
+  // often; in between it asks only whether its match started (getUserActiveMatch, small).
+  listEveryMs: 30 * 1000,
+  taskEveryPolls: 5,              // a match being played: the daily task is asked every 5th look
   busyWaitMs: 10 * 60 * 1000,     // a Quick Play match still running from before
   busyRetryMs: 30 * 1000,         // "create match" refused while that match runs
   opponentWaitMs: 10 * 60 * 1000, // nobody joined our match → cancel and look again
@@ -756,6 +761,37 @@ class DailyRoutineService {
     if (!list?.success) throw new Error(`Match list: ${reasonOf(list)}`);
     return list;
   }
+  // the same, but a list the game did not give (no reply / refused) is null: the caller looks again
+  async _listSoft(sim, userId, signal) {
+    try { return await this._list(sim, userId, signal); }
+    catch (error) { if (error?.name === 'AbortError') throw error; return null; }
+  }
+
+  // Our own accounts' open Friendly Matches, known here (2026-12-16): one of ours looking for a match
+  // takes one of them by its id, without reading the game's list — no race over the list and no list
+  // read per account. An entry is taken out (claimed) before the join, so two never go for the same.
+  _fmBoard() { return (this.fmOpen ||= new Map()); }
+  async _joinOurs(account, sim, main, userId, signal) {
+    const board = this._fmBoard();
+    for (;;) {
+      const entry = [...board.entries()].filter(([, e]) => e.userId !== userId).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!entry) return null;
+      const [matchId, e] = entry;
+      board.delete(matchId);
+      const r = await sim.ack('joinFM', { userId, matchId }, { signal }).catch(error => { if (error?.name === 'AbortError') throw error; return { success: false, error: error.message }; });
+      if (!r?.success) {
+        const inj = await handleInjury(account.id, reasonOf(r), 'Friendly Match');
+        if (inj === false) throw new InjuredError(reasonOf(r));
+        if (inj === true) return null;
+        continue; // the host left / someone else came first / no answer: the next one
+      }
+      this._log(account, 'success', 'dr.fmJoined', { host: e.name || '?' }, `Friendly Match joined · host ${e.name || '?'}`);
+      const res = await this._waitMatchEnd(account, sim, main, userId, { match_id: matchId, hostName: e.name }, signal);
+      if (res !== 'notStarted') return res;
+      this._fmNotStarted(account);
+      return 'rejoin';
+    }
+  }
 
   // Join an open match without a password; if there is none (or every open one
   // is locked) create one and wait for an opponent. Resolves after the match ends.
@@ -780,17 +816,24 @@ class DailyRoutineService {
     }
 
     while (this.now() < deadline) {
-      const list = await this._list(sim, userId, signal);
-      if (list.myActive) {
+      const list = await this._listSoft(sim, userId, signal);
+      if (list?.myActive) {
         const res = await this._waitMatchEnd(account, sim, main, userId, list.myActive, signal);
         if (res !== 'notStarted') return res;
         this._fmNotStarted(account);
         continue;
       }
 
-      let own = list.myPending?.match_id || null;
+      let own = list?.myPending?.match_id || null;
       if (!own) {
         this._step(account, 'fmSearching');
+        // 1. a match one of our accounts opened (known here, no list race)
+        const ours = await this._joinOurs(account, sim, main, userId, signal);
+        if (ours === 'rejoin') continue;
+        if (ours) return ours;
+        // the game did not give the list: look again a little later (no match is created blindly:
+        // one of ours may be pending already)
+        if (!list) { await sleep(this.timing.pollMs, signal); continue; }
         const open = (list.matches || []).filter(m => isFmEntry(m) && m.status === 'waiting' && !m.opponent && m.host !== userId);
         const joinable = shuffle(open.filter(m => !m.hasPassword));
         let raced = 0;
@@ -1185,26 +1228,50 @@ class DailyRoutineService {
 
   async _waitOpponent(account, sim, userId, matchId, waitMs, signal) {
     const until = this.now() + Math.max(0, waitMs);
+    const board = this._fmBoard();
+    board.set(matchId, { userId, accountId: account.id, name: account.name, at: this.now() });
+    // the whole list only every listEveryMs (counted in looks: the clock may not move in tests)
+    const listEvery = Math.max(1, Math.round((this.timing.listEveryMs ?? 30000) / Math.max(1, this.timing.pollMs)));
+    let looks = 0;
+    const cancelAndSwitch = async () => {
+      board.delete(matchId);
+      await sim.ack('cancelMatch', { userId, matchId }, { timeoutMs: 5000 }).catch(() => null);
+      const again = await this._listSoft(sim, userId, signal);
+      if (again?.myActive) return again.myActive; // an opponent came in just now
+      return again?.myPending ? null : 'switch';
+    };
     try {
       while (this.now() < until) {
         this._step(account, 'fmWaitingOpponent', { until: new Date(until).toISOString() });
         await sleep(this.timing.pollMs, signal);
-        const list = await this._list(sim, userId, signal);
-        if (list.myActive) return list.myActive;
-        if (!list.myPending) {
-          // Started and already over, or removed by the game: check the task below.
-          return { match_id: matchId };
-        }
+        looks++;
+        // started? (small answer; a waiting match of ours is not "started")
+        const act = (await sim.ack('getUserActiveMatch', { userId }, { signal }).catch(error => { if (error?.name === 'AbortError') throw error; return null; }))?.match;
+        if (act && isFmEntry(act) && act.status !== 'waiting') { board.delete(matchId); return act; }
         // Many accounts start together, find no match and all create one, then wait for each
         // other forever (user 2026-12-03: "tüm hesaplar maç kuruyor ama bazıları girmiyor").
         // Of two waiting hosts the one with the higher user id cancels and joins the other, so
-        // every pair meets and two never swap into each other's match.
+        // every pair meets and two never swap into each other's match. Our own hosts are known
+        // here; strangers' only from the list.
+        if (board.has(matchId) && [...board.values()].some(e => e.userId !== userId && String(e.userId) < String(userId))) {
+          const r = await cancelAndSwitch();
+          if (r) return r;
+          board.set(matchId, { userId, accountId: account.id, name: account.name, at: this.now() });
+        }
+        if (looks % listEvery !== 0) continue;
+        const list = await this._listSoft(sim, userId, signal);
+        if (!list) continue; // no answer: the next look
+        if (list.myActive) { board.delete(matchId); return list.myActive; }
+        if (!list.myPending) {
+          // Started and already over, or removed by the game: check the task below.
+          board.delete(matchId);
+          return { match_id: matchId };
+        }
         const lower = (list.matches || []).some(m => isFmEntry(m) && m.status === 'waiting' && !m.opponent && !m.hasPassword && m.host && m.host !== userId && String(m.host) < String(userId));
-        if (lower) {
-          await sim.ack('cancelMatch', { userId, matchId }, { timeoutMs: 5000 }).catch(() => null);
-          const again = await this._list(sim, userId, signal);
-          if (again.myActive) return again.myActive; // an opponent came in just now
-          if (!again.myPending) return 'switch';
+        if (lower && board.has(matchId)) {
+          const r = await cancelAndSwitch();
+          if (r) return r;
+          board.set(matchId, { userId, accountId: account.id, name: account.name, at: this.now() });
         }
       }
       return null;
@@ -1212,6 +1279,8 @@ class DailyRoutineService {
       // Stopping Auto Play must not leave our open match behind.
       if (error?.name === 'AbortError') await sim.ack('cancelMatch', { userId, matchId }, { timeoutMs: 5000 }).catch(() => {});
       throw error;
+    } finally {
+      board.delete(matchId);
     }
   }
 
@@ -1225,12 +1294,21 @@ class DailyRoutineService {
     const appearBy = this.now() + this.timing.appearMs;
     let seen = false;
     let goneChecks = 0;
+    let looks = 0;
+    const taskEvery = Math.max(1, this.timing.taskEveryPolls ?? 5);
     while (this.now() < until) {
-      if (await this._taskDone(main, userId, 'friendly_match', signal)) {
-        this._log(account, 'success', 'dr.fmDone', {}, 'Friendly Match finished · daily task complete');
-        return 'played';
+      // the daily task: first, every few looks and while the match looks gone (2026-12-16: ~600
+      // matches asked it every 3 s → "No reply to getDailyTasks")
+      if (looks++ % taskEvery === 0 || goneChecks > 0) {
+        const done = await this._taskDone(main, userId, 'friendly_match', signal).catch(error => { if (error?.name === 'AbortError') throw error; return false; });
+        if (done) {
+          this._log(account, 'success', 'dr.fmDone', {}, 'Friendly Match finished · daily task complete');
+          return 'played';
+        }
       }
-      const active = (await sim.ack('getUserActiveMatch', { userId }, { signal }))?.match;
+      const reply = await sim.ack('getUserActiveMatch', { userId }, { signal }).catch(error => { if (error?.name === 'AbortError') throw error; return undefined; });
+      if (reply === undefined) { await sleep(this.timing.pollMs, signal); continue; } // no answer: not "ended"
+      const active = reply?.match;
       if (active) { seen = true; goneChecks = 0; }
       else if (seen || this.now() > appearBy) {
         // Ended (or never started): the task counter can lag a moment behind.

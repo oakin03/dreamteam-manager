@@ -32,6 +32,10 @@ function fakeGame(opts = {}) {
   const sim = (event, p) => {
     const payload = p;
     if (event === 'getUserActiveMatch') {
+      // like the game: our waiting match that got an opponent shows here as started
+      if (state.pending && opts.opponentAfter != null && ++state.pendingPolls > opts.opponentAfter) {
+        state.active = { ...state.pending, status: 'started', opponentName: 'Rival' }; state.pending = null; state.activeLeft = 2;
+      }
       if (state.otherMatch > 0) { state.otherMatch--; return { success: true, match: { match_id: 'match-1', type: 'QP' } }; }
       // Like the game: a joined match can take a few polls to show up.
       if (state.active && state.hidden > 0) { state.hidden--; return { success: true, match: null }; }
@@ -694,4 +698,59 @@ test('day turn (19:00–19:12 TR): the routine and reward claims wait for 19:12,
     assert.equal(await s.runIfDue({ id: 'a1', name: 'x' }), null, 'nothing runs while the day turns');
     assert.equal(s.nextDueAt('a1'), at(until), 'next look at 19:12 TR (no 1-second loop)');
   }
+});
+
+test('Friendly Match: our accounts meet in each other\'s match without the game\'s list (it shows only 100 started matches, 2026-12-16)', async () => {
+  // two of our accounts start together; the game's list never shows a waiting match
+  const g = { pending: {}, active: {}, left: {}, done: {}, hostOf: {}, calls: [] };
+  const sim = u => ({
+    ack: async (event, p) => {
+      await new Promise(r => setTimeout(r, 1));
+      g.calls.push([u, event]);
+      if (event === 'requestMatchList') return { success: true, myPending: g.pending[u] || null, myActive: null, matches: [] };
+      if (event === 'getUserActiveMatch') {
+        if (g.active[u] && --g.left[u] < 0) { g.active[u] = null; g.done[u] = true; }
+        return { success: true, match: g.active[u] || null };
+      }
+      if (event === 'createFM') { const id = `fm-${u}`; g.pending[u] = { match_id: id, host: u, status: 'waiting', type: 'FM' }; g.hostOf[id] = u; return { success: true, matchId: id }; }
+      if (event === 'joinFM') {
+        const host = g.hostOf[p.matchId];
+        if (!host || !g.pending[host]) return { success: false, error: 'Match not found' };
+        g.pending[host] = null;
+        for (const x of [u, host]) { g.active[x] = { match_id: p.matchId, type: 'FM', status: 'started' }; g.left[x] = 3; }
+        return { success: true };
+      }
+      if (event === 'cancelMatch') { const id = g.pending[u]?.match_id; g.pending[u] = null; delete g.hostOf[id]; return { success: true }; }
+      return { success: false };
+    }
+  });
+  const main = u => ({ ack: async event => (event === 'getDailyTasks' ? { tasks: [{ task: { key: 'friendly_match' }, completed: Boolean(g.done[u]) }] } : {}) });
+  const game = fakeGame();
+  const { s, logs } = routine(game, { timing: { listEveryMs: 1e9, taskEveryPolls: 1 } });
+  const a = { id: 'a1', name: 'Host' }, b = { id: 'a2', name: 'Other' };
+  const [ra, rb] = await Promise.all([
+    s._friendlyMatch(a, sim('u1'), main('u1'), 'u1'),
+    new Promise(r => setTimeout(r, 5)).then(() => s._friendlyMatch(b, sim('u2'), main('u2'), 'u2'))
+  ]);
+  assert.deepEqual([ra, rb], ['played', 'played']);
+  assert.equal(g.calls.filter(c => c[1] === 'createFM').length, 1, 'one created, the other joined it');
+  assert.ok(codes(logs).includes('dr.fmJoined'));
+  assert.equal(s._fmBoard().size, 0, 'nothing left on the board');
+  // waiting hosts did not read the whole list on every look
+  assert.ok(g.calls.filter(c => c[1] === 'requestMatchList').length <= 4);
+});
+
+test('Friendly Match: no answer to the list does not end the routine; it looks again', async () => {
+  const game = fakeGame({ matches: [fm('fm-open')], tasksStarted: true });
+  const { s } = routine(game);
+  let fails = 2;
+  const sim = {};
+  // the other events go to the normal fake through a socket of its own
+  const { GameSocket } = require('../src/main/services/game-socket.cjs');
+  const real = await GameSocket.open({ createSocket: game.createSocket, path: '/simulation-socket/' });
+  sim.ack = async (event, p, o) => { if (event === 'requestMatchList' && fails-- > 0) throw new Error('No reply to requestMatchList.'); return real.ack(event, p, o); };
+  const mainS = await GameSocket.open({ createSocket: game.createSocket });
+  const res = await s._friendlyMatch(account, sim, mainS, USER);
+  real.close(); mainS.close();
+  assert.equal(res, 'played');
 });
