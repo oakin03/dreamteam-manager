@@ -170,7 +170,7 @@ class ScoutHunter {
   _userId(id) { return this._profile(id).userId || null; }
   _level(id) { return Number(this._profile(id).level) || 0; }
   _mainId() { return this.store.getAccountProfile?.()?.mainAccountId || null; }
-  _accountOfUser(userId) { return this._workIds().find(a => this._userId(a.id) === userId)?.id || null; }
+  _accountOfUser(userId) { return this._workMaps().byUser.get(userId) || null; }
   // the already-owned helper logs with its own os.* codes (their texts exist already)
   _osLog(level, code, params, message, accountId = null) {
     this.activity.tally?.(code, accountId ? this._name(accountId) : '', params);
@@ -191,10 +191,19 @@ class ScoutHunter {
   // accounts the hunter works on and the ones that may list: chosen by ROLE (user 2026-12-03: "hesapları
   // yazma, rolleri yaz" — Main, 2. Main, Harcayıcı, Side, Turnuva, Dummy…); null = every role. The old
   // per-account choice (work / listers) is still read when no role choice was saved.
-  _workIds() {
+  _workIds() { return this._workMaps().list; }
+  // worked out once while the accounts, profile, settings and choice stay the same (2026-12-16 profile:
+  // the scan asked it for each of ~1250 boards, each time going over 1146 accounts and their roles)
+  _workMaps() {
+    const rev = this.store.revision ? ['accounts', 'accountProfile', 'settings', 'scoutHunter'].map(k => this.store.revision(k)).join(':') : null;
+    if (rev && this._wm?.rev === rev) return this._wm;
     const d = this._data(); const all = this._accounts();
-    if (Array.isArray(d.workRoles)) return all.filter(a => d.workRoles.includes(this.roleOf(a.id)));
-    return Array.isArray(d.work) ? all.filter(a => d.work.includes(a.id)) : all;
+    const list = Array.isArray(d.workRoles) ? all.filter(a => d.workRoles.includes(this.roleOf(a.id)))
+      : Array.isArray(d.work) ? all.filter(a => d.work.includes(a.id)) : all;
+    const byUser = new Map();
+    for (const a of list) { const u = this._userId(a.id); if (u && !byUser.has(u)) byUser.set(u, a.id); }
+    this._wm = { rev, list, byUser };
+    return this._wm;
   }
   _listersChosen() { const d = this._data(); return Array.isArray(d.listerRoles) || Array.isArray(d.listers); }
   _canList(id) {

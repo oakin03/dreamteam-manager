@@ -42,6 +42,7 @@ const RENDERER = [
   'cards.html',
   'src/renderer/cards-main.jsx',
   'src/renderer/CardsApp.jsx',
+  'src/renderer/state-patch.mjs',
   'src/renderer/styles.css',
   'src/renderer/i18n-fil.js',
   'src/renderer/i18n/fil.json',

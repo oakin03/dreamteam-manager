@@ -1,6 +1,7 @@
-import React, { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { filterTradingRows, hasTradingSortData, sortTradingRows } from './trading-sort.mjs'; // @strip(match)
 import { legacyTr } from './legacy-messages.mjs';
+import { takeState, resetState } from './state-patch.mjs';
 import TournamentLevelTab from './components/TournamentLevelTab'; // @strip(basic)
 import TournamentLiveTab from './components/TournamentLiveTab'; // @strip(basic)
 import OtsTab from './components/OtsTab'; // @strip(basic)
@@ -2437,10 +2438,13 @@ const ListingRow=React.memo(function ListingRow({r,ed,busy,actionable,edit,t}){c
 function ListingTable({ t, title, status, rows, edits, edit, busy, actionable, playerIndex }) {
   const [filters,setFilters]=useState(LISTING_FILTERS);
   const [sort,setSort]=useState({key:'price',dir:'asc'});
-  const accounts=byAccountOrder([...new Map(rows.map(r=>[r.accountId,r.accountName])).entries()].map(([id,name])=>({id,name}))).map(a=>[a.id,a.name]);
-  const grades=[...new Set(rows.map(r=>r.grade).filter(Boolean))].sort((a,b)=>gradeRank(b)-gradeRank(a));
+  const accounts=useMemo(()=>byAccountOrder([...new Map(rows.map(r=>[r.accountId,r.accountName])).entries()].map(([id,name])=>({id,name}))).map(a=>[a.id,a.name]),[rows]);
+  const grades=useMemo(()=>[...new Set(rows.map(r=>r.grade).filter(Boolean))].sort((a,b)=>gradeRank(b)-gradeRank(a)),[rows]);
   const terms=nameTerms(filters.name);
-  const view=useMemo(()=>sortTradingRows(rows.map(r=>({...r,kind:listingKindOf(r),value:playerIndex?.get(r.playerId)?.value??null})).filter(r=>(!filters.accountIds.length||filters.accountIds.includes(r.accountId))&&(!terms.length||terms.some(q=>String(r.name).toLowerCase().includes(q)))&&(!filters.grades.length||filters.grades.includes(r.grade))&&(!filters.currency||r.currency===filters.currency)&&(!filters.kind||listingKindOf(r)===filters.kind)&&inRange(r.price,filters.priceMin,filters.priceMax)&&inRange(r.salary,filters.salaryMin,filters.salaryMax)),sort),[rows,filters,sort]);
+  // the shown row keeps its object while the row, its kind and value stay the same (memoised ListingRow)
+  const shown=useRef(new WeakMap());
+  const showRow=r=>{const kind=listingKindOf(r);const value=playerIndex?.get(r.playerId)?.value??null;let x=shown.current.get(r);if(!x||x.kind!==kind||x.value!==value){x={...r,kind,value};shown.current.set(r,x)}return x};
+  const view=useMemo(()=>sortTradingRows(rows.map(showRow).filter(r=>(!filters.accountIds.length||filters.accountIds.includes(r.accountId))&&(!terms.length||terms.some(q=>String(r.name).toLowerCase().includes(q)))&&(!filters.grades.length||filters.grades.includes(r.grade))&&(!filters.currency||r.currency===filters.currency)&&(!filters.kind||listingKindOf(r)===filters.kind)&&inRange(r.price,filters.priceMin,filters.priceMax)&&inRange(r.salary,filters.salaryMin,filters.salaryMax)),sort),[rows,filters,sort,playerIndex]);
   // grouped by account name prefix (user 2026-11-25: every table groups); the sort works inside a group
   const accGroups=useMemo(()=>groupAccounts(accounts.map(([id,name])=>({id,name}))),[rows]);
   const sortBy=key=>setSort(s=>({key,dir:s.key===key&&s.dir==='asc'?'desc':'asc'}));
@@ -2492,7 +2496,8 @@ function Market({ state, t, refresh, toast }) {
   const mkGroupRows=useGroupedRows('market');
   const run=async fn=>{try{await fn();await refresh()}catch(e){toast(e.message,'error')}};
   const runFor=(fn,ids=valid)=>run(async()=>{await api.settings.update({marketAccountIds:valid});await fn(ids)});
-  const nameOf=id=>state.accounts.find(a=>a.id===id)?.name||id;
+  const nameById=useMemo(()=>new Map(state.accounts.map(a=>[a.id,a.name])),[state.accounts]);
+  const nameOf=id=>nameById.get(id)||id;
   const playerIndex=useMemo(()=>new Map((state.players?.players||[]).map(p=>[p.id,p])),[state.players]);
   // Accounts whose last scan found sales: claim only these, no rescan of the others.
   const soldIds=state.accounts.filter(a=>accStates[a.id]?.counts?.sold>0).map(a=>a.id);
@@ -2500,12 +2505,15 @@ function Market({ state, t, refresh, toast }) {
 
   // Relist edits stay here until "List selected": ticketId -> {selected, price, currency}
   const [edits,setEdits]=useState({});
-  const edit=(row,patch)=>setEdits(e=>({...e,[row.ticketId]:{selected:false,price:row.price,currency:row.currency,...e[row.ticketId],...patch}}));
-  const withName=r=>({...r,accountName:nameOf(r.accountId)});
-  const relistRows=Object.values(relist.rows||{}).map(withName);
-  const listed=relistRows.filter(r=>r.status==='LISTED');
-  const expired=relistRows.filter(r=>r.status==='EXPIRED');
-  const sold=state.accounts.flatMap(a=>(accStates[a.id]?.sold||[]).map(withName));
+  const edit=useCallback((row,patch)=>setEdits(e=>({...e,[row.ticketId]:{selected:false,price:row.price,currency:row.currency,...e[row.ticketId],...patch}})),[]);
+  // a row keeps its object while it does not change (2026-12-16: 7000+ listings were all drawn again on
+  // every state, the Market page lagged more as the lists grew)
+  const named=useRef(new WeakMap());
+  const withName=r=>{const name=nameOf(r.accountId);let x=named.current.get(r);if(!x||x.accountName!==name){x={...r,accountName:name};named.current.set(r,x)}return x};
+  const relistRows=useMemo(()=>Object.values(relist.rows||{}).map(withName),[relist.rows,nameById]);
+  const listed=useMemo(()=>relistRows.filter(r=>r.status==='LISTED'),[relistRows]);
+  const expired=useMemo(()=>relistRows.filter(r=>r.status==='EXPIRED'),[relistRows]);
+  const sold=useMemo(()=>state.accounts.flatMap(a=>(accStates[a.id]?.sold||[]).map(withName)),[state.accounts,accStates,nameById]);
   const chosen=relistRows.filter(r=>edits[r.ticketId]?.selected&&RELIST_RETRYABLE.has(r.state));
   const badPrice=chosen.find(r=>!(Number(edits[r.ticketId]?.price)>=1));
   // How many accounts list at the same time; defaults to all accounts, the last value is kept.
@@ -2913,8 +2921,8 @@ export default function App(){
       requestAnimationFrame(()=>requestAnimationFrame(()=>{if(m.scrollTop===before)m.scrollTop=before+dy}))};
     document.addEventListener('wheel',onWheel,{passive:true});return()=>document.removeEventListener('wheel',onWheel)},[]);
   const hotkeyStatus=useRef(null); const hotkeyText=useRef(TEXT.en);
-  /* only the changed parts, merged like a pushed state (was a full ~25 MB bootstrap per click) */ const refresh=async()=>{const raw=await (api.refresh?api.refresh():api.bootstrap());const next=keepFresh(typeof raw==='string'?JSON.parse(raw):raw);setState(prev=>prev?({...prev,...next,cards:next.cards??prev.cards,trading:{...prev.trading,...next.trading}}):next)}; const toast=(message,type='info')=>{setToast({message,type});setTimeout(()=>setToast(null),3500)};
-  useEffect(()=>{let received=false;let active=true;/* Scrolling first (user 2026-11-18: the wheel was sometimes not taken): state comes up to 4 times a second and re-renders the page; while the wheel / a scrollbar moves, updates are merged and applied ~350 ms after the scroll stops, and every update renders as a transition React can interrupt for input. */let scrollAt=0;let held=null;let heldTimer=null;const mark=()=>{scrollAt=Date.now()};const merge=(a,b)=>a?{...a,...b,cards:b.cards??a.cards,trading:{...a.trading,...b.trading}}:b;let heldSeq={};const apply=next=>startTransition(()=>setState(prev=>({...prev,...next,cards:next.cards??prev.cards,trading:{...prev.trading,...next.trading}})));/* at most one render a second (2026-12-03: each state render of a 1146-row page blocked the mouse); updates in between are merged */let appliedAt=0;const flush=()=>{heldTimer=null;const wait=Math.max(350-(Date.now()-scrollAt),1000-(Date.now()-appliedAt));if(wait>0){heldTimer=setTimeout(flush,wait);return}const n=dropStale(held,heldSeq);held=null;heldSeq={};if(n){appliedAt=Date.now();apply(n)}};document.addEventListener('wheel',mark,{passive:true,capture:true});document.addEventListener('scroll',mark,{passive:true,capture:true});const off=api.onState(raw=>{const next=keepFresh(typeof raw==='string'?JSON.parse(raw):raw);received=true;hotkeyStatus.current=next.autoTrade?.runtime?.status;if(Date.now()-scrollAt<350||held||Date.now()-appliedAt<1000){held=merge(held,next);for(const k of Object.keys(next))heldSeq[k]=lastSeq.keys[k];if(!heldTimer)heldTimer=setTimeout(flush,Math.max(50,1000-(Date.now()-appliedAt)));return}appliedAt=Date.now();apply(next)});api.bootstrap().then(raw=>{const next=typeof raw==='string'?JSON.parse(raw):raw;if(active&&!received)setState(next)}).catch(e=>toast(e.message,'error'));
+  /* only the changed parts, merged like a pushed state (was a full ~25 MB bootstrap per click) */ const refresh=async()=>{const raw=await (api.refresh?api.refresh():api.bootstrap());const next=keepFresh(takeState(typeof raw==='string'?JSON.parse(raw):raw,api.resyncState));setState(prev=>prev?({...prev,...next,cards:next.cards??prev.cards,trading:{...prev.trading,...next.trading}}):next)}; const toast=(message,type='info')=>{setToast({message,type});setTimeout(()=>setToast(null),3500)};
+  useEffect(()=>{let received=false;let active=true;/* Scrolling first (user 2026-11-18: the wheel was sometimes not taken): state comes up to 4 times a second and re-renders the page; while the wheel / a scrollbar moves, updates are merged and applied ~350 ms after the scroll stops, and every update renders as a transition React can interrupt for input. */let scrollAt=0;let held=null;let heldTimer=null;const mark=()=>{scrollAt=Date.now()};const merge=(a,b)=>a?{...a,...b,cards:b.cards??a.cards,trading:{...a.trading,...b.trading}}:b;let heldSeq={};const apply=next=>startTransition(()=>setState(prev=>({...prev,...next,cards:next.cards??prev.cards,trading:{...prev.trading,...next.trading}})));/* at most one render a second (2026-12-03: each state render of a 1146-row page blocked the mouse); updates in between are merged */let appliedAt=0;const flush=()=>{heldTimer=null;const wait=Math.max(350-(Date.now()-scrollAt),1000-(Date.now()-appliedAt));if(wait>0){heldTimer=setTimeout(flush,wait);return}const n=dropStale(held,heldSeq);held=null;heldSeq={};if(n){appliedAt=Date.now();apply(n)}};document.addEventListener('wheel',mark,{passive:true,capture:true});document.addEventListener('scroll',mark,{passive:true,capture:true});const off=api.onState(raw=>{const next=keepFresh(takeState(typeof raw==='string'?JSON.parse(raw):raw,api.resyncState));received=true;hotkeyStatus.current=next.autoTrade?.runtime?.status;if(Date.now()-scrollAt<350||held||Date.now()-appliedAt<1000){held=merge(held,next);for(const k of Object.keys(next))heldSeq[k]=lastSeq.keys[k];if(!heldTimer)heldTimer=setTimeout(flush,Math.max(50,1000-(Date.now()-appliedAt)));return}appliedAt=Date.now();apply(next)});api.bootstrap().then(raw=>{const next=typeof raw==='string'?JSON.parse(raw):raw;if(active&&!received)setState(resetState(next))}).catch(e=>toast(e.message,'error'));
 const offHotkey=api.onAutoTradeHotkey?.(action=>{if(action==='pause'){if(window.confirm(hotkeyText.current.confirmHotkeyPause)){api.autoTrade[hotkeyStatus.current==='paused'?'resume':'pause']().catch(e=>toast(e.message,'error'))}}else if(action==='stop'&&window.confirm(hotkeyText.current.confirmHotkeyStop)){api.autoTrade.stop().catch(e=>toast(e.message,'error'))}}); // @strip(match)
 //@only(match) const offHotkey=null;
 return()=>{active=false;off?.();offHotkey?.();clearTimeout(heldTimer);document.removeEventListener('wheel',mark,{capture:true});document.removeEventListener('scroll',mark,{capture:true})}},[]);

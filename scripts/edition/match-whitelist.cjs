@@ -32,7 +32,7 @@ const MAIN = [
     'daily-routine-service', 'daily-slot-service', 'daily-summary', 'data-cleanup', 'friend-network', 'game-events', 'game-health',
     'game-sessions', 'game-socket', 'customer-guard', 'goup-service', 'http-login', 'injury-guard', 'injury-service', 'license', 'market-pages', 'market-service', 'match-control',
     'match-start-gate', 'office-service', 'ots-service', 'owned-swap', 'buy-service', 'end-time', 'equipment-service',
-    'page-scripts', 'card-sheets', 'pk-gate', 'players-service', 'scout-hunter', 'scout-service', 'skills-service', 'trade-game-client', 'trade-pricing', 'trade-rules', 'prop-service', 'proving-service', 'pvp-service', 'quiz-service', 'run-summary', 'scheduler',
+    'page-scripts', 'card-sheets', 'state-diff', 'pk-gate', 'players-service', 'scout-hunter', 'scout-service', 'skills-service', 'trade-game-client', 'trade-pricing', 'trade-rules', 'prop-service', 'proving-service', 'pvp-service', 'quiz-service', 'run-summary', 'scheduler',
     'secret-arena-service', 'signup-service', 'sio', 'store', 'synthesis-rules', 'synthesis-service', 'task-engine', 'task-registry',
     'tournament-level-service', 'tournament-live', 'tournament-service', 'tower-service', 'wide'].map(S)
 ];
@@ -52,6 +52,7 @@ const RENDERER = [
   'src/renderer/i18n-fil.js',
   'src/renderer/i18n/fil.json',
   'src/renderer/legacy-messages.mjs',
+  'src/renderer/state-patch.mjs',
   'src/shared/features.json',
   ...['AccountAvatar.jsx', 'AccountGroups.jsx', 'AccountRoles.jsx', 'AccountsOpen.jsx', 'ActivateTab.jsx', 'AutoPlayStopBar.jsx', 'AutoPlayPkTab.jsx',
     'BagInjury.jsx', 'CardsPage.jsx', 'CardsBook.jsx', 'DailyPage.jsx', 'DailySummary.jsx', 'GuidePage.jsx', 'HomePage.jsx', 'InjuryMark.jsx', 'PvpPage.jsx',

@@ -3,6 +3,7 @@
 // Activity. Light theme always; the language follows the system (tr / fil / else en), like the full
 // app does when no language is chosen.
 import React, { useEffect, useState } from 'react';
+import { takeState, resetState } from './state-patch.mjs';
 import CardsPage from './components/CardsPage';
 import { Modal } from './components/ui';
 import { setAccountOrder } from './components/AccountGroups';
@@ -62,11 +63,11 @@ export default function CardsApp() {
   const [toastState, setToast] = useState(null);
   const [accountsOpen, setAccountsOpen] = useState(false);
   const parse = raw => (typeof raw === 'string' ? JSON.parse(raw) : raw);
-  const refresh = async () => { const next = parse(await api.refresh()); setState(prev => ({ ...prev, ...next })); };
+  const refresh = async () => { const next = takeState(parse(await api.refresh()), api.resyncState); setState(prev => ({ ...prev, ...next })); };
   const toast = (message, type = 'info') => { setToast({ message, type }); setTimeout(() => setToast(null), 3500); };
   useEffect(() => {
-    const off = api.onState(raw => { const next = parse(raw); setState(prev => ({ ...prev, ...next })); });
-    api.bootstrap().then(raw => setState(prev => ({ ...prev, ...parse(raw) }))).catch(() => {});
+    const off = api.onState(raw => { const next = takeState(parse(raw), api.resyncState); delete next.__seq; setState(prev => ({ ...prev, ...next })); });
+    api.bootstrap().then(raw => setState(prev => ({ ...prev, ...resetState(parse(raw)) }))).catch(() => {});
     return off;
   }, []);
   setAccountOrder(state.accounts);

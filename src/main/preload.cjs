@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('dreamteam', {
   bootstrap: () => ipcRenderer.invoke('app:bootstrap'),
   refresh: () => ipcRenderer.invoke('app:refresh'),
+  resyncState: (keys) => ipcRenderer.send('app:state-resync', keys),
   onState: (callback) => {
     // the ack comes after the page has handled it (React draws in the task before), so
     // the next state is sent only when the page is ready for it

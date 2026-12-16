@@ -58,13 +58,21 @@ function ensureLockedRoles() {
   if (add.length) store.saveSettings({ ...settings, accountRoleDefs: [...defs, ...add] });
 }
 // the account's role as the Accounts page shows it: Main, 2. Main, its own role, or Side
+// worked out once per change of the accounts / profile / settings (2026-12-16 profile: each call searched
+// the 1146 accounts, called per account by Scout Avcısı's scan → ~1.3 M steps every 10 s)
+let roleCache = { key: null, roles: null };
 function accountRoleOf(id) {
-  const prof = store.getAccountProfile?.() || {};
-  if (prof.realMainAccountId === id) return 'main';
-  if (prof.secondMainId === id) return 'main2';
-  const role = store.getAccounts().find(a => a.id === id)?.role;
-  const defs = store.getSettings()?.accountRoleDefs;
-  return role && (!Array.isArray(defs) || defs.some(d => d.id === role)) ? role : 'side';
+  const key = `${store.revision('accounts')}:${store.revision('accountProfile')}:${store.revision('settings')}`;
+  if (roleCache.key !== key) {
+    const prof = store.getAccountProfile?.() || {};
+    const defs = store.getSettings()?.accountRoleDefs;
+    const roles = new Map();
+    for (const a of store.getAccounts()) roles.set(a.id, a.role && (!Array.isArray(defs) || defs.some(d => d.id === a.role)) ? a.role : 'side');
+    if (prof.secondMainId) roles.set(prof.secondMainId, 'main2');
+    if (prof.realMainAccountId) roles.set(prof.realMainAccountId, 'main');
+    roleCache = { key, roles };
+  }
+  return roleCache.roles.get(id) || 'side';
 }
 // (2026-12-14: the Dummy 25-at-once start is gone — Auto Play waits for its PK place without signing
 // in, so a start is quick for every account; one after another keeps the order of the line)
@@ -262,7 +270,11 @@ function bundledTasksDir() {
 function taskDir() { return path.join(dataDir, 'tasks'); }
 function sanitizeAccount(account) { if (!account) return null; const { passwordEncrypted, ...safe } = account; return safe; }
 
-function snapshot({ incremental = false } = {}) {
+function snapshot({ incremental = false, force = false } = {}) {
+  // a big part still in its gap is not even built (2026-12-16 profile: Market's 2.8 MB / 87 ms snapshot,
+  // daily slots, bag, profile… were built 4 times a second only to be held back)
+  const now = Date.now();
+  const lz = (key, fn) => (incremental && !force && inGap(key, now) ? STATE_SKIP : fn());
   const cardKey = [store.revision('cards'), store.revision('cardRoles'), store.revision('cardMetadata'), JSON.stringify(cards.runtime)].join(':');
   const scanning = ['starting', 'running'].includes(trading.runtime.status); // @strip(match)
   const tradeRowsChanged = lastTradeRows !== trading.rows; // the rows stay during a scan and change only when it ends // @strip(match)
@@ -275,51 +287,51 @@ function snapshot({ incremental = false } = {}) {
     schedules: store.getSchedules(), // @strip(basic)
     settings: store.getSettings(),
     runtime: engine.states(),
-    accountProfile: accountProfile.snapshot(),
+    accountProfile: lz('accountProfile', () => accountProfile.snapshot()),
     scout: scout.snapshot(),
-    market: market?.snapshot() || {}, // @strip(match)
+    market: lz('market', () => market?.snapshot() || {}), // @strip(match)
     // @strip-begin(match)
     trading: {
       runtime: trading.snapshot()
     },
     // @strip-end
-    rewards: dailyRewards?.snapshot() || {},
-    tournament: tournament?.snapshot() || { runtime: { status: 'idle' }, accounts: {}, events: [] },
+    rewards: lz('rewards', () => dailyRewards?.snapshot() || {}),
+    tournament: lz('tournament', () => tournament?.snapshot() || { runtime: { status: 'idle' }, accounts: {}, events: [] }),
     tournamentLevel: tournamentLevel?.snapshot() || null, // @strip(basic)
-    bag: bag?.snapshot() || null, // @strip(match)
-    labor: labor?.snapshot() || null, // @strip(match)
-    injuryGuard: injuryGuard?.snapshot() || null,
+    bag: lz('bag', () => bag?.snapshot() || null), // @strip(match)
+    labor: lz('labor', () => labor?.snapshot() || null), // @strip(match)
+    injuryGuard: lz('injuryGuard', () => injuryGuard?.snapshot() || null),
     injuryViewer: injuryViewerState(),
-    hunter: hunter?.snapshot() || null, // @strip(basic)
+    hunter: lz('hunter', () => hunter?.snapshot() || null), // @strip(basic)
     rotation: matchControl?.snapshot() || null, // @strip(basic)
     tournamentLive: tournamentLive?.snapshot() || null, // @strip(basic)
     ots: ots?.snapshot() || null, // @strip(basic)
-    autoPlayPk: pkGate ? pkGate.snapshot() : null,
+    autoPlayPk: lz('autoPlayPk', () => pkGate ? pkGate.snapshot() : null),
     apBatch: startBatches.size ? [...startBatches].reduce((o, r) => ({ running: true, done: o.done + r.done, total: o.total + r.total, started: o.started + r.started }), { running: true, done: 0, total: 0, started: 0 }) : null,
-    dailyRoutine: dailyRoutine?.snapshot({ withTasks: false }) || { selected: [], accounts: {} },
-    dailyTasks: dailyRoutine?.tasksSnapshot?.() || {},
+    dailyRoutine: lz('dailyRoutine', () => dailyRoutine?.snapshot({ withTasks: false }) || { selected: [], accounts: {} }),
+    dailyTasks: lz('dailyTasks', () => dailyRoutine?.tasksSnapshot?.() || {}),
     customer: customerGuard.snapshot(), // @strip(pro,basic,match)
     customerCards: customerCards?.snapshot() || null, // @strip(pro,basic,match)
     pvp: pvp?.snapshot() || { running: false, run: null, lastReport: null },
     dailyBoss: dailyBoss?.snapshot() || { running: false, run: null, info: {}, bosses: [] },
     eliteAscent: eliteAscent?.snapshot() || { running: false, run: null, info: {} },
     office: office?.snapshot() || { info: {}, busy: [], auto: { coach: [], big3: {} } }, // @strip(match)
-    big3: big3?.snapshot() || null, // @strip(match)
+    big3: lz('big3', () => big3?.snapshot() || null), // @strip(match)
     magicTeam: magicTeam?.snapshot() || { running: false, run: null, info: {} },
     skills: skills?.snapshot() || { busy: [] },
     professional: professional?.snapshot() || { running: false, run: null, info: {} },
     secretArena: { ...(secretArena?.snapshot() || { running: false, run: null, info: {} }), config: secretArenaConfig() },
-    tkTransfer: tkTransfer?.snapshot() || { running: false, run: null, config: null, lastReport: null }, // @strip(match)
-    apkTransfer: apkTransfer?.snapshot() || { running: false, run: null, config: null, lastReport: null }, // @strip(match)
+    tkTransfer: lz('tkTransfer', () => tkTransfer?.snapshot() || { running: false, run: null, config: null, lastReport: null }), // @strip(match)
+    apkTransfer: lz('apkTransfer', () => apkTransfer?.snapshot() || { running: false, run: null, config: null, lastReport: null }), // @strip(match)
     goup: goup?.snapshot() || { running: false, run: null, points: {}, event: null, lastReport: null },
-    quiz: quiz?.snapshot() || { running: false, run: null, bankSize: 0, lastReport: null },
+    quiz: lz('quiz', () => quiz?.snapshot() || { running: false, run: null, bankSize: 0, lastReport: null }),
     cheer: cheer?.snapshot() || { busy: false, last: null },
-    dailySlot: dailySlot?.snapshot() || { running: false, rows: {}, lastRun: null },
+    dailySlot: lz('dailySlot', () => dailySlot?.snapshot() || { running: false, rows: {}, lastRun: null }),
     signup: signup?.snapshot() || { running: false, rows: [] }, // @strip(basic)
     chatFeed: gameEvents?.chatFeed() || [],
     social: social?.snapshot() || { badges: {}, totals: { requests: 0, unread: 0, mail: 0 } }, // @strip(match)
     chat: chat?.snapshot() || { running: false, run: null, limits: { minIntervalSec: 11, maxText: 50 }, lastReport: null },
-    tower: tower?.snapshot() || { running: false, run: null, lastReport: null },
+    tower: lz('tower', () => tower?.snapshot() || { running: false, run: null, lastReport: null }),
     gameHealth: gameHealth?.snapshot() || { down: false },
     maintenance: { mode: store?.getSettings?.()?.maintenanceStop || 'off', paused: maintenance.paused, backAt: maintenance.backAt },
     dataCleanup: dataCleanup?.snapshot() || null,
@@ -376,9 +388,9 @@ function sendState() {
   lastStateSentAt = Date.now();
   const force = Date.now() - stateForceAt < STATE_FORCE_MS;
   sentJsonParts.length = 0;
-  const state = onlyChanged(snapshot({ incremental: true }), { force });
-  // a big part held back: look at it again when its turn comes, even if nothing else changes
-  if (stateHeld.size && !stateRecheck) { stateRecheck = setTimeout(() => { stateRecheck = null; emitState(); }, BIG_STATE_GAP_MS); stateRecheck.unref?.(); }
+  const state = onlyChanged(snapshot({ incremental: true, force }), { force });
+  // a big part held back (or not built): look at it again when its turn comes, even if nothing else changes
+  if ((stateHeld.size || stateLazy.size) && !stateRecheck) { stateRecheck = setTimeout(() => { stateRecheck = null; emitState(); }, BIG_STATE_GAP_MS); stateRecheck.unref?.(); }
   if (!Object.keys(state).length) return; // nothing changed: no IPC, no page render
   stateInFlightAt = Date.now();
   // Sent as ONE JSON string built from the parts' JSON made for the comparison anyway (2026-12-03
@@ -406,13 +418,33 @@ function sendState() {
 // - parts with a cheap version (settings, accounts, schedules, Office) are compared by version;
 // - a part over BIG_STATE_BYTES is compared (and sent) at most every BIG_STATE_GAP_MS; the latest
 //   value is held meanwhile, and a user action (any IPC call) lets the next state send it at once.
+//
+// 2026-12-16 (lag + the page's memory growing to 2.6 GB over hours, 1146 accounts): 35 MB went to the
+// page every 15 s — the daily task lists of every account (1.6 MB) and Card Factory (600 KB) about once
+// a second, each parsed and drawn again by the page. Now a big plain object goes as a PATCH: only its
+// entries that changed (nested: a big entry is split again), {"__patch":1,"from":<seq of the value it
+// changes>,"set":{…},"del":[…]}; the page applies it to the value it has (state-patch.mjs) and asks for
+// the whole part again (app:state-resync) when it does not have that value. Unchanged entries keep
+// their objects on the page, so memoised rows are not drawn again. A part over 1 MB is looked at every
+// 3 s instead of every second.
 const lastSentJson = new Map();
+const lastSentTree = new Map();   // key -> { json, subs? } of the value last sent (for the patches)
+const lastSentSeq = new Map();    // key -> number of the message that carried it
 const lastSentVersion = new Map();
 const lastCheckedAt = new Map();
 const stateHeld = new Map();
+const stateLazy = new Set();      // big parts skipped in their gap (not built): looked at again after it
+const STATE_SKIP = Symbol('stateSkip');
 const BIG_STATE_BYTES = 100_000;
 const BIG_STATE_GAP_MS = 1000;
+const HUGE_STATE_BYTES = 1_000_000;
+const HUGE_STATE_GAP_MS = 3000;
+const NO_PATCH = new Set(['trading', 'cards']); // merged specially by the page
 const STATE_FORCE_MS = 1500;
+function bigGap(key) { return (lastSentJson.get(key)?.length || 0) > HUGE_STATE_BYTES ? HUGE_STATE_GAP_MS : BIG_STATE_GAP_MS; }
+function inGap(key, now) { return (lastSentJson.get(key)?.length || 0) > BIG_STATE_BYTES && now - (lastCheckedAt.get(key) || 0) < bigGap(key); }
+const { stateNode, statePatch } = require('./services/state-diff.cjs');
+function forgetSent(key) { lastSentJson.delete(key); lastSentTree.delete(key); lastSentSeq.delete(key); lastSentVersion.delete(key); lastCheckedAt.delete(key); }
 let stateForceAt = 0;
 let stateRecheck = null;
 const STATE_VERSIONS = {
@@ -424,25 +456,37 @@ const STATE_VERSIONS = {
   // the task lists change only with the saved routine data, not with each step of a run
   dailyTasks: () => `${store.revision('dailyRoutine')}:${dailyRoutine?.cycle?.() || ''}`
 };
-function resetStateDiff() { lastSentJson.clear(); lastSentVersion.clear(); lastCheckedAt.clear(); stateHeld.clear(); }
+function resetStateDiff() { lastSentJson.clear(); lastSentTree.clear(); lastSentSeq.clear(); lastSentVersion.clear(); lastCheckedAt.clear(); stateHeld.clear(); stateLazy.clear(); }
 function onlyChanged(state, { force = false } = {}) {
   const now = Date.now();
+  const seq = stateSeq + 1; // the number the message with these parts gets (sendState / app:refresh)
   for (const key of new Set([...Object.keys(state), ...stateHeld.keys()])) {
     let value = key in state ? state[key] : stateHeld.get(key);
     // trading carries its rows only when they changed: keep held rows under a newer runtime
     if (key === 'trading' && stateHeld.has(key) && key in state) value = { ...stateHeld.get(key), ...state[key] };
     delete state[key];
+    if (value === STATE_SKIP) { stateLazy.add(key); continue; }
+    stateLazy.delete(key);
     const version = STATE_VERSIONS[key]?.();
     if (version !== undefined && lastSentJson.has(key) && lastSentVersion.get(key) === version) { stateHeld.delete(key); continue; }
-    if (!force && (lastSentJson.get(key)?.length || 0) > BIG_STATE_BYTES && now - (lastCheckedAt.get(key) || 0) < BIG_STATE_GAP_MS) { stateHeld.set(key, value); continue; }
+    if (!force && inGap(key, now)) { stateHeld.set(key, value); continue; }
     stateHeld.delete(key);
     lastCheckedAt.set(key, now);
     if (version !== undefined) lastSentVersion.set(key, version);
     const json = JSON.stringify(value ?? null);
     if (lastSentJson.get(key) === json) continue;
+    const prev = lastSentTree.get(key);
+    const node = NO_PATCH.has(key) ? { json } : stateNode(value, json);
+    let out = json;
+    if (prev?.subs && node.subs && lastSentSeq.has(key)) {
+      const patch = statePatch(node, prev, lastSentSeq.get(key));
+      if (patch.length < json.length / 2) out = patch;
+    }
     lastSentJson.set(key, json);
+    lastSentTree.set(key, node);
+    lastSentSeq.set(key, seq);
     state[key] = value;
-    sentJsonParts.push(key, json);
+    sentJsonParts.push(key, out);
   }
   return state;
 }
@@ -1757,7 +1801,7 @@ function registerIpc() {
   // to be a full bootstrap (~25 MB with 1146 accounts) on almost every button click.
   ipcMain.handle('app:refresh', async () => {
     sentJsonParts.length = 0;
-    onlyChanged(snapshot({ incremental: true }), { force: true });
+    onlyChanged(snapshot({ incremental: true, force: true }), { force: true });
     const parts = [];
     for (let i = 0; i < sentJsonParts.length; i += 2) parts.push(`${JSON.stringify(sentJsonParts[i])}:${sentJsonParts[i + 1]}`);
     sentJsonParts.length = 0;
@@ -1765,6 +1809,12 @@ function registerIpc() {
     return `{${parts.join(',')}}`;
   });
   ipcMain.on('app:state-ack', onStateAck);
+  // the page got a patch for a value it does not have: those parts go whole with the next state
+  ipcMain.on('app:state-resync', (_event, keys) => {
+    for (const key of Array.isArray(keys) ? keys.slice(0, 200) : []) if (typeof key === 'string') forgetSent(key);
+    stateForceAt = Date.now();
+    emitState();
+  });
 
   ipcMain.handle('accounts:add', async (_event, payload) => addAccountRecord(payload));
   // @strip-begin(basic)
