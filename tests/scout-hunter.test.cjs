@@ -493,3 +493,50 @@ test('scout hunter: a secret signed is counted apart', async () => {
   assert.equal(w.bought, 1);
   assert.equal(w.secretBought, 1);
 });
+
+test('scout hunter: a signing lost on the connection is tried again when the board is read again (user 2026-12-16)', async () => {
+  const h = setup({ accounts: [{ id: 'A', level: 15 }, { id: 'B', level: 35 }, { id: 'M', level: 40 }], boards: { uA: [P('p1')] }, friends: { uB: ['uA'] }, funds: { A: 10, B: 1000 }, watch: [W('p1')] });
+  h.svc.retryMs = 0;
+  let fails = 1;
+  const real = h.svc.friendNet.signFrom;
+  h.svc.friendNet.signFrom = async (...a) => { if (fails-- > 0) throw new Error('No reply to signFriendFreeAgent.'); return real(...a); };
+  await h.svc.tick();
+  assert.equal(h.listed.length, 0, 'not signed the first time');
+  assert.deepEqual(h.data().warnings, [], 'no warning for a retry');
+  await h.svc.tick(); // the board is due again at once
+  clearInterval(h.svc.timer);
+  assert.deepEqual(h.signed, [['B', 'uA', 'p1']]);
+  assert.equal(h.listed.length, 1);
+  assert.equal(h.data().watch[0].bought, 1);
+});
+
+test('scout hunter: a refusal of the game is not tried again; a lost signing at most 3 times, then a warning', async () => {
+  const h = setup({ accounts: [{ id: 'A', level: 15 }, { id: 'B', level: 35 }, { id: 'M', level: 40 }], boards: { uA: [P('p1')] }, friends: { uB: ['uA'] }, funds: { A: 10, B: 1000 }, watch: [W('p1')] });
+  h.svc.retryMs = 0;
+  let tries = 0;
+  h.svc.friendNet.signFrom = async () => { tries++; throw new Error('Game socket disconnected.'); };
+  for (let i = 0; i < 6; i++) await h.svc.tick();
+  assert.equal(tries, 4, 'first try + 3 retries');
+  assert.equal(h.data().warnings.length, 1);
+  const h2 = setup({ accounts: [{ id: 'A', level: 15 }, { id: 'B', level: 35 }, { id: 'M', level: 40 }], boards: { uA: [P('p1')] }, friends: { uB: ['uA'] }, funds: { A: 10, B: 1000 }, watch: [W('p1')] });
+  h2.svc.retryMs = 0;
+  let t2 = 0;
+  h2.svc.friendNet.signFrom = async () => { t2++; return { success: false, message: 'This player has already been signed.' }; };
+  for (let i = 0; i < 3; i++) await h2.svc.tick();
+  clearInterval(h.svc.timer); clearInterval(h2.svc.timer);
+  assert.equal(t2, 1);
+});
+
+test('scout hunter: no answer to the signing but the player is on the buyer → it is listed, not tried again', async () => {
+  const h = setup({ accounts: [{ id: 'A', level: 15 }, { id: 'B', level: 35 }, { id: 'M', level: 40 }], boards: { uA: [P('p1')] }, friends: { uB: ['uA'] }, funds: { A: 10, B: 1000 }, watch: [W('p1')] });
+  h.svc.retryMs = 0;
+  let calls = 0;
+  h.svc.friendNet.signFrom = async () => { calls++; throw new Error('No reply to signFriendFreeAgent.'); };
+  h.svc._signedAnyway = async (buyer, pid) => buyer === 'B' && pid === 'p1';
+  await h.svc.tick();
+  await h.svc.tick();
+  clearInterval(h.svc.timer);
+  assert.equal(calls, 1);
+  assert.equal(h.listed.length, 1);
+  assert.equal(h.data().watch[0].bought, 1);
+});

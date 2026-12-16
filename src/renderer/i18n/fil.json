@@ -5016,5 +5016,7 @@
   "Several targets: the side accounts are split evenly by role among the targets; every target runs with its own count, one that ends or fails does not stop the others. The side accounts of a target that reaches its count go on at once for the targets still running. The price is for each target; the card count can be set per target below.": "Ilang target: hinahati nang pantay ayon sa role ang mga side account sa mga target; bawat target ay may sariling bilang, ang isang natapos o nag-error ay hindi humihinto sa iba. Ang mga side account ng target na naabot ang bilang nito ay agad na tutulong sa mga target na tumatakbo pa. Ang presyo ay para sa bawat target; ang bilang ng card ay maaaring itakda bawat target sa ibaba.",
   "Card count per target": "Bilang ng card bawat target",
   "A target left empty uses “How many players”.": "Ang target na walang laman ay gagamit ng “How many players”.",
-  "{name} reached its count · its side accounts went on for the others ({list})": "Naabot ng {name} ang bilang nito · ang mga side account nito ay tumuloy sa iba ({list})"
+  "{name} reached its count · its side accounts went on for the others ({list})": "Naabot ng {name} ang bilang nito · ang mga side account nito ay tumuloy sa iba ({list})",
+  "{n} signings tried again (connection)": "{n} pirma ang sinubukang muli (koneksyon)",
+  "{n} signed although the answer was lost": "{n} napirmahan kahit nawala ang sagot"
 }

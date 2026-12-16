@@ -15,7 +15,7 @@ const SUMMARY_MAP = {
   toSideFailed: { fail: p => p.error, who: p => p.player },
   ownedFailed: { fail: p => p.error, who: p => p.player },
   ownedRestoreFailed: { fail: p => p.error, who: p => p.player },
-  queued: 'waiting', ownedParked: 'parked',
+  queued: 'waiting', ownedParked: 'parked', retry: 'retried', signRecovered: 'recovered',
   waitRound: { add: 'signed', n: p => Number(p.signed) || 0 }
 };
 // only these are written as Activity lines; everything else (also warnings and errors of ONE player) is counted
@@ -57,6 +57,16 @@ const SUMMARY_EVERY_MS = 30 * 60 * 1000;
 // (Trade Center, same helper as Main -> side) to a lister, which lists it.
 // A secret player is recognised by its price (the value of the day names one player).
 const TICK_MS = 10 * 1000;
+// A signing that failed on the connection (no reply, socket closed, signed in elsewhere, "Free agent
+// list not found. Please refresh."…) is tried again (user 2026-12-16: "hatalar yüzünden alınmayan
+// oyunculara tekrar deneme"): the board is read again a few seconds later and the player, still there,
+// is signed — at most RETRY_MAX times for the same board. A refusal of the game (already signed, no
+// TK, a full roster…) is not tried again.
+const RETRY_MAX = 3;
+const RETRY_AFTER_MS = 4000;
+const TRANSIENT = /no reply|disconnect|timed out|timeout|signed in elsewhere|please refresh|not become ready|ECONN|socket hang up|network|joinedRoomData|tradeSelectionUpdate|not on Main/i;
+const isTransient = e => !/already been signed/i.test(String(e?.message || e || '')) && TRANSIENT.test(String(e?.message || e || ''));
+const TO_SIDE_TRIES = 3;
 const FRIENDS_TTL_MS = 10 * 60 * 1000;
 const BOARD_MAX_MS = 10 * 60 * 1000;
 const AFTER_RENEW_MS = 5 * 1000;
@@ -493,6 +503,9 @@ class ScoutHunter {
       }
     } catch (e) {
       this._log('warning', 'refreshFailed', { kind: 'item', error: e.message }, `Scout refresh failed · ${e.message}`, acc);
+      // the game may have renewed the board without answering: it is read at the next scan
+      const u = this._userId(acc);
+      if (u) this.boards.set(u, { ...(this.boards.get(u) || {}), nextAt: this.now() });
     } finally {
       this.ownInfo.set(acc, info);
       if (reg?.own) { try { reg.gs.close(); } catch {} }
@@ -699,10 +712,32 @@ class ScoutHunter {
       try { await this._buyAndList(f, buyer, via, ownerAcc, price, { swap }); }
       catch (error) {
         if (error.windowClosed) { this._queueWait(f, buyer, this.now() + error.windowClosed + 3000, (f.tries || 0) + 1); return; }
+        if (error.transient && this._retryLater(f, key, error)) return;
         throw error;
       } finally { this.statCache?.delete(buyer); }
     });
   }
+  // a signing that failed on the connection: the board is read again soon and the player signed then
+  _retryLater(f, key, error) {
+    this.retries ||= new Map();
+    if (this.retries.size > 5000) this.retries.clear();
+    const n = (this.retries.get(key) || 0) + 1;
+    if (n > RETRY_MAX) return false;
+    this.retries.set(key, n);
+    this.seen.delete(key);
+    const at = this.now() + (this.retryMs ?? RETRY_AFTER_MS);
+    const b = this.boards.get(f.ownerUser);
+    if (b) b.nextAt = Math.min(b.nextAt || at, at); else this.boards.set(f.ownerUser, { nextAt: at, readAt: 0, renew: f.renew });
+    this._log('info', 'retry', { player: f.agent.name, n, error: String(error?.message || error).slice(0, 120) }, `${f.agent.name}: signing failed (${String(error?.message || error).slice(0, 120)}) · tried again (${n}/${RETRY_MAX})`);
+    return true;
+  }
+  // after a lost answer: the player may be on the buyer already (the game signed it)
+  async _signedAnyway(buyer, playerId) {
+    this.statCache?.delete(buyer);
+    const st = (await this._stats([buyer]).catch(() => null))?.get(buyer);
+    return Boolean(st?.ids?.has(playerId));
+  }
+
   // the signings of one account one after the other
   _buyerTurn(id, fn) {
     this._buyerLocks ||= new Map();
@@ -837,16 +872,32 @@ class ScoutHunter {
         parked = prep.record;
         this._log('info', 'ownedParked', { player: f.agent.name, buyer: this._name(buyer) }, `${f.agent.name} is in every fitting roster · ${this._name(buyer)} parked its own copy to sign the new one`, buyer);
       }
-      if (via === 'own') {
-        reg = await this._reg(buyer);
-        r = await reg.gs.ack('signFreeAgent', { userId: reg.userId, playerId: signId }, { timeoutMs: READ_TIMEOUT_MS });
-      } else {
-        r = await this.friendNet.signFrom(buyer, f.ownerUser, signId);
+      let lost = null;
+      try {
+        if (via === 'own') {
+          reg = await this._reg(buyer);
+          r = await reg.gs.ack('signFreeAgent', { userId: reg.userId, playerId: signId }, { timeoutMs: READ_TIMEOUT_MS });
+        } else {
+          r = await this.friendNet.signFrom(buyer, f.ownerUser, signId);
+        }
+      } catch (error) {
+        if (!isTransient(error)) throw error;
+        lost = error;
       }
-      if (!r?.success) {
+      if (!lost && !r?.success) {
         const closed = via === 'friend' && windowRefusal(r);
         if (closed) throw Object.assign(new Error(r?.message || 'friend Scout window closed'), { windowClosed: closed.opensInMs });
-        throw new Error(r?.message || r?.error || 'the game refused the signing');
+        const msg = r?.message || r?.error || 'the game refused the signing';
+        if (!isTransient(msg)) throw new Error(msg);
+        lost = new Error(msg);
+      }
+      if (lost) {
+        // the answer was lost: signed anyway → go on with it; otherwise try again a little later
+        if (!(await this._signedAnyway(buyer, f.agent.id))) throw Object.assign(lost, { transient: true });
+        r = { success: true };
+        if (reg?.own) { try { reg.gs.close(); } catch {} }
+        reg = null;
+        this._log('info', 'signRecovered', { player: f.agent.name, error: lost.message }, `${f.agent.name}: no answer to the signing (${lost.message}) but it is on ${this._name(buyer)} · it goes on`, buyer);
       }
       const realId = r.revealedPlayer?.id || f.agent.id;
       const discounted = Boolean(r.salaryCut);
@@ -869,7 +920,15 @@ class ScoutHunter {
       if (mustHand || (buyer === this._mainId() && this._data().mainToSide)) {
         if (reg?.own) { try { reg.gs.close(); } catch {} }
         reg = null;
-        const side = await this._toSide(buyer, player).catch(e => { this._log('warning', 'toSideFailed', { player: player.name, error: e.message }, mustHand ? `${player.name} could not be given to a listing account: ${e.message}` : `${player.name} could not be given to a side account: ${e.message} · Main lists it`, buyer); return null; });
+        // a trade that failed on the connection is tried again (2026-12: "No joinedRoomData", "the player
+        // is not on Main" right after the signing, socket closed)
+        let side = null, lastErr = null;
+        for (let attempt = 1; attempt <= TO_SIDE_TRIES && !side; attempt++) {
+          side = await this._toSide(buyer, player).catch(e => { lastErr = e; return null; });
+          if (side || !isTransient(lastErr) || attempt === TO_SIDE_TRIES) break;
+          await sleepMs((this.retryMs ?? RETRY_AFTER_MS) * attempt);
+        }
+        if (!side && lastErr) this._log('warning', 'toSideFailed', { player: player.name, error: lastErr.message }, mustHand ? `${player.name} could not be given to a listing account: ${lastErr.message}` : `${player.name} could not be given to a side account: ${lastErr.message} · Main lists it`, buyer);
         if (side) seller = side;
         else if (mustHand) throw new Error(`${player.name} was signed by ${this._name(buyer)} but no listing account could take it (it stays on ${this._name(buyer)})`);
       }

@@ -16,6 +16,7 @@ const LABELS_EN = {
   opened: '{n} accounts opened', traded: '{n} traded', callbacks: '{n} Scout callbacks', turns: '{n} account turns',
   tempFriends: '{n} temporary friendships', cardsMade: '{n} cards made', shuffled: '{n} skill shuffles', learned: '{n} skills learned',
   rounds: '{n} rounds', cheers: '{n} cheers sent', cardsOpened: '{n} cards opened', itemsUsed: '{n} items used', toSpender: '{n} sent to a spender',
+  retried: '{n} signings tried again (connection)', recovered: '{n} signed although the answer was lost',
   parked: '{n} own copies parked', restored: '{n} restored', fillerTaken: '{n} fillers taken', healedLineups: '{n} lineups cleared of injured',
   injBlocked: '{n} accounts blocked by injuries', kicked: '{n} sessions taken over', tourWon: '{n} tournament matches won', tourLost: '{n} tournament matches lost',
   stoneShort: '{n} jobs went on until the stones ran out', towerGivenUp: '{n} towers given up after losses in a row',
