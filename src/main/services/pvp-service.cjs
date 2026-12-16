@@ -2,6 +2,8 @@ const { GameSocket } = require('./game-socket.cjs');
 const { handleInjury, InjuredError } = require('./injury-guard.cjs');
 const { WIDE, eachAtOnce, eachWithSocket, eachStaggered } = require('./wide.cjs');
 const { isNetError } = require('./game-health.cjs');
+const { PairPlay, pvpRatings } = require('./pair-play.cjs');
+const oppOf = (m, userId) => { if (!m) return null; const h = m.host?.id || m.host?.userId || m.host; const o = m.opponent?.id || m.opponent?.userId || m.opponent; return h === userId ? (o || null) : (h || null); };
 
 // PVP Arena over the game's sockets (captured 2026-10-22):
 //   /socket/            getPvpArenaStatus {}          -> pvpArenaStatus {success, isActive, nextSession: null | 'morning' | 'evening'}
@@ -50,8 +52,11 @@ function sleep(ms, signal) {
 class InactiveError extends Error {}
 
 class PvpService {
-  constructor({ store, activity, sessions, onChanged, createSocket, gameHealth = null, now = () => Date.now(), timing = {} }) {
+  constructor({ store, activity, sessions, onChanged, createSocket, gameHealth = null, now = () => Date.now(), timing = {}, roleOf = null, pauseAccounts = null, pairTiming = {} }) {
     this.store = store;
+    this.roleOf = roleOf;
+    this.pauseAccounts = pauseAccounts;
+    this.pairTiming = pairTiming;
     this.gameHealth = gameHealth;
     this.activity = activity;
     this.sessions = sessions;
@@ -125,16 +130,30 @@ class PvpService {
     this.controller = controller;
     const ids = accountIds.filter(id => this.store.getAccounts().some(a => a.id === id));
     this.run = { startedAt: new Date(this.now()).toISOString(), source, accounts: {} };
-    for (const id of ids) this.run.accounts[id] = { accountId: id, name: this._name(id), status: 'queued', played: 0, attemptsStart: null, attemptsLeft: null, reason: null, message: '' };
+    for (const id of ids) this.run.accounts[id] = { accountId: id, name: this._name(id), status: 'queued', played: 0, attemptsStart: null, attemptsLeft: null, reason: null, message: '', own: 0 };
     this._log(null, 'info', 'pvp.start', { count: ids.length }, `PVP started · ${ids.length} account(s)`);
     this.onChanged();
+    // our main accounts meet our Dummies / Harcayıcı without alliance (pair-play.cjs)
+    this.pair = new PairPlay({
+      kind: 'pvp', store: this.store, sessions: this.sessions, createSocket: this.createSocket, roleOf: this.roleOf, pauseAccounts: this.pauseAccounts, now: this.now, timing: this.pairTiming,
+      log: (level, code, params, message) => this._log(null, level, code, params, message),
+      rating: (list, signal) => pvpRatings(list, { store: this.store, createSocket: this.createSocket, signal }),
+      ops: {
+        find: (sim, userId) => sim.ack('findPvpMatch', { userId }, { timeoutMs: 20000 }),
+        cancel: (sim, userId) => sim.ack('cancelPvpSearch', { userId }, { timeoutMs: 10000 }),
+        state: async (sim, userId) => { const m = (await sim.ack('getUserPVPMatch', { userId }, { timeoutMs: 10000 }))?.match || null; return { status: m?.status || null, opponent: oppOf(m, userId) }; }
+      }
+    });
     try {
+      await this.pair.prepare(ids, controller.signal).catch(error => { if (error?.name === 'AbortError') throw error; });
       // at most WIDE (200) accounts STARTING at once: the next 200 start as soon as these have
       // their first match, not when their whole run is over (user 2026-11-25 → 11-27)
       this._started = new Map();
-      await eachStaggered(ids, (id, _i, started) => { this._started.set(id, started); return this._account(id, controller.signal).finally(() => onAccountDone?.(id)); }, WIDE);
+      await eachStaggered(ids, (id, _i, started) => { this._started.set(id, started); return this._account(id, controller.signal).finally(() => { this.pair?.mainDone(id); onAccountDone?.(id); }); }, WIDE);
     } finally {
       signal?.removeEventListener('abort', onAbort);
+      await this.pair?.finish().catch(() => {});
+      this.pair = null;
       const report = this._report(controller.signal.aborted);
       this.store.savePvpReport?.(report);
       this._closeShared();
@@ -285,6 +304,11 @@ class PvpService {
     let sim = null;
     let retry = false;
     try {
+      // a partner held back for the main accounts plays its own matches after them
+      if (this.pair?.isHeld(id)) {
+        this._row(id, { status: 'pairHold' });
+        await Promise.race([this.pair.mainsDone, new Promise((_, reject) => signal.addEventListener('abort', () => reject(abortError()), { once: true }))]);
+      }
       if (this.gameHealth?.isDown()) { this._row(id, { status: 'waitingGame' }); await this.gameHealth.waitUp(signal); }
       let userId = this._userId(id);
       if (!userId) { this._row(id, { status: 'login' }); userId = (await this.sessions.get(account, { owner: 'pvp' })).userId; }
@@ -308,7 +332,12 @@ class PvpService {
           sim = await GameSocket.open({ createSocket: this.createSocket, path: SIM_PATH, cookie: session.cookieHeader, signal });
         }
         this._row(id, { status: 'finding', message: '' });
-        const r = await sim.ack('findPvpMatch', { userId }, { signal, timeoutMs: 20000 });
+        // a main account: one of our weak accounts enters the queue just before it
+        const pair = await this.pair?.before(id, signal);
+        if (pair) this._row(id, { message: 'pairing' });
+        const r = await sim.ack('findPvpMatch', { userId }, { signal, timeoutMs: 20000 }).catch(async error => { await this.pair?.abandon(pair); throw error; });
+        if (pair && !r?.success) await this.pair.abandon(pair);
+        else if (pair) { const met = await this.pair.after(pair, sim, userId, signal); if (met === 'ours') this._row(id, { own: (this.run.accounts[id].own || 0) + 1 }); }
         if (!r?.success) {
           const msg = String(r?.message || r?.error || 'refused');
           if (/attempt|limit|no more|remaining/i.test(msg)) { left = 0; break; }

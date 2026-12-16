@@ -1600,8 +1600,8 @@ function initServices() {
   const pausedAtBoot = restoreGlobalPause();
   setTimeout(() => { if (!globalPause) hunter.resumeIfRunning(); }, 15000).unref?.(); // @strip(basic)
   if (pausedAtBoot) activity.add({ level: 'warning', accountId: null, accountName: '', taskName: 'Automations', code: 'gp.stillPaused', params: {}, message: 'All automations are still stopped (stopped before the app was closed)' });
-  pvp = new PvpService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
-  goup = new GoUpService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
+  pvp = new PvpService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState, roleOf: accountRoleOf, pauseAccounts: ids => pauseTasksFor(ids, 'PVP', 'pvp') });
+  goup = new GoUpService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState, roleOf: accountRoleOf, pauseAccounts: ids => pauseTasksFor(ids, 'Go-up', 'gu') });
   dailyBoss = new DailyBossService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
   eliteAscent = new EliteAscentService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
   office = new OfficeService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState }); // @strip(match)

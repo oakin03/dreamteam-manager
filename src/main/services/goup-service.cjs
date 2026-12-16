@@ -2,6 +2,8 @@ const { GameSocket } = require('./game-socket.cjs');
 const { handleInjury, InjuredError } = require('./injury-guard.cjs');
 const { WIDE, eachAtOnce, eachStaggered, AckPool } = require('./wide.cjs');
 const { isNetError } = require('./game-health.cjs');
+const { PairPlay, goupRatings } = require('./pair-play.cjs');
+const oppOf = (m, userId) => { if (!m) return null; const h = m.host?.id || m.host?.userId || m.host; const o = m.opponent?.id || m.opponent?.userId || m.opponent; return h === userId ? (o || null) : (h || null); };
 
 // Go-up over the game's sockets (read from the game client 2026-10-23):
 //   /socket/            getGoUpData {userId} (ack) -> {success, data: {goUpValue (this season),
@@ -72,8 +74,8 @@ function pointsOf(data) {
 }
 
 class GoUpService {
-  constructor({ store, activity, sessions, onChanged, createSocket, gameHealth = null, now = () => Date.now(), timing = {} }) {
-    Object.assign(this, { store, activity, sessions, createSocket, gameHealth, now });
+  constructor({ store, activity, sessions, onChanged, createSocket, gameHealth = null, now = () => Date.now(), timing = {}, roleOf = null, pauseAccounts = null, pairTiming = {} }) {
+    Object.assign(this, { store, activity, sessions, createSocket, gameHealth, now, roleOf, pauseAccounts, pairTiming });
     this.onChanged = onChanged || (() => {});
     this.timing = {
       pollMs: POLL_MS, playPollMs: timing.pollMs ?? PLAY_POLL_MS, appearGraceMs: APPEAR_GRACE_MS, matchMaxMs: MATCH_MAX_MS,
@@ -200,7 +202,7 @@ class GoUpService {
     const gap = feed ? 0 : (mode === 'staggered' ? Math.max(0, Number(gapSec) || 0) : 0);
     this.run = { startedAt: new Date(this.now()).toISOString(), source, mode: gap ? 'staggered' : 'parallel', gapSec: gap, accounts: {} };
     this._initRow = (id, i = 0) => {
-      this.run.accounts[id] = { accountId: id, name: this._name(id), status: 'queued', played: 0, lastDiff: null, attemptsLeft: null, startAt: gap ? new Date(this.now() + i * gap * 1000).toISOString() : null, queuedAt: null, matchStartedAt: null, seasonStart: null, totalStart: null, season: null, total: null, tier: null, reason: null };
+      this.run.accounts[id] = { accountId: id, name: this._name(id), status: 'queued', played: 0, lastDiff: null, attemptsLeft: null, startAt: gap ? new Date(this.now() + i * gap * 1000).toISOString() : null, queuedAt: null, matchStartedAt: null, seasonStart: null, totalStart: null, season: null, total: null, tier: null, reason: null, own: 0 };
     };
     ids.forEach((id, i) => this._initRow(id, i));
     this._feed = feed;
@@ -209,8 +211,21 @@ class GoUpService {
     // an account the game kept silent on is tried once more at the end of the run; until then
     // it is not handed on (Toplu Başlat: its next system waits for it, no two modes at once)
     const later = [];
-    const settle = id => { if (this.run.accounts[id]?.retryLater) later.push(id); else onAccountDone?.(id); };
+    const settle = id => { if (this.run.accounts[id]?.retryLater) later.push(id); else { this.pair?.mainDone(id); onAccountDone?.(id); } };
+    // our main accounts meet our Dummies / Harcayıcı without alliance of their league (pair-play.cjs)
+    this.pair = new PairPlay({
+      kind: 'goup', store: this.store, sessions: this.sessions, createSocket: this.createSocket, roleOf: this.roleOf, pauseAccounts: this.pauseAccounts, now: this.now,
+      timing: { pairWaitMs: 20000, ...this.pairTiming },
+      log: (level, code, params, message) => this._log(null, level, code, params, message),
+      rating: async list => goupRatings(list, { store: this.store }),
+      ops: {
+        find: (sim, userId) => sim.ack('findGoUpMatch', { userId }, { timeoutMs: 20000 }),
+        cancel: (sim, userId) => sim.ack('cancelGoUpSearch', { userId }, { timeoutMs: 10000 }),
+        state: async (sim, userId) => { const m = (await sim.ack('getGoUpMatches', { userId }, { timeoutMs: 10000 }))?.userMatch || null; return { status: m?.status || null, opponent: oppOf(m, userId) }; }
+      }
+    });
     try {
+      await this.pair.prepare(ids, controller.signal).catch(error => { if (error?.name === 'AbortError') throw error; });
       // at most WIDE (200) accounts STARTING at once: the next 200 start as soon as these have
       // their first match, not when their whole run is over (user 2026-11-25 → 11-27)
       // (one after another with a gap keeps its own timing: every account waits i × gap from the start)
@@ -226,6 +241,8 @@ class GoUpService {
       } else later.forEach(id => onAccountDone?.(id));
     } finally {
       signal?.removeEventListener('abort', onAbort);
+      await this.pair?.finish().catch(() => {});
+      this.pair = null;
       const report = this._report(controller.signal.aborted);
       this.store.saveGoUpReport?.(report);
       this.controller = null;
@@ -335,6 +352,11 @@ class GoUpService {
     let pauseMs = 0;
     try {
       if (delayMs > 0) { this._row(id, { status: 'waitingStart' }); await sleep(delayMs, signal); }
+      // a partner held back for the main accounts plays its own matches after them
+      if (this.pair?.isHeld(id)) {
+        this._row(id, { status: 'pairHold' });
+        await Promise.race([this.pair.mainsDone, new Promise((_, reject) => signal.addEventListener('abort', () => reject(abortError()), { once: true }))]);
+      }
       if (this.gameHealth?.isDown()) { this._row(id, { status: 'waitingGame' }); await this.gameHealth.waitUp(signal); }
       if (!userId) { this._row(id, { status: 'login' }); userId = (await this.sessions.get(account, { owner: 'goup' })).userId; }
       let p = await this._read(id, userId, signal);
@@ -350,7 +372,11 @@ class GoUpService {
           sim = await GameSocket.open({ createSocket: this.createSocket, path: SIM_PATH, cookie: session.cookieHeader, userId, signal });
         }
         this._row(id, { status: 'finding', queuedAt: null, matchStartedAt: null });
-        const r = await sim.ack('findGoUpMatch', { userId }, { signal, timeoutMs: 20000 });
+        // a main account: one of our weak accounts of its league enters the queue just before it
+        const pair = await this.pair?.before(id, signal);
+        const r = await sim.ack('findGoUpMatch', { userId }, { signal, timeoutMs: 20000 }).catch(async error => { await this.pair?.abandon(pair); throw error; });
+        if (pair && !r?.success) await this.pair.abandon(pair);
+        else if (pair) { const met = await this.pair.after(pair, sim, userId, signal); if (met === 'ours') this._row(id, { own: (this.run.accounts[id].own || 0) + 1 }); }
         if (!r?.success) {
           const msg = String(r?.error || r?.message || 'refused');
           if (/attempt|limit|no more|remaining/i.test(msg)) break;

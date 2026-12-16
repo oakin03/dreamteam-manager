@@ -5018,5 +5018,13 @@
   "A target left empty uses “How many players”.": "Ang target na walang laman ay gagamit ng “How many players”.",
   "{name} reached its count · its side accounts went on for the others ({list})": "Naabot ng {name} ang bilang nito · ang mga side account nito ay tumuloy sa iba ({list})",
   "{n} signings tried again (connection)": "{n} pirma ang sinubukang muli (koneksyon)",
-  "{n} signed although the answer was lost": "{n} napirmahan kahit nawala ang sagot"
+  "{n} signed although the answer was lost": "{n} napirmahan kahit nawala ang sagot",
+  "Vs our accounts": "Laban sa sariling account",
+  "Waiting for the main accounts": "Hinihintay ang mga main account",
+  "Being paired with our own account": "Ipinapares sa sariling account",
+  "Main accounts meet my own accounts": "Ang mga main account ay makakalaban ang sarili kong mga account",
+  "Main accounts (every role but Dummy, Harcayıcı and Müşteri) try to meet one of our own weak accounts in each match: a Dummy first, a Harcayıcı without alliance when no Dummy fits; it enters the queue, the main right after it, and the game pairs the two (one pair at a time). The closest MMR (in Go-up the same league) is picked; when the two do not meet in a few seconds the partner leaves the queue, and with no fitting account the main plays as before. The Dummy's Auto Play stops meanwhile and starts again afterwards; a few possible partners in the same run play their own matches after the mains. This switch turns it off.": "Ang mga main account (lahat ng role maliban sa Dummy, Harcayıcı at Müşteri) ay sumusubok na makalaban ang isa sa ating mahihinang account sa bawat laban: Dummy muna, Harcayıcı na walang alliance kapag walang angkop na Dummy; ito ang unang pumapasok sa pila, kasunod agad ang main, at pinapares ng laro ang dalawa (isang pares bawat pagkakataon). Ang pinakamalapit na MMR (sa Go-up ang parehong liga) ang pinipili; kapag hindi sila nagkita sa ilang segundo, umaalis sa pila ang partner, at kapag walang angkop na account ay naglalaro ang main gaya ng dati. Humihinto muna ang Auto Play ng Dummy at muling nagsisimula pagkatapos; ang ilang posibleng partner sa parehong run ay maglalaro ng sarili nilang laban pagkatapos ng mga main. Maaaring patayin ito gamit ang switch na ito.",
+  "Own-account pairing · {mains} main account(s) · {partners} possible partner(s)": "Pagpapares sa sariling account · {mains} main account · {partners} posibleng kalaban",
+  "Own-account pairing · {ours} match(es) against our own accounts · {other} against others · {none} not met": "Pagpapares sa sariling account · {ours} laban kontra sa sariling account · {other} kontra sa iba · {none} hindi nagkita",
+  "The partner was paired with someone else": "Ang partner ay naipares sa iba"
 }

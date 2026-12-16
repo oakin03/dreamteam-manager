@@ -10,8 +10,9 @@ const TEXT = {
     title: 'PVP Arena', subtitle: 'Seçili hesaplar günlük PVP hakları bitene kadar maç yapar',
     accounts: 'Hesaplar', selectAll: 'Tümünü seç', clear: 'Seçimi temizle', start: 'PVP Başlat ({n})', stop: 'Durdur', check: 'Durumu yenile', checking: 'Kontrol ediliyor…',
     arena: 'Arena', open: 'Açık', closed: 'Kapalı', next: { morning: 'Sonraki oturum: sabah 05:00 (TR)', evening: 'Sonraki oturum: akşam 17:00 (TR)' }, unknown: 'Bilinmiyor', checkedAt: 'Son kontrol {t}', attempts: 'Kalan hak', points: 'PVP puanı · bugün kazanılan', table: 'Hesapların PVP durumu', account: 'Hesap', total: 'Toplam puan', today: 'Bugün', league: 'Lig',
-    how: 'Nasıl çalışır?',
+    how: 'Nasıl çalışır?', pair: 'Asıl hesaplar kendi hesaplarımla eşleşsin',
     howLines: [
+      'Asıl hesaplar (Dummy, Harcayıcı ve Müşteri dışındaki her rol) her maçta kendi zayıf hesaplarımızdan biriyle eşleşmeye çalışır: önce bir Dummy, uygun Dummy yoksa loncasız bir Harcayıcı sıraya girer, asıl hesap hemen arkasından girer ve oyun ikisini eşleştirir (bir seferde bir çift). Rakip en yakın MMR\'lı (Go-up\'ta aynı ligden) seçilir; ikisi birkaç saniyede buluşmazsa rakip sıradan çıkar, uygun hesap kalmazsa asıl hesap eskisi gibi oynar. Dummy\'nin Auto Play\'i bu sürede durur, sonra yeniden başlar; aynı çalışmadaki rakip olabilecek birkaç hesap kendi maçlarını asıl hesaplar bitince oynar. Bu anahtarla kapatılabilir.', // @strip(match)
       'Arena oyunda her gün 17:00 ve 05:00\'te (TR) açılır ama saat sınırı yoktur; açık olup olmadığı oyundan okunur.',
       'Her hesap "maç bul → maç bitsin → tekrar bul" döngüsüyle günlük 10 hakkı bitene kadar oynar. Haklar 19:10\'da yenilenir.',
       'Hesap zaten bir maçtaysa o maçın bitmesi beklenir, sonra PVP denenir.',
@@ -24,8 +25,9 @@ const TEXT = {
     title: 'PVP Arena', subtitle: 'The selected accounts play until their daily PVP attempts are used up',
     accounts: 'Accounts', selectAll: 'Select all', clear: 'Clear selection', start: 'Start PVP ({n})', stop: 'Stop', check: 'Refresh status', checking: 'Checking…',
     arena: 'Arena', open: 'Open', closed: 'Closed', next: { morning: 'Next session: morning 05:00 (TR)', evening: 'Next session: evening 17:00 (TR)' }, unknown: 'Unknown', checkedAt: 'Last check {t}', attempts: 'Attempts left', points: 'PVP points · gained today', table: 'PVP standing of the accounts', account: 'Account', total: 'Total points', today: 'Today', league: 'League',
-    how: 'How does it work?',
+    how: 'How does it work?', pair: 'Main accounts meet my own accounts',
     howLines: [
+      'Main accounts (every role but Dummy, Harcayıcı and Müşteri) try to meet one of our own weak accounts in each match: a Dummy first, a Harcayıcı without alliance when no Dummy fits; it enters the queue, the main right after it, and the game pairs the two (one pair at a time). The closest MMR (in Go-up the same league) is picked; when the two do not meet in a few seconds the partner leaves the queue, and with no fitting account the main plays as before. The Dummy\'s Auto Play stops meanwhile and starts again afterwards; a few possible partners in the same run play their own matches after the mains. This switch turns it off.', // @strip(match)
       'The arena opens every day at 17:00 and 05:00 (TR) but there is no time gate: whether it is open is read from the game.',
       'Each account loops "find a match → let it end → find again" until its 10 daily attempts are used. Attempts reset at 19:10.',
       'If an account is already in a match, PVP waits for it to end first.',
@@ -60,6 +62,7 @@ export default function PvpPage({ state, t, toast, refresh }) {
   return <div className="page pvp-page">
     <div className="page-title"><div><h1>{x.title}</h1><span className="subtitle">{x.subtitle}</span></div>
       <div className="toolbar">
+        <label className="switchline"><input type="checkbox" disabled={running} checked={state.settings?.pairOwnAccounts !== false} onChange={e => api.settings.update({ pairOwnAccounts: e.target.checked }).then(() => refresh?.()).catch(err => toast(err.message, 'error'))} /><span>{x.pair}</span></label>
         <button className="btn ghost" disabled={checking} onClick={check}>{checking ? x.checking : x.check}</button>
         {running ? <button className="btn danger-soft" onClick={() => act(() => api.pvp.stop())}>{x.stop}</button>
           : <button className="btn primary" disabled={!ids.length} onClick={() => act(() => api.pvp.start(ids))}>{fill(x.start, { n: ids.length })}</button>}
