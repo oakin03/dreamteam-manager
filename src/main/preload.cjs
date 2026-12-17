@@ -384,6 +384,8 @@ contextBridge.exposeInMainWorld('dreamteam', {
     scan: (accountIds, options) => ipcRenderer.invoke('market:scan', accountIds, options),
     claim: (accountIds, options) => ipcRenderer.invoke('market:claim', accountIds, options),
     loadRelist: (accountIds) => ipcRenderer.invoke('market:load-relist', accountIds),
+    move: (ticketIds, targetId, mode) => ipcRenderer.invoke('market:move', { ticketIds, targetId, mode }), // @strip(match)
+    moveStop: () => ipcRenderer.invoke('market:move-stop'), // @strip(match)
     relist: (items, options) => ipcRenderer.invoke('market:relist', items, options),
     clearRelist: () => ipcRenderer.invoke('market:clear-relist'),
     removeListings: (ticketIds, options) => ipcRenderer.invoke('market:remove', ticketIds, options),

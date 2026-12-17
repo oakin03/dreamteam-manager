@@ -1,0 +1,344 @@
+const { GameSocket } = require('./game-socket.cjs');
+const { TradeGameAccount, sleep } = require('./trade-game-client.cjs');
+const { OwnedSwap } = require('./owned-swap.cjs');
+
+// Pazar · move listings to an account (user 2026-12-17): players our accounts have on the market are
+// picked on the Market page, a target account is chosen, and every picked player goes to the target
+// and is listed there again at the same price and currency.
+//   1. the seller takes its listing back (market:cancelPlayerListing). The seller has the same
+//      player in its roster ("You already own this player"): the "already own" swap parks that copy
+//      first (owned-swap.cjs) and brings it back after the trade.
+//   2. the target has the same player: the swap parks the target's copy (a 5-player roster signs a
+//      Scout filler first), it comes back after the new copy is listed.
+//   3. trade: the seller hosts a Trade Center room, the target joins, the seller gives the player,
+//      the target gives nothing (the target pays the player's salary in TK, as in every trade).
+//   4. the target lists it at the old price and currency.
+// Anything that fails after step 1 lists the player again on the seller at the old price, so a
+// player is never left off the market. One player per trade, accounts one after another.
+//
+// "Elle" mode (user 2026-12-17): the app does not sign the target in. The seller takes its picked
+// listings back (up to 5), opens a Trade Center room named after the target and waits; the user
+// joins it with the target in the game. When the account that joined is the target (its user id,
+// i.e. its nick), the seller gives the players and accepts; the user accepts / confirms and lists
+// them by hand. Somebody else joins: the room is closed and opened again. The game closes a room
+// after 10 minutes: it is opened again until MANUAL_WAIT_MS; nobody came → the players are listed
+// again on the seller at the old price.
+const ROOM = 'Pazar';
+const MANUAL_WAIT_MS = 30 * 60 * 1000;
+const ROOM_LIFE_MS = 9 * 60 * 1000;
+const CONFIRM_WAIT_MS = 5 * 60 * 1000;
+const TRADE_MAX = 5;
+const ROSTER_MAX = 11;
+const TRADE_TRIES = 2;
+
+class ListingMove {
+  constructor({ store, activity, sessions, createSocket, onChanged, rowsOf, afterRun = null, pauseAccounts = null, now = () => Date.now() }) {
+    Object.assign(this, { store, activity, sessions, createSocket, rowsOf, afterRun, pauseAccounts, now });
+    this.onChanged = onChanged || (() => {});
+    this.run = null;
+    this.controller = null;
+    this.lastReport = null;
+    this.busy = new Set();
+  }
+
+  snapshot() { return { running: Boolean(this.controller), run: this.run, lastReport: this.lastReport }; }
+  usesAccount(id) { return this.busy.has(id); }
+  stop() { this.controller?.abort(); }
+  _name(id) { return this.store.getAccounts().find(a => a.id === id)?.name || id; }
+  _account(id) { return this.store.getAccounts().find(a => a.id === id); }
+  _log(level, code, params, message, accountId = null) {
+    this.activity.add({ level, accountId, accountName: accountId ? this._name(accountId) : '', taskName: 'Listing move', code: `lm.${code}`, params, message });
+  }
+  _item(it, patch) { Object.assign(it, patch); this.onChanged(); }
+
+  // a live registered connection of the account is used when another service has one
+  async _conn(id, signal) {
+    const account = this._account(id);
+    const userId = this.store.getAccountProfile?.()?.accounts?.[id]?.userId || null;
+    const borrowed = userId ? GameSocket.borrow?.(userId) : null;
+    if (borrowed) { const t = new TradeGameAccount({ account, userId, conn: borrowed, signal, createSocket: this.createSocket }); t.close = () => {}; return t; }
+    return TradeGameAccount.open({ owner: 'Listing move', account, sessions: this.sessions, createSocket: this.createSocket, signal });
+  }
+
+  async start({ ticketIds, targetId, mode = 'auto' }) {
+    if (this.controller) throw new Error('A listing move is already running.');
+    const target = this._account(targetId);
+    if (!target) throw new Error('Choose the target account.');
+    const rows = (this.rowsOf(ticketIds || []) || []).filter(r => r && r.playerId && ['LISTED', 'EXPIRED'].includes(r.status));
+    if (!rows.length) throw new Error('Pick at least one listing.');
+    const items = rows.map(r => ({ ticketId: r.ticketId, playerId: r.playerId, name: r.name, sourceId: r.accountId, source: this._name(r.accountId), price: r.price, currency: r.currency, salary: Number(r.base) || Number(r.salary) || 0, status: r.accountId === targetId ? 'same' : 'queued', error: null }));
+    this.controller = new AbortController();
+    const manual = mode === 'manual';
+    this.run = { startedAt: new Date(this.now()).toISOString(), targetId, target: target.name, mode: manual ? 'manual' : 'auto', room: null, items };
+    this._log('info', 'start', { n: items.length, target: target.name }, `Listing move started · ${items.length} player(s) → ${target.name}`, targetId);
+    this.onChanged();
+    this._go(this.controller.signal).catch(() => {});
+    return this.snapshot();
+  }
+
+  async _go(signal) {
+    const { targetId, items } = this.run;
+    const todo = items.filter(i => i.status === 'queued');
+    const manual = this.run.mode === 'manual';
+    // by hand the target is the user's own game window: it is not signed in or paused here
+    const ids = [...new Set([...(manual ? [] : [targetId]), ...todo.map(i => i.sourceId)])];
+    ids.forEach(id => this.busy.add(id));
+    let resume = null;
+    let tgt = null;
+    try {
+      resume = await this.pauseAccounts?.(ids).catch(() => null);
+      if (manual) {
+        const bySeller = new Map();
+        for (const it of todo) { if (!bySeller.has(it.sourceId)) bySeller.set(it.sourceId, []); bySeller.get(it.sourceId).push(it); }
+        for (const [sourceId, list] of bySeller) {
+          if (signal.aborted) break;
+          let src = null;
+          try {
+            src = await this._conn(sourceId, signal);
+            for (let i = 0; i < list.length && !signal.aborted; i += TRADE_MAX) await this._manual(list.slice(i, i + TRADE_MAX), src, signal);
+          } catch (error) {
+            if (error?.name === 'AbortError') break;
+            for (const it of list) if (it.status === 'queued') this._item(it, { status: 'failed', error: error.message });
+          } finally { src?.close(); }
+        }
+        return;
+      }
+      tgt = await this._conn(targetId, signal);
+      const bySource = new Map();
+      for (const it of todo) { if (!bySource.has(it.sourceId)) bySource.set(it.sourceId, []); bySource.get(it.sourceId).push(it); }
+      for (const [sourceId, list] of bySource) {
+        if (signal.aborted) break;
+        let src = null;
+        try {
+          src = await this._conn(sourceId, signal);
+          for (const it of list) {
+            if (signal.aborted) break;
+            await this._one(it, src, tgt, signal).catch(error => {
+              if (error?.name === 'AbortError') throw error;
+              this._item(it, { status: 'failed', error: error.message });
+            });
+          }
+        } catch (error) {
+          if (error?.name === 'AbortError') break;
+          for (const it of list) if (it.status === 'queued') this._item(it, { status: 'failed', error: error.message });
+        } finally { src?.close(); }
+      }
+    } catch (error) {
+      if (error?.name !== 'AbortError') for (const it of todo) if (it.status === 'queued') this._item(it, { status: 'failed', error: error.message });
+    } finally {
+      tgt?.close();
+      for (const it of todo) if (it.status === 'queued') it.status = 'stopped';
+      await resume?.().catch(() => {});
+      ids.forEach(id => this.busy.delete(id));
+      const moved = items.filter(i => i.status === 'moved' || i.status === 'given').length;
+      const failed = items.filter(i => ['failed', 'restored'].includes(i.status));
+      this.lastReport = { ...this.run, finishedAt: new Date(this.now()).toISOString() };
+      this._log(failed.length ? 'warning' : 'success', 'done', { moved, total: items.length, failed: failed.length ? ` · ${failed.length} failed` : '', target: this.run.target },
+        `Listing move finished · ${moved}/${items.length} moved to ${this.run.target}${failed.length ? ` · ${failed.length} failed (${failed.slice(0, 5).map(i => `${i.name}: ${i.error}`).join(' · ')})` : ''}`, targetId);
+      this.run = null;
+      this.controller = null;
+      this.onChanged();
+      this.afterRun?.(ids);
+    }
+  }
+
+  // one player: seller takes it back → (swaps) → trade → target lists it; on a failure the seller lists it again
+  async _one(it, src, tgt, signal) {
+    const swapOf = (acc, who) => new OwnedSwap({ gs: acc.conn, userId: acc.userId, log: (level, code, params, message) => this._log(level, code, params, `${it.name}: ${message}`, who) });
+    let srcSwap = null, tgtSwap = null, taken = false;
+    try {
+      this._item(it, { status: 'taking' });
+      let r = await src.conn.call('market:cancelPlayerListing', { userId: src.userId, ticketId: it.ticketId }, 'cancelResult', { signal, timeoutMs: 20000 });
+      if (!r?.success && /already own/i.test(String(r?.message || r?.error || ''))) {
+        const os = swapOf(src, it.sourceId);
+        const prep = await os.prepare(it.playerId, it.name, { excludeTickets: [it.ticketId] });
+        if (!prep.ok) throw new Error(`the seller has this player in its roster and it could not be parked: ${prep.message || prep.reason}`);
+        srcSwap = { os, record: prep.record };
+        r = await src.conn.call('market:cancelPlayerListing', { userId: src.userId, ticketId: it.ticketId }, 'cancelResult', { signal, timeoutMs: 20000 });
+      }
+      if (!r?.success) throw new Error(`could not be taken off the market: ${r?.message || r?.error || 'refused'}`);
+      taken = true;
+      const playerId = r.playerId || it.playerId;
+      // the target: room, TK, a copy of its own
+      const team = await tgt.roster();
+      const roster = [...(team?.players?.starters || []), ...(team?.players?.bench || [])];
+      if (roster.some(p => p.id === playerId)) {
+        const os = swapOf(tgt, this.run.targetId);
+        const prep = await os.prepare(playerId, it.name);
+        if (!prep.ok) throw new Error(`the target has this player and it could not be parked: ${prep.message || prep.reason}`);
+        tgtSwap = { os, record: prep.record };
+      } else if (roster.length >= ROSTER_MAX) throw new Error(`the target's roster is full (${ROSTER_MAX})`);
+      const funds = await tgt.funds().catch(() => NaN);
+      if (Number.isFinite(funds) && it.salary && funds < it.salary) throw new Error(`the target does not have the TK for the salary (${it.salary} TK)`);
+      this._item(it, { status: 'trading' });
+      let traded = await this._trade(src, tgt, playerId, signal);
+      for (let n = 2; !traded.ok && n <= TRADE_TRIES; n++) { await sleep(3000, signal); traded = await this._trade(src, tgt, playerId, signal); }
+      if (!traded.ok) throw new Error(`trade failed: ${traded.message}`);
+      taken = false; // the player is on the target now
+      this._item(it, { status: 'listing' });
+      const listed = await tgt.sell(playerId, it.price, it.currency);
+      if (!listed?.success) {
+        this._item(it, { status: 'failed', error: `moved, but could not be listed on the target: ${listed?.message || listed?.error || 'refused'} · it is in the target's roster` });
+      } else {
+        this._item(it, { status: 'moved', error: null });
+        this._log('success', 'moved', { name: it.name, from: it.source, price: it.price, currency: it.currency }, `${it.name} · ${it.source} → ${this.run.target} · listed at ${it.price} ${it.currency}`, this.run.targetId);
+      }
+    } catch (error) {
+      if (error?.name === 'AbortError' && !taken) throw error;
+      if (taken) {
+        // back on the market on the seller at the old price
+        const back = await src.sell(it.playerId, it.price, it.currency).catch(e => ({ success: false, message: e.message }));
+        this._item(it, { status: back?.success ? 'restored' : 'failed', error: back?.success ? `${error.message} · listed again on ${it.source}` : `${error.message} · and it could not be listed again on ${it.source}: ${back?.message || 'refused'} (it is in the roster)` });
+      } else this._item(it, { status: 'failed', error: error.message });
+      if (error?.name === 'AbortError') throw error;
+    } finally {
+      if (tgtSwap) await tgtSwap.os.restore(tgtSwap.record).catch(e => this._log('error', 'restoreFailed', { name: it.name, error: e.message }, `${it.name}: the target's own copy could not be brought back · ${e.message}`, this.run?.targetId));
+      if (srcSwap) await srcSwap.os.restore(srcSwap.record).catch(e => this._log('error', 'restoreFailed', { name: it.name, error: e.message }, `${it.name}: the seller's own copy could not be brought back · ${e.message}`, it.sourceId));
+    }
+  }
+
+  // by hand: the seller takes the listings back, opens a room and gives them to the target when it joins
+  async _manual(list, src, signal) {
+    const targetUserId = this.store.getAccountProfile?.()?.accounts?.[this.run.targetId]?.userId || null;
+    const swaps = [];
+    const taken = [];
+    try {
+      for (const it of list) {
+        this._item(it, { status: 'taking' });
+        try {
+          let r = await src.conn.call('market:cancelPlayerListing', { userId: src.userId, ticketId: it.ticketId }, 'cancelResult', { signal, timeoutMs: 20000 });
+          if (!r?.success && /already own/i.test(String(r?.message || r?.error || ''))) {
+            const os = new OwnedSwap({ gs: src.conn, userId: src.userId, log: (level, code, params, message) => this._log(level, code, params, `${it.name}: ${message}`, it.sourceId) });
+            const prep = await os.prepare(it.playerId, it.name, { excludeTickets: list.map(x => x.ticketId) });
+            if (!prep.ok) throw new Error(`the seller has this player in its roster and it could not be parked: ${prep.message || prep.reason}`);
+            swaps.push({ os, record: prep.record });
+            r = await src.conn.call('market:cancelPlayerListing', { userId: src.userId, ticketId: it.ticketId }, 'cancelResult', { signal, timeoutMs: 20000 });
+          }
+          if (!r?.success) throw new Error(`could not be taken off the market: ${r?.message || r?.error || 'refused'}`);
+          it.playerId = r.playerId || it.playerId;
+          taken.push(it);
+        } catch (error) {
+          if (error?.name === 'AbortError') throw error;
+          this._item(it, { status: 'failed', error: error.message });
+        }
+      }
+      if (!taken.length) return;
+      // the target's free places (read without signing it in)
+      const team = targetUserId ? await src.conn.ack('getTeamOptimized', { userId: targetUserId }, { signal, timeoutMs: 15000 }).catch(() => null) : null;
+      const have = [...(team?.players?.starters || []), ...(team?.players?.bench || [])];
+      const free = team?.players ? ROSTER_MAX - have.length : TRADE_MAX;
+      const give = [];
+      for (const it of taken) {
+        if (have.some(p => p.id === it.playerId)) { await this._putBack(src, it, 'the target already has this player'); continue; }
+        if (give.length >= free) { await this._putBack(src, it, `the target's roster is full (${ROSTER_MAX})`); continue; }
+        give.push(it);
+      }
+      if (!give.length) return;
+      const ok = await this._roomFor(src, give, targetUserId, signal);
+      for (const it of give) {
+        if (ok) { this._item(it, { status: 'given', error: null }); this._log('success', 'given', { name: it.name, from: it.source }, `${it.name} · ${it.source} → ${this.run.target} (by hand, list it yourself)`, this.run.targetId); }
+        else await this._putBack(src, it, 'the target did not take it in time');
+      }
+    } catch (error) {
+      for (const it of taken) if (!['given', 'restored', 'failed'].includes(it.status)) await this._putBack(src, it, error?.name === 'AbortError' ? 'stopped' : error.message).catch(() => {});
+      if (error?.name === 'AbortError') throw error;
+    } finally {
+      this.run && (this.run.room = null);
+      this.onChanged();
+      for (const s of swaps) await s.os.restore(s.record).catch(e => this._log('error', 'restoreFailed', { error: e.message }, `the seller's own copy could not be brought back · ${e.message}`));
+    }
+  }
+
+  async _putBack(src, it, why) {
+    const back = await src.sell(it.playerId, it.price, it.currency).catch(e => ({ success: false, message: e.message }));
+    this._item(it, { status: back?.success ? 'restored' : 'failed', error: back?.success ? `${why} · listed again on ${it.source}` : `${why} · and it could not be listed again on ${it.source}: ${back?.message || 'refused'} (it is in the roster)` });
+  }
+
+  // a room named after the target; the target joins → the players are given. → true when they left
+  async _roomFor(src, give, targetUserId, signal) {
+    const until = this.now() + MANUAL_WAIT_MS;
+    const desc = `${ROOM} → ${this.run.target}`.slice(0, 40);
+    const ids = new Set(give.map(i => i.playerId));
+    const gone = async () => { const t = await src.roster().catch(() => null); const now = [...(t?.players?.starters || []), ...(t?.players?.bench || [])]; return t?.players ? !now.some(p => ids.has(p.id)) : false; };
+    while (this.now() < until) {
+      if (signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+      let roomId = null;
+      try {
+        roomId = await src.createRoom(desc, '');
+        this.run.room = { seller: this._name(src.account?.id) || give[0].source, description: desc, at: new Date(this.now()).toISOString() };
+        give.forEach(it => this._item(it, { status: 'waitingTarget' }));
+        const joined = await src.expect('joinedRoomData', d => d?.roomId === roomId && Boolean(d?.guestId || d?.guest || (d?.guestPlayers || []).length || JSON.stringify(d).includes(targetUserId || '\u0000')), Math.min(ROOM_LIFE_MS, until - this.now())).catch(() => null);
+        if (!joined) continue; // the room's 10 minutes: a new one
+        const who = joined.guestId || joined.guest?.id || joined.guest?.userId || null;
+        if (targetUserId && (who ? who !== targetUserId : !JSON.stringify(joined).includes(targetUserId))) {
+          this._log('warning', 'wrongGuest', { name: joined.guestName || joined.guest?.teamName || '?' }, `Somebody else joined the room (${joined.guestName || joined.guest?.teamName || '?'}) · it is opened again`, this.run.targetId);
+          continue;
+        }
+        const sel = (joined.hostPlayers || []).filter(p => ids.has(p.id));
+        if (!sel.length) throw new Error('the players are not on the seller');
+        give.forEach(it => this._item(it, { status: 'waitingConfirm' }));
+        src.select(roomId, sel);
+        await sleep(600, signal);
+        src.accept(roomId);
+        // the user accepts and confirms in the game; the seller accepts again whenever the choice changes
+        const onUpd = d => { if (d?.roomId === roomId && !d.hostAccepted) setTimeout(() => src.accept(roomId), 300); };
+        src.socket.on('acceptTradeUpdate', onUpd);
+        try {
+          const confirmUntil = this.now() + CONFIRM_WAIT_MS;
+          while (this.now() < confirmUntil) {
+            await sleep(3000, signal);
+            if (await gone()) { roomId = null; return true; }
+          }
+        } finally { src.socket.off('acceptTradeUpdate', onUpd); }
+      } catch (error) {
+        if (error?.name === 'AbortError') throw error;
+        this._log('warning', 'roomFailed', { error: error.message }, `Trade room: ${error.message} · opened again`, this.run.targetId);
+        await sleep(3000, signal);
+      } finally {
+        if (roomId) src.cancelRoom(roomId);
+      }
+    }
+    return gone();
+  }
+
+  // the seller hosts and gives the player; the target joins and gives nothing
+  async _trade(src, tgt, playerId, signal) {
+    let roomId = null;
+    try {
+      const password = String(Math.floor(100000 + Math.random() * 900000));
+      roomId = await src.createRoom(ROOM, password);
+      const hostJoined = src.expect('joinedRoomData', d => d?.roomId === roomId);
+      const room = await tgt.joinRoom(roomId, password);
+      await hostJoined.catch(() => null);
+      const sel = (room.hostPlayers || []).filter(p => p.id === playerId);
+      if (!sel.length) throw new Error('the player is not on the seller');
+      const upd = tgt.expect('tradeSelectionUpdate', d => d?.roomId === roomId && (d.hostSelectedPlayers || []).length === 1);
+      src.select(roomId, sel);
+      await upd;
+      await sleep(300, signal);
+      for (let attempt = 1; ; attempt++) {
+        const both = tgt.expect('acceptTradeUpdate', d => d?.hostAccepted && d?.guestAccepted, 7000);
+        src.accept(roomId);
+        await sleep(250, signal);
+        tgt.accept(roomId);
+        try { await both; break; } catch (error) { if (attempt >= 3) throw error; }
+      }
+      const resultP = tgt.expect('tradeResult', () => true).catch(error => ({ success: false, message: error.message }));
+      tgt.confirm(roomId, sel, []);
+      const result = await resultP;
+      const team = await tgt.roster().catch(() => null);
+      const here = [...(team?.players?.starters || []), ...(team?.players?.bench || [])].some(p => p.id === playerId);
+      if (!here) return { ok: false, message: result?.message || 'the player did not move' };
+      src.cancelRoom(roomId); roomId = null;
+      return { ok: true };
+    } catch (error) {
+      if (error?.name === 'AbortError') throw error;
+      return { ok: false, message: error.message };
+    } finally {
+      if (roomId) src.cancelRoom(roomId);
+      tgt.leave();
+    }
+  }
+}
+
+module.exports = { ListingMove };

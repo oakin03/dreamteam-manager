@@ -2,6 +2,7 @@ import React, { startTransition, useCallback, useEffect, useLayoutEffect, useMem
 import { filterTradingRows, hasTradingSortData, sortTradingRows } from './trading-sort.mjs'; // @strip(match)
 import { legacyTr } from './legacy-messages.mjs';
 import { takeState, resetState } from './state-patch.mjs';
+import ListingMove from './components/ListingMove'; // @strip(match)
 import TournamentLevelTab from './components/TournamentLevelTab'; // @strip(basic)
 import TournamentLiveTab from './components/TournamentLiveTab'; // @strip(basic)
 import OtsTab from './components/OtsTab'; // @strip(basic)
@@ -798,6 +799,9 @@ const MSG = {
     "pair.plan":"Kendi hesaplarla eşleşme · {mains} asıl hesap · {partners} olası rakip",
     "pair.summary":"Kendi hesaplarla eşleşme · {ours} maç kendi hesabımıza karşı · {other} maç başkasına karşı · {none} kez buluşamadı",
     "pair.partnerTaken":"Rakip hesap başka biriyle eşleşti",
+    "lm.start":"Hesaba taşıma başladı · {n} oyuncu → {target}",
+    "lm.done":"Hesaba taşıma bitti · {moved}/{total} oyuncu {target} hesabına taşındı{failed}",
+    "lm.moved":"{name} · {from} → hedef · {price} {currency} ile listelendi",
     "at2.listDone":"{name} pazar listelemesi tamamlandı · {listed}/{total}",
     "at2.mainTurn":"{name} (Main) Scout'a giriyor",
     "at2.sideTurn":"{name} (Side) açıldı · {funds} TK",
@@ -1745,6 +1749,9 @@ const MSG = {
     "pair.plan":"Own-account pairing · {mains} main account(s) · {partners} possible partner(s)",
     "pair.summary":"Own-account pairing · {ours} match(es) against our own accounts · {other} against others · {none} not met",
     "pair.partnerTaken":"The partner was paired with someone else",
+    "lm.start":"Listing move started · {n} player(s) → {target}",
+    "lm.done":"Listing move finished · {moved}/{total} moved to {target}{failed}",
+    "lm.moved":"{name} · {from} → target · listed at {price} {currency}",
     "at2.listDone":"{name} market listing completed · {listed}/{total}",
     "at2.mainTurn":"{name} (main) scouting",
     "at2.sideTurn":"{name} (side) opened · {funds} TK",
@@ -2556,6 +2563,7 @@ function Market({ state, t, refresh, toast }) {
     {tab==='listings'&&<>
       {report&&!busy&&<div className={`panel market-report ${report.removedNotListed?'danger':''}`}><b>{t.marketRelistReport}</b><span className="pill ok"><i/>{report.listed} {t.marketRelistListed}</span>{report.owned>0&&<span className="pill bad"><i/>{report.owned} {t.marketRelistOwned}</span>}{report.failed>0&&<span className="pill bad"><i/>{report.failed} {t.marketRelistFailed}</span>}{report.removedNotListed>0&&<span className="pill bad"><i/>{report.removedNotListed} {t.marketRelistRemovedNotListed}</span>}{report.stopped>0&&<span className="pill muted"><i/>{report.stopped} {t.tradeStopped}</span>}</div>}
       <BulkPrice t={t} chosen={chosen} edits={edits} edit={edit} busy={busy}/>
+      <ListingMove t={t} state={state} chosen={chosen} busy={busy} toast={toast} onDone={()=>setEdits({})}/>
       <ListingTable t={t} playerIndex={playerIndex} title={t.marketListedTitle} rows={listed} edits={edits} edit={edit} busy={busy} actionable/>
       <ListingTable t={t} playerIndex={playerIndex} title={t.marketExpiredTitle} rows={expired} edits={edits} edit={edit} busy={busy} actionable/>
     </>}

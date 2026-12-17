@@ -82,6 +82,7 @@ async function startInGroups(items, idOf, fn) {
 }
 const { FriendNetwork } = require('./services/friend-network.cjs');
 const { MarketService } = require('./services/market-service.cjs');
+const { ListingMove } = require('./services/listing-move.cjs'); // @strip(match)
 const { GameSessions } = require('./services/game-sessions.cjs');
 const { TurnstileFarm, chromeOpener, setTokenSource } = require('./services/http-login.cjs');
 // The old browser Player Market (player-market-*.cjs) is kept on disk but no longer used.
@@ -174,6 +175,7 @@ function extraTradeSnapshots() {
 // @strip-end
 let lastCardFactoryRevision = -1;
 let market;
+let listingMove;
 let gameSessions;
 let players;
 let rosters;
@@ -290,6 +292,7 @@ function snapshot({ incremental = false, force = false } = {}) {
     accountProfile: lz('accountProfile', () => accountProfile.snapshot()),
     scout: scout.snapshot(),
     market: lz('market', () => market?.snapshot() || {}), // @strip(match)
+    listingMove: listingMove?.snapshot() || null, // @strip(match)
     // @strip-begin(match)
     trading: {
       runtime: trading.snapshot()
@@ -1515,7 +1518,9 @@ function initServices() {
   // the other targets' runs count as Auto Trade for every other service
   { const uses = autoTrade.usesAccount.bind(autoTrade); autoTrade.usesAccount = id => uses(id) || [...autoTradeExtra.values()].some(e => e.usesAccount(id)); }
   { const works = autoTrade.worksWith?.bind(autoTrade); if (works) autoTrade.worksWith = id => works(id) || [...autoTradeExtra.values()].some(e => e.worksWith?.(id) && e.isRunning?.()); }
-  market = new MarketService({ store, activity, accountProfile, sessions: gameSessions, onChanged: emitState, isBusy: id => Boolean(hunter?.usesAccount?.(id)) });
+  market = new MarketService({ store, activity, accountProfile, sessions: gameSessions, onChanged: emitState, isBusy: id => Boolean(hunter?.usesAccount?.(id)) || Boolean(listingMove?.usesAccount?.(id)) });
+  // Pazar · move picked listings to an account and list them there at the same price (user 2026-12-17)
+  listingMove = new ListingMove({ store, activity, sessions: gameSessions, onChanged: emitState, rowsOf: ids => ids.map(id => market.relist?.rows?.[id]).filter(Boolean), afterRun: ids => { market.loadRelist?.(ids)?.catch?.(() => {}); }, pauseAccounts: ids => pauseTasksFor(ids, 'Listing move', 'lm') }); // @strip(match)
   // its own accounts never in Auto Trade at the same time (and the other way round)
   cardFactory = new CardFactoryMulti({ store, activity, sessions: gameSessions, createSocket: undefined, friendNet, gameHealth, onChanged: emitState,
     roomDetails: () => autoTrade?.roomDetails?.() || null,
@@ -1593,7 +1598,7 @@ function initServices() {
     priceOf: (player, accountId) => { const r = (autoTrade || tradePricing)?._listPrice?.(player, accountId); return r ? (r.fire ? { fire: true } : { price: r.price, currency: r.currency, isDefault: r.isDefault }) : null; },
     recordListed: e => buy?.recordListed?.(e),
     roleOf: accountRoleOf,
-    isBusy: id => Boolean(autoTrade?.usesAccount?.(id)) || Boolean(market?.usesAccount?.(id)) || (engine?.workers?.get(id)?.status === 'running' && engine.workers.get(id).mode === 'browser')
+    isBusy: id => Boolean(autoTrade?.usesAccount?.(id)) || Boolean(market?.usesAccount?.(id)) || Boolean(listingMove?.usesAccount?.(id)) || (engine?.workers?.get(id)?.status === 'running' && engine.workers.get(id).mode === 'browser')
   });
   // @strip-end
   // a "Stop all automations" from before the restart holds: nothing resumes until Resume
@@ -1988,6 +1993,8 @@ function registerIpc() {
   ipcMain.handle('market:claim', async (_event, accountIds, options) => market.claim(accountIds, options || {}));
   ipcMain.handle('market:load-relist', async (_event, accountIds) => market.loadRelist(accountIds));
   ipcMain.handle('market:relist', async (_event, items, options) => market.relistPlayers(items, options || {}));
+  ipcMain.handle('market:move', async (_event, { ticketIds, targetId, mode } = {}) => { if (market.job) throw new Error('Another Market operation is running. Wait for it or press Stop.'); return listingMove.start({ ticketIds, targetId, mode }); }); // @strip(match)
+  ipcMain.handle('market:move-stop', async () => { listingMove.stop(); return true; }); // @strip(match)
   ipcMain.handle('market:clear-relist', async () => { market.clearRelist(); return true; });
   ipcMain.handle('market:remove', async (_event, ticketIds, options) => market.removePlayers(ticketIds, options || {}));
   ipcMain.handle('market:stop', async () => market.stop());
