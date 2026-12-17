@@ -23,12 +23,16 @@ const TEXT = {
     bulkTitle: 'Toplu değer', bulkSel: 'Seçili hesaplara', bulkRole: 'Bir rolün bütün hesaplarına', roleN: '{n} hesap', clearSel: 'Seçimi temizle',
     noneSel: 'Tablodan hesap seç; grup satırındaki kutu bütün grubu seçer.', partial: '{done} hesap sonsuz yapıldı; {left} hesaba yer kalmadı (sayıları değişmedi).', doneN: '{n} hesaba uygulandı',
     customerAsk: 'Bu bir müşteri hesabı. Maç sayısı verilsin mi?', lastAsk: 'Bu {max}. sonsuz hesap: diğer hesaplara yer kalmıyor, sonsuzlar öncelikli olur. Devam edilsin mi?',
-    tooMany: 'En fazla {max} hesap sonsuz olabilir.', slotsLow: '{count} hesap sonsuz; önce sonsuz sayısını azalt.', saved: 'Kaydedildi',
+    tooMany: 'Bir IP\'de en fazla {max} hesap sonsuz olabilir.', slotsLow: '{count} hesap sonsuz; önce sonsuz sayısını azalt.', saved: 'Kaydedildi',
+    ip: 'IP', home: 'Ev IP\'si', ipHint: 'Her IP\'nin kendi {slots} PK yeri ve kendi en fazla {slots} sonsuz hesabı var. Hesapları IP\'lere Ayarlar → IP yönlendirme\'den dağıtırsın.',
+    closer: 'Son sonsuz', closerNone: 'Yok', closerHint: 'Seçilen hesabın maç sayısı 5 olur: 5 maçını kendi sırasında oynar, sonra bu IP\'de sırada bekleyen hesap kalmayınca boş yerde sonsuz gibi oynamaya devam eder; biri sıraya girerse maçı bitince yerini ona bırakır.', closerTag: 'son sonsuz',
     howTitle: 'Nasıl çalışır?',
     how: [
       'Oyun aynı IP adresinden en fazla 20 takımın aynı anda PK maçında (Quick Play, Auto PK) olmasına izin veriyor. Auto Play bu yerleri hesaplara dağıtır.',
       'Her hesabın günlük maç sayısı var: bir sayı ya da sonsuz. Sayaç oyunun günlük sıfırlamasında (19:00 TR) baştan başlar; durdurup yeniden başlatmak sayacı sıfırlamaz. Sayıyı artırırsan hesap oynamaya devam eder.',
-      'Varsayılan: Main, 2. Main ve Side sonsuz (yerler yettiği kadar, Hesaplar sırasıyla), müşteri hesapları 0, diğer roller 5. En fazla yer sayısı kadar hesap sonsuz olabilir.',
+      'Varsayılan: Main, 2. Main ve Side sonsuz (yerler yettiği kadar, Hesaplar sırasıyla), müşteri hesapları 0, diğer roller 5. Her IP\'de en fazla yer sayısı kadar hesap sonsuz olabilir.',
+      'IP yönlendirme kullanıyorsan her IP (ev IP\'si ve her sunucu) ayrı sayılır: kendi yerleri, kendi sonsuzları, kendi sırası. Üstteki IP düğmeleriyle IP seçilir.',
+      'Son sonsuz: her IP için bir hesap seçebilirsin. Maç sayısı 5 olur; 5 maçını kendi sırasında atar, sonra o IP\'de sıra bekleyen hesap kalmayınca boş yerde sonsuz gibi devam eder. Sıraya yeni bir hesap girerse maçı bitince yerini ona bırakır.',
       'Sonsuz hesaplar yerlerini tutar. Kalan yerlerde sayılı hesaplar sırayla oynar: bir hesap maçlarının hepsini bitirir, sonra yer sıradaki hesaba geçer. Rollerin ve sonsuzların sırasını buradan değiştirebilirsin.',
       'Sakat oyuncu, günlük PK limiti ya da durdurma gibi bir sebeple oynayamayan hesap yerini sıradakine bırakır; düzelince yeniden sıraya girer.',
       'Sadece Auto Play\'i başlattığın hesaplar sıraya girer. Sayısı dolmuş hesap giriş yapmadan bekler. Kendi hesaplarımız birbirleriyle eşleşmez: 30 saniyede rakip bulunmazsa açılan maç kapatılır.',
@@ -47,12 +51,16 @@ const TEXT = {
     bulkTitle: 'Bulk set', bulkSel: 'Selected accounts', bulkRole: 'Every account of a role', roleN: '{n} accounts', clearSel: 'Clear selection',
     noneSel: 'Select accounts in the table; the box on a group row selects the whole group.', partial: '{done} accounts made unlimited; no place left for {left} (their counts did not change).', doneN: 'Set on {n} accounts',
     customerAsk: 'This is a customer account. Give it a match count?', lastAsk: 'This is unlimited account {max}: no place is left for the others, the unlimited ones go first. Go on?',
-    tooMany: 'At most {max} accounts can be unlimited.', slotsLow: '{count} accounts are unlimited; set fewer first.', saved: 'Saved',
+    tooMany: 'At most {max} accounts of one IP can be unlimited.', slotsLow: '{count} accounts are unlimited; set fewer first.', saved: 'Saved',
+    ip: 'IP', home: 'Home IP', ipHint: 'Every IP has its own {slots} PK places and its own at most {slots} unlimited accounts. Accounts are given to the IPs in Settings → IP routes.',
+    closer: 'Last unlimited', closerNone: 'None', closerHint: 'The chosen account gets 5 matches: it plays them in its own turn, then, when no account of this IP waits in line any more, it plays on in a free place as if unlimited; when someone gets in line it gives the place back after its match.', closerTag: 'last unlimited',
     howTitle: 'How does it work?',
     how: [
       'The game lets at most 20 teams of one IP address be in PK matches (Quick Play, Auto PK) at the same time. Auto Play gives these places to the accounts.',
       'Every account has a daily match count: a number or unlimited. It starts again at the game\'s daily reset (19:00 TR); a stop and start does not reset it. Raise the number and the account plays on.',
-      'Default: Main, 2. Main and Side unlimited (while the places last, in the Accounts order), customer accounts 0, the other roles 5. At most as many accounts as places can be unlimited.',
+      'Default: Main, 2. Main and Side unlimited (while the places last, in the Accounts order), customer accounts 0, the other roles 5. At most as many accounts as places can be unlimited on each IP.',
+      'With IP routes every IP (the home IP and every server) counts on its own: its own places, its own unlimited accounts, its own line. Pick the IP with the buttons at the top.',
+      'Last unlimited: you can choose one account per IP. It gets 5 matches; it plays them in its own turn, then, when no account of that IP waits in line any more, it plays on in a free place as if unlimited. When a new account gets in line it gives the place back after its match.',
       'Unlimited accounts keep their places. In the places left the counted accounts take turns: one account plays all its matches, then the place goes to the next one. The order of the roles and of the unlimited ones is set here.',
       'An account that cannot play (injured starter, daily PK limit, stopped) gives its place to the next one and gets back in line when it can.',
       'Only the accounts whose Auto Play you started are in line. An account with its count played waits without signing in. Our own accounts never meet: with no opponent in 30 seconds the open match is closed.',
@@ -62,12 +70,12 @@ const TEXT = {
   get fil() { return filOf(this.en); }
 };
 
-const Row = memo(function Row({ a, def, count, played, st, x, checked, onCheck, onSet }) {
+const Row = memo(function Row({ a, def, count, played, st, x, checked, onCheck, onSet, closer }) {
   const [v, setV] = useState('');
   const shown = count === UNLIMITED ? '' : String(count ?? '');
   return <tr className={checked ? 'selected-row-soft' : ''}>
     <td className="select-col"><input type="checkbox" checked={checked} onChange={() => onCheck(a.id)} /></td>
-    <td>{a.name}</td>
+    <td>{a.name}{closer && <span className="pill warn pk-closer-tag"><i />{x.closerTag}</span>}</td>
     <td><RolePill def={def} small /></td>
     <td><span className="pk-count">
       <input className="input small" type="number" min="0" style={{ width: 70 }} value={v !== '' ? v : shown} placeholder={count === UNLIMITED ? x.inf : ''}
@@ -100,7 +108,17 @@ export default function AutoPlayPkTab({ state, lang = 'tr', toast, refresh }) {
   const grouped = useGroupedRows('autoplay-pk');
   const holders = new Set(pk.holders || []);
   const waiting = new Set(pk.waiting || []);
-  const unlimitedN = Object.values(pk.counts || {}).filter(v => v === UNLIMITED).length;
+  // IP routes (user 2026-12-17): every IP shows on its own
+  const proxies = state.netRoutes?.proxies || [];
+  const routeIds = ['home', ...proxies.map(p => p.id).filter(id => pk.routes?.[id] || Object.values(pk.routeOf || {}).includes(id))];
+  const [routePick, setRoute] = useState('home');
+  const route = routeIds.includes(routePick) ? routePick : 'home';
+  const routeName = id => (id === 'home' ? x.home : (() => { const p = proxies.find(q => q.id === id); return p ? `${p.name} · ${p.ip || p.host}` : id; })());
+  const routeOfAcc = id => pk.routeOf?.[id] || 'home';
+  const accounts = useMemo(() => state.accounts.filter(a => routeOfAcc(a.id) === route), [state.accounts, pk.routeOf, route]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rs = pk.routes?.[route] || { holders: holders.size, waiting: waiting.size, unlimited: 0 };
+  const unlimitedN = accounts.filter(a => pk.counts?.[a.id] === UNLIMITED).length;
+  const closerId = pk.closers?.[route] || '';
   const errText = e => (e?.message?.includes('At most') ? fill(x.tooMany, { max: pk.slots }) : e?.message?.includes('unlimited; set fewer') ? fill(x.slotsLow, { count: unlimitedN }) : e?.message);
   const save = async (ids, value) => {
     try { await api.accounts.pkCounts(ids, value); await refresh(); }
@@ -114,7 +132,7 @@ export default function AutoPlayPkTab({ state, lang = 'tr', toast, refresh }) {
   // bulk set (selected accounts or a whole role): customers left out; Unlimited for more accounts
   // than there are places → the first ones in the Accounts order with a place left
   const setMany = async (list, value) => {
-    const ordered = byAccountOrder(state.accounts.filter(a => list.includes(a.id))).map(a => a.id);
+    const ordered = byAccountOrder(accounts.filter(a => list.includes(a.id))).map(a => a.id);
     const ids = ordered.filter(id => roleById[id] !== 'customer');
     const skipped = ordered.length - ids.length;
     if (skipped) toast(fill(x.bulkCustomer, { n: skipped }), 'info');
@@ -140,14 +158,15 @@ export default function AutoPlayPkTab({ state, lang = 'tr', toast, refresh }) {
   };
   const bulkNumber = v => Math.max(0, Math.floor(Number(v) || 0));
   const bulkRoles = defs.filter(d => d.id !== 'customer');
-  const roleIds = id => state.accounts.filter(a => roleById[a.id] === id).map(a => a.id);
+  const roleIds = id => accounts.filter(a => roleById[a.id] === id).map(a => a.id);
   const pickedRole = bulkRoleId || bulkRoles[0]?.id || '';
   const config = async patch => { try { await api.accounts.pkConfig(patch); await refresh(); } catch (e) { toast(errText(e), 'error'); } };
   const allRoles = ['main', 'main2', 'side', ...defs.map(d => d.id).filter(id => !['main', 'main2', 'side'].includes(id))];
   const withAll = (list, pool) => [...list.filter(id => pool.includes(id)), ...pool.filter(id => !list.includes(id))];
   const priority = withAll(pk.priorityRoles || [], allRoles);
   const order = withAll(pk.roleOrder || [], allRoles.filter(id => !['main', 'main2'].includes(id)));
-  const allSel = state.accounts.length > 0 && sel.length === state.accounts.length;
+  const allSel = accounts.length > 0 && accounts.every(a => sel.includes(a.id));
+  const setCloser = id => api.accounts.pkCloser(route, id || null).then(() => refresh()).catch(e => toast(e.message, 'error'));
   const toggle = id => setSel(s => (s.includes(id) ? s.filter(v => v !== id) : [...s, id]));
   const groupRow = (g, { open, toggle: openToggle }) => {
     const ids = g.accounts.map(a => a.id);
@@ -161,12 +180,23 @@ export default function AutoPlayPkTab({ state, lang = 'tr', toast, refresh }) {
   const statusOf = id => (holders.has(id) ? 'playing' : waiting.has(id) ? ((pk.counts?.[id] !== UNLIMITED && (pk.played?.[id] || 0) >= (pk.counts?.[id] ?? 5)) ? 'done' : 'queue') : 'idle');
 
   return <div className="pk-tab">
+    {routeIds.length > 1 && <div className="panel pk-routes">
+      <b>{x.ip}</b>
+      <div className="currency-toggle">{routeIds.map(id => { const r = pk.routes?.[id] || {}; return <button type="button" key={id} className={route === id ? 'on' : ''} onClick={() => { setRoute(id); setSel([]); }}>{routeName(id)} · {r.holders || 0}/{pk.slots}</button>; })}</div>
+      <small className="muted-text">{fill(x.ipHint, { slots: pk.slots })}</small>
+    </div>}
     <div className="panel pk-settings">
       <label className="switchline"><input type="checkbox" checked={pk.enabled !== false} onChange={e => config({ enabled: e.target.checked })} /><span>{x.enabled}</span><small className="muted-text">{x.enabledHint}</small></label>
       <label className="field"><span>{x.slots}</span>
         <input className="input" type="number" min="1" max="20" style={{ width: 80 }} defaultValue={pk.slots} key={pk.slots} onBlur={e => { const v = Number(e.target.value); if (v !== pk.slots) config({ slots: v }); }} />
         <small className="muted-text">{x.slotsHint}</small></label>
-      <div className="muted-text">{fill(x.used, { holders: holders.size, waiting: waiting.size, unlimited: unlimitedN })}</div>
+      <div className="muted-text">{routeIds.length > 1 ? <b>{routeName(route)}: </b> : null}{fill(x.used, { holders: rs.holders || 0, waiting: rs.waiting || 0, unlimited: unlimitedN })}</div>
+      <label className="field"><span>{x.closer}{routeIds.length > 1 ? ` · ${routeName(route)}` : ''}</span>
+        <select className="input" value={closerId} onChange={e => setCloser(e.target.value)}>
+          <option value="">{x.closerNone}</option>
+          {byAccountOrder(accounts.filter(a => roleById[a.id] !== 'customer')).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </select>
+        <small className="muted-text">{x.closerHint}</small></label>
       <label className="field"><span>{x.fullMode}</span>
         <select className="input" value={pk.fullMode || 'unlimited'} onChange={e => config({ fullMode: e.target.value })}>
           <option value="unlimited">{x.fullUnlimited}</option><option value="countFirst">{x.fullCount}</option>
@@ -199,8 +229,8 @@ export default function AutoPlayPkTab({ state, lang = 'tr', toast, refresh }) {
       </div>
     </div>
     <div className="panel table-panel pk-table"><table className="table">
-      <thead><tr><th className="select-col"><input type="checkbox" checked={allSel} onChange={() => setSel(allSel ? [] : state.accounts.map(a => a.id))} /></th><th>{x.account}</th><th>{x.role}</th><th>{x.count}</th><th>{x.today}</th><th>{x.status}</th></tr></thead>
-      <tbody>{grouped(state.accounts, a => <Row key={a.id} a={a} def={defs.find(d => d.id === roleById[a.id]) || defs.find(d => d.id === 'side')} count={pk.counts?.[a.id]} played={pk.played?.[a.id] || 0} st={statusOf(a.id)} x={x} checked={sel.includes(a.id)} onCheck={toggle} onSet={setOne} />, groupRow)}</tbody>
+      <thead><tr><th className="select-col"><input type="checkbox" checked={allSel} onChange={() => setSel(allSel ? [] : accounts.map(a => a.id))} /></th><th>{x.account}</th><th>{x.role}</th><th>{x.count}</th><th>{x.today}</th><th>{x.status}</th></tr></thead>
+      <tbody>{grouped(accounts, a => <Row key={a.id} a={a} closer={a.id === closerId} def={defs.find(d => d.id === roleById[a.id]) || defs.find(d => d.id === 'side')} count={pk.counts?.[a.id]} played={pk.played?.[a.id] || 0} st={statusOf(a.id)} x={x} checked={sel.includes(a.id)} onCheck={toggle} onSet={setOne} />, groupRow)}</tbody>
     </table></div>
     <details className="panel how"><summary>{x.howTitle}</summary><ul>{x.how.map((h, i) => <li key={i}>{h}</li>)}</ul></details>
   </div>;

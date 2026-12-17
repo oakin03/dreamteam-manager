@@ -1925,6 +1925,7 @@ function registerIpc() {
   // user stopped after the batch began is skipped, and one that was starting is stopped once up.
   ipcMain.handle('autoplay:pk-counts', async (_event, { ids, value } = {}) => { pkGate.setCounts(Array.isArray(ids) ? ids : [], value); emitState(); return pkGate.snapshot(); });
   ipcMain.handle('autoplay:pk-config', async (_event, patch) => { pkGate.setConfig(patch || {}); emitState(); return pkGate.snapshot(); });
+  ipcMain.handle('autoplay:pk-closer', async (_event, { route, accountId } = {}) => { pkGate.setCloser(String(route || 'home'), accountId || null); emitState(); return pkGate.snapshot(); });
   ipcMain.handle('accounts:start-many', async (_event, ids) => {
     // Müşteri accounts are never started by a bulk start, only by their own Play button
     const list = customerGuard.withoutCustomers((Array.isArray(ids) ? ids : []).filter(id => store.getAccounts().some(a => a.id === id)), 'Auto Play');

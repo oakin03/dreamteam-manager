@@ -71,9 +71,16 @@ class PkGate {
       counts: c.counts && typeof c.counts === 'object' ? c.counts : {},
       roleOrder: Array.isArray(c.roleOrder) ? c.roleOrder : [],
       priorityRoles: Array.isArray(c.priorityRoles) ? c.priorityRoles : UNLIMITED_ROLES,
-      fullMode: c.fullMode === 'countFirst' ? 'countFirst' : 'unlimited'
+      fullMode: c.fullMode === 'countFirst' ? 'countFirst' : 'unlimited',
+      // "son sonsuz" (user 2026-12-17): one account per IP route plays its own count first, then, when
+      // nobody else of that route waits for a place, goes on as if unlimited
+      closers: c.closers && typeof c.closers === 'object' ? c.closers : {}
     };
   }
+
+  // the IP route of an account ('home' or a server id); '#short' jobs count on their account
+  routeKey(id) { return this.routeOf(String(id).split('#')[0]) || 'home'; }
+  _isCloser(id, cfg = this.config()) { const r = this.routeKey(id); return cfg.closers[r] === id; }
 
   // every account's count: the saved one, else the default. Kept while the settings and the account
   // list are the same objects, at most COUNTS_TTL_MS (user 2026-12-14 "uygulama yanıt vermiyor": with
@@ -86,10 +93,12 @@ class PkGate {
     if (memo && memo.settings === this.store.getSettings() && memo.list === list && this.now() - memo.at < COUNTS_TTL_MS) return memo.out;
     const roles = this._roles(list);
     const out = {};
-    let unlimited = 0;
+    // every IP route has its own places, so its own unlimited ones (user 2026-12-17)
+    const unlimited = new Map();
+    const addU = id => { const r = this.routeKey(id); unlimited.set(r, (unlimited.get(r) || 0) + 1); };
     for (const a of list) {
       const v = cfg.counts[a.id];
-      if (v != null && Number.isFinite(Number(v))) { out[a.id] = Number(v) < 0 ? UNLIMITED : Math.floor(Number(v)); if (out[a.id] === UNLIMITED) unlimited++; }
+      if (v != null && Number.isFinite(Number(v))) { out[a.id] = Number(v) < 0 ? UNLIMITED : Math.floor(Number(v)); if (out[a.id] === UNLIMITED) addU(a.id); }
     }
     // defaults: Main / 2. Main first, then Side in account order, while places are left
     const rank = id => { const r = roles.get(id); return r === 'main' ? 0 : r === 'main2' ? 1 : r === 'side' ? 2 : 3; };
@@ -97,7 +106,7 @@ class PkGate {
     for (const a of [...pending].sort((x, y) => rank(x.id) - rank(y.id))) {
       const role = roles.get(a.id);
       if (role === 'customer') out[a.id] = 0;
-      else if (UNLIMITED_ROLES.includes(role) && unlimited < cfg.slots) { out[a.id] = UNLIMITED; unlimited++; }
+      else if (UNLIMITED_ROLES.includes(role) && (unlimited.get(this.routeKey(a.id)) || 0) < cfg.slots) { out[a.id] = UNLIMITED; addU(a.id); }
       else out[a.id] = DEFAULT_COUNT;
     }
     this._countsMemo = { settings: this.store.getSettings(), list, at: this.now(), out };
@@ -120,13 +129,19 @@ class PkGate {
     const current = this.counts();
     const next = { ...current };
     for (const id of ids || []) next[id] = v;
-    const unlimited = Object.values(next).filter(x => x === UNLIMITED).length;
-    if (v === UNLIMITED && unlimited > cfg.slots) {
-      const e = new Error(`At most ${cfg.slots} accounts can be unlimited`);
-      e.code = 'tooManyUnlimited'; e.params = { max: cfg.slots };
-      throw e;
+    if (v === UNLIMITED) {
+      const per = new Map();
+      for (const [id, c] of Object.entries(next)) if (c === UNLIMITED) { const r = this.routeKey(id); per.set(r, (per.get(r) || 0) + 1); }
+      for (const n of per.values()) if (n > cfg.slots) {
+        const e = new Error(`At most ${cfg.slots} accounts can be unlimited`);
+        e.code = 'tooManyUnlimited'; e.params = { max: cfg.slots };
+        throw e;
+      }
     }
-    this._saveConfig({ counts: next });
+    // a closer that is made unlimited / 0 by hand is not the closer any more
+    const closers = { ...cfg.closers };
+    for (const id of ids || []) for (const [r, c] of Object.entries(closers)) if (c === id && v === UNLIMITED) delete closers[r];
+    this._saveConfig({ counts: next, closers });
     this._pump();
   }
 
@@ -134,7 +149,9 @@ class PkGate {
     const p = {};
     if (patch.slots != null) {
       p.slots = Math.min(MAX_SLOTS, Math.max(1, Math.round(Number(patch.slots) || DEFAULT_SLOTS)));
-      const unlimited = Object.values(this.counts()).filter(x => x === UNLIMITED).length;
+      const per = new Map();
+      for (const [id, c] of Object.entries(this.counts())) if (c === UNLIMITED) { const r = this.routeKey(id); per.set(r, (per.get(r) || 0) + 1); }
+      const unlimited = Math.max(0, ...per.values());
       if (unlimited > p.slots) { const e = new Error(`${unlimited} accounts are unlimited; set fewer first`); e.code = 'slotsBelowUnlimited'; e.params = { count: unlimited }; throw e; }
     }
     if (Array.isArray(patch.roleOrder)) p.roleOrder = patch.roleOrder.map(String);
@@ -142,6 +159,22 @@ class PkGate {
     if (patch.fullMode) p.fullMode = patch.fullMode === 'countFirst' ? 'countFirst' : 'unlimited';
     if (patch.enabled != null) p.enabled = Boolean(patch.enabled);
     this._saveConfig(p);
+    this._pump();
+  }
+
+  // the closer of a route (null = none): its count becomes ${DEFAULT_COUNT} (user: "maç sayısı otomatik 5")
+  setCloser(route, accountId = null) {
+    const cfg = this.config();
+    const closers = { ...cfg.closers };
+    if (!accountId) delete closers[route];
+    else {
+      if (!this.accounts().some(a => a.id === accountId)) throw new Error('Account not found.');
+      if (this.routeKey(accountId) !== route) throw new Error('This account does not go out through this IP.');
+      closers[route] = accountId;
+    }
+    const patch = { closers };
+    if (accountId) patch.counts = { ...this.counts(), [accountId]: DEFAULT_COUNT };
+    this._saveConfig(patch);
     this._pump();
   }
 
@@ -188,6 +221,21 @@ class PkGate {
   playedOf(id) { return this._today()[id] || 0; }
 
   remaining(id, counts = this.counts()) {
+    const base = this._baseRemaining(id, counts);
+    if (base > 0) return base;
+    // the closer of its route: its count is played; it plays on while no other account of the same
+    // route waits for a place with matches left (it gives the place back after its match otherwise)
+    const cfg = this.config();
+    if (!this._isCloser(id, cfg)) return 0;
+    const r = this.routeKey(id);
+    for (const w of this.waiting.keys()) {
+      const wid = String(w).split('#')[0];
+      if (wid === id || this.routeKey(wid) !== r) continue;
+      if (this._baseRemaining(wid, counts) > 0) return 0;
+    }
+    return 1;
+  }
+  _baseRemaining(id, counts = this.counts()) {
     const c = counts[id];
     if (c === UNLIMITED) return Infinity;
     return Math.max(0, (c ?? DEFAULT_COUNT) - this.playedOf(id));
@@ -253,6 +301,8 @@ class PkGate {
   }
 
   _rankKey(id, counts, cfg, order, roles = null) {
+    // a closer that has played its own count waits behind everybody
+    if (cfg.closers && this._isCloser(id, cfg) && this._baseRemaining(id, counts) <= 0) return [9, 999, order.get(id) ?? 1e9];
     const unlimited = counts[id] === UNLIMITED;
     const role = roles ? roles.get(id) : this.roleOf(id);
     const first = cfg.fullMode === 'countFirst' ? !unlimited : unlimited;
@@ -298,7 +348,16 @@ class PkGate {
 
   snapshot() {
     const cfg = this.config();
-    return { ...cfg, counts: this.counts(), played: { ...this._today() }, day: this.played.day, holders: [...this.holders], waiting: [...this.waiting.keys()] };
+    const counts = this.counts();
+    // per IP route: places taken, accounts in line, unlimited ones, its closer; the route of every
+    // account that does not go out through the home IP
+    const routes = { home: { holders: 0, waiting: 0, unlimited: 0, closer: cfg.closers.home || null } };
+    const routeOf = {};
+    const of = r => (routes[r] ||= { holders: 0, waiting: 0, unlimited: 0, closer: cfg.closers[r] || null });
+    for (const a of this.accounts()) { const r = this.routeKey(a.id); if (r !== 'home') routeOf[a.id] = r; if (counts[a.id] === UNLIMITED) of(r).unlimited++; else of(r); }
+    for (const id of this.holders) of(this.routeKey(id)).holders++;
+    for (const id of this.waiting.keys()) of(this.routeKey(id)).waiting++;
+    return { ...cfg, counts, played: { ...this._today() }, day: this.played.day, holders: [...this.holders], waiting: [...this.waiting.keys()], routes, routeOf };
   }
 }
 

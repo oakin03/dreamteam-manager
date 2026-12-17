@@ -374,6 +374,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     stopMany: (ids) => ipcRenderer.invoke('accounts:stop-many', ids),
     pkCounts: (ids, value) => ipcRenderer.invoke('autoplay:pk-counts', { ids, value }),
     pkConfig: (patch) => ipcRenderer.invoke('autoplay:pk-config', patch),
+    pkCloser: (route, accountId) => ipcRenderer.invoke('autoplay:pk-closer', { route, accountId }),
     selectTask: (id, taskId) => ipcRenderer.invoke('accounts:select-task', { id, taskId }),
     setMain: (id) => ipcRenderer.invoke('accounts:set-main', id),
     setRole: (id, role) => ipcRenderer.invoke('accounts:set-role', { id, role })

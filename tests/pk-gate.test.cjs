@@ -167,3 +167,46 @@ test('a release with ~1150 accounts in line stays fast', async () => {
   assert.equal(gate.holders.size, 20);
   void all;
 });
+
+test('IP routes: every route has its own unlimited limit; defaults fill each route', () => {
+  let s = { autoPlayPk: { slots: 2 } };
+  const route = { s1: 'p1', s2: 'p1', s3: 'p1' };
+  const gate = new PkGate({ store: { getSettings: () => s, saveSettings: n => { s = n; } }, roleOf: () => 'side', accounts: () => ['h1', 'h2', 'h3', 's1', 's2', 's3'].map(id => ({ id })), routeOf: id => route[id] || null });
+  const c = gate.counts();
+  assert.deepEqual(['h1', 'h2', 'h3'].map(id => c[id]), [UNLIMITED, UNLIMITED, 5], 'home: 2 unlimited');
+  assert.deepEqual(['s1', 's2', 's3'].map(id => c[id]), [UNLIMITED, UNLIMITED, 5], 'the server: 2 more');
+  assert.throws(() => gate.setCounts(['s3'], -1), e => e.code === 'tooManyUnlimited');
+  gate.setCounts(['h1'], 3);
+  gate.setCounts(['h3'], -1); // home has room again
+  const snap = gate.snapshot();
+  assert.equal(snap.routes.home.unlimited, 2);
+  assert.equal(snap.routes.p1.unlimited, 2);
+  assert.equal(snap.routeOf.s1, 'p1');
+});
+
+test('closer ("son sonsuz"): its count becomes 5, plays it in line, then goes on while nobody of its route waits', async () => {
+  let s = { autoPlayPk: { slots: 1, counts: { a: 1, b: 1, c: 1 } } };
+  const gate = new PkGate({ store: { getSettings: () => s, saveSettings: n => { s = n; } }, roleOf: () => 'dummy', accounts: () => ['a', 'b', 'c'].map(id => ({ id })) });
+  gate.setCloser('home', 'c');
+  assert.equal(gate.counts().c, 5);
+  assert.throws(() => gate.setCloser('p9', 'c'), /does not go out/);
+  for (let i = 0; i < 5; i++) gate.addPlayed('c');
+  const got = [];
+  const tick = () => new Promise(r => setImmediate(r));
+  gate.acquire('c').then(() => got.push('c'));
+  await tick(); await tick();
+  assert.deepEqual(got, ['c'], 'its own 5 played and nobody waits: it plays on');
+  assert.equal(gate.remaining('c'), 1);
+  gate.acquire('a').then(() => got.push('a'));
+  await tick(); await tick();
+  assert.equal(gate.remaining('c'), 0, 'a waits with a match left: c gives the place back after its match');
+  gate.release('c');
+  await tick(); await tick();
+  assert.deepEqual(got, ['c', 'a']);
+  gate.addPlayed('a'); gate.release('a');
+  gate.acquire('c').then(() => got.push('c2'));
+  await tick(); await tick();
+  assert.deepEqual(got, ['c', 'a', 'c2'], 'nobody else waits: c plays on again');
+  gate.setCloser('home', null);
+  assert.equal(gate.remaining('c'), 0, 'not the closer any more: done for the day');
+});
