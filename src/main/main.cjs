@@ -1297,7 +1297,8 @@ async function injuryViewOne(accountId) {
     // the installed Chrome (user 2026-12-14): Cloudflare's check on the login does not pass in the
     // Playwright Chromium, in Chrome it passes by itself; the sign in fills the form and clicks when
     // the check is done. Each account keeps its own Chrome profile, so the next open is signed in.
-    const chrome = await chromeOpener({ profileDir: path.join(dataDir, 'view-chrome', accountId), windowSize: '1280,860', connect: url => require('playwright').chromium.connectOverCDP(url) })();
+    // an account routed through another IP opens through that route too (user 2026-12-17)
+    const chrome = await chromeOpener({ profileDir: path.join(dataDir, 'view-chrome', accountId), windowSize: '1280,860', proxy: netRoutes?.browserProxy(accountId)?.server || null, connect: url => require('playwright').chromium.connectOverCDP(url) })();
     const page = await chrome.newPage();
     session = { accountId, page, context: page.context(), close: () => chrome.close() };
     page.context().browser()?.on?.('disconnected', () => { session.closed = true; finish(); });
