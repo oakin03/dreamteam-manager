@@ -71,9 +71,12 @@ class GameSocket {
   static _openOnce({ createSocket = (url, options) => io(url, options), path = '/socket/', cookie = null, userId = null, signal = null, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) return reject(abortError());
+      // a signed-in socket of an account routed through another IP (net-routes.cjs) uses that route
+      const agent = cookie && GameSocket.routeAgent ? GameSocket.routeAgent(userId || cookieUsers.get(String(cookie))) : null;
       const socket = createSocket(SOCKET_URL, {
         path, transports: ['websocket'], reconnection: true, reconnectionDelay: 1000, reconnectionDelayMax: 5000,
-        ...(cookie ? { withCredentials: true, extraHeaders: { Cookie: cookie } } : {})
+        ...(cookie ? { withCredentials: true, extraHeaders: { Cookie: cookie } } : {}),
+        ...(agent ? { agent } : {})
       });
       // a signed-in sim / event socket registers its user before the caller's first write
       if (REGISTER_PATH.test(path) && cookie) autoRegister(socket, userId || cookieUsers.get(String(cookie)));

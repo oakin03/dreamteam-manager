@@ -4,6 +4,12 @@ contextBridge.exposeInMainWorld('dreamteam', {
   bootstrap: () => ipcRenderer.invoke('app:bootstrap'),
   refresh: () => ipcRenderer.invoke('app:refresh'),
   resyncState: (keys) => ipcRenderer.send('app:state-resync', keys),
+  routes: {
+    save: (proxies) => ipcRenderer.invoke('routes:save', proxies),
+    check: (id) => ipcRenderer.invoke('routes:check', id),
+    prepare: (id) => ipcRenderer.invoke('routes:prepare', id),
+    pickKey: () => ipcRenderer.invoke('routes:pick-key')
+  },
   onState: (callback) => {
     // the ack comes after the page has handled it (React draws in the task before), so
     // the next state is sent only when the page is ready for it

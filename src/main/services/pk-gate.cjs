@@ -36,7 +36,10 @@ function nextManilaMidnight(now) {
 class PkGate {
   // roleOf(id): 'main' | 'main2' | 'side' | 'customer' | a role id; accounts(): [{ id }] in the
   // user's account order
-  constructor({ store, roleOf, accounts, onChanged = null, now = () => Date.now() }) {
+  // routeOf(id): the IP route of the account (net-routes.cjs) or null for the home IP; every route
+  // has its own places (user 2026-12-17: the game's limit is per IP)
+  constructor({ store, roleOf, accounts, onChanged = null, now = () => Date.now(), routeOf = () => null }) {
+    this.routeOf = routeOf;
     this.store = store;
     this.roleOf = roleOf;
     this.accounts = accounts;
@@ -268,16 +271,24 @@ class PkGate {
     const cmp = (a, b) => { const x = keyOf(a), y = keyOf(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
     const ready = [...this.waiting.keys()].filter(id => this.remaining(id, counts) > 0).sort(cmp);
     const places = cfg.enabled ? cfg.slots : Infinity;
+    // every IP route has its own places; '#short' jobs count on their account's route
+    const routeKey = id => this.routeOf(String(id).split('#')[0]) || 'home';
+    const held = new Map();
+    for (const id of this.holders) { const r = routeKey(id); held.set(r, (held.get(r) || 0) + 1); }
     // places kept for unlimited accounts that run but are not in line yet (their routine runs)
-    const reserved = cfg.fullMode === 'countFirst' ? 0 : [...this.joined].filter(id => counts[id] === UNLIMITED && !this.holders.has(id) && !this.waiting.has(id) && !this.away.has(id)).length;
-    while (ready.length) {
-      const id = ready[0];
-      const free = places - this.holders.size - (counts[id] === UNLIMITED ? 0 : reserved);
-      if (free <= 0) break;
-      ready.shift();
+    const reserved = new Map();
+    if (cfg.fullMode !== 'countFirst') for (const id of this.joined) if (counts[id] === UNLIMITED && !this.holders.has(id) && !this.waiting.has(id) && !this.away.has(id)) { const r = routeKey(id); reserved.set(r, (reserved.get(r) || 0) + 1); }
+    const blocked = new Set();
+    for (let i = 0; i < ready.length;) {
+      const id = ready[i];
+      const r = routeKey(id);
+      const free = places - (held.get(r) || 0) - (counts[id] === UNLIMITED ? 0 : (reserved.get(r) || 0));
+      if (free <= 0 || blocked.has(r)) { blocked.add(r); i++; continue; }
+      ready.splice(i, 1);
       const entry = this.waiting.get(id);
       this.waiting.delete(id);
       this.holders.add(id);
+      held.set(r, (held.get(r) || 0) + 1);
       entry.grant();
     }
     // tell the rest where they are

@@ -37,6 +37,7 @@ const { AutoTradeEngine } = require('./services/auto-trade-engine.cjs'); // @str
 const { CardFactoryService, CardFactoryMulti } = require('./services/card-factory-service.cjs'); // @strip(match)
 const { eachAtOnce } = require('./services/wide.cjs');
 const { PkGate } = require('./services/pk-gate.cjs');
+const { NetRoutes } = require('./services/net-routes.cjs');
 let pkGate = null;
 function isDummyRoleId(roleId) {
   const def = (store.getSettings()?.accountRoleDefs || []).find(d => d.id === roleId);
@@ -177,6 +178,7 @@ let lastCardFactoryRevision = -1;
 let market;
 let listingMove;
 let gameSessions;
+let netRoutes;
 let players;
 let rosters;
 let bag;
@@ -310,6 +312,7 @@ function snapshot({ incremental = false, force = false } = {}) {
     tournamentLive: tournamentLive?.snapshot() || null, // @strip(basic)
     ots: ots?.snapshot() || null, // @strip(basic)
     autoPlayPk: lz('autoPlayPk', () => pkGate ? pkGate.snapshot() : null),
+    netRoutes: netRoutes?.snapshot() || null,
     apBatch: startBatches.size ? [...startBatches].reduce((o, r) => ({ running: true, done: o.done + r.done, total: o.total + r.total, started: o.started + r.started }), { running: true, done: 0, total: 0, started: 0 }) : null,
     dailyRoutine: lz('dailyRoutine', () => dailyRoutine?.snapshot({ withTasks: false }) || { selected: [], accounts: {} }),
     dailyTasks: lz('dailyTasks', () => dailyRoutine?.tasksSnapshot?.() || {}),
@@ -1454,6 +1457,9 @@ function initServices() {
   gameHealth.onDeclaredDown = () => { maintenanceDown().catch(() => {}); };
   gameHealth.onBack = () => { maintenanceUp().catch(() => {}); };
   accountProfile = new AccountProfileService({ store, onChanged: emitState, activity });
+  // IP routes (user 2026-12-17): chosen accounts go out through other IPs (free cloud servers over SSH)
+  netRoutes = new NetRoutes({ store, activity, onChanged: emitState });
+  require('./services/game-socket.cjs').GameSocket.routeAgent = userId => netRoutes.agentForUser(userId);
   registry = new TaskRegistry({ taskDir: taskDir(), bundledTaskDir: bundledTasksDir() });
   browserService = new BrowserService({
     dataDir,
@@ -1471,7 +1477,9 @@ function initServices() {
     } });
     setTokenSource(signal => turnstileFarm.token(signal));
   }
-  gameSessions = new GameSessions({ browserService, credentials, accountProfile, activity, savePath: path.join(dataDir, 'sessions.dat') });
+  browserService.routeProxy = id => netRoutes.browserProxy(id);
+  gameSessions = new GameSessions({ browserService, credentials, accountProfile, activity, savePath: path.join(dataDir, 'sessions.dat'), routeFetch: id => netRoutes.fetchFor(id) });
+  netRoutes.apply();
   gameSessions.startRecheck();
   require('./services/game-socket.cjs').GameSocket.onAuthLost(cookie => { gameSessions.authLost(cookie, id => store.getAccounts().find(a => a.id === id)).catch(() => {}); });
   cards = new CardsService({ store, activity, accountProfile, sessions: gameSessions, onChanged: emitState });
@@ -1480,7 +1488,7 @@ function initServices() {
   dailyRoutine = new DailyRoutineService({ store, activity, sessions: gameSessions, gameHealth, onChanged: emitState });
   customerGuard.configure({ store, activity, onChanged: emitState, signIns: (id, steps) => dailyRoutine.signInsFor(id, steps) }); // @strip(pro,basic,match)
   // PK places (game patch 2026-12-14: 20 teams per IP in PK matches at once) + daily match counts
-  pkGate = new PkGate({ store, roleOf: accountRoleOf, accounts: () => store.getAccounts(), onChanged: emitState });
+  pkGate = new PkGate({ store, roleOf: accountRoleOf, accounts: () => store.getAccounts(), onChanged: emitState, routeOf: id => netRoutes.routeOf(id) });
   dailyRoutine.pkGate = pkGate; // Friendly / Group Match refused for the IP limit wait for a place
   engine = new TaskEngine({
     gameHealth,
@@ -1814,6 +1822,10 @@ function registerIpc() {
     return `{${parts.join(',')}}`;
   });
   ipcMain.on('app:state-ack', onStateAck);
+  ipcMain.handle('routes:save', async (_event, proxies) => netRoutes.save(proxies));
+  ipcMain.handle('routes:check', async (_event, id) => netRoutes.check(id));
+  ipcMain.handle('routes:prepare', async (_event, id) => netRoutes.prepare(id));
+  ipcMain.handle('routes:pick-key', async () => { const r = await dialog.showOpenDialog(mainWindow, { properties: ['openFile'], filters: [{ name: 'SSH key', extensions: ['key', 'pem', '*'] }] }); return r.canceled ? null : r.filePaths[0]; });
   // the page got a patch for a value it does not have: those parts go whole with the next state
   ipcMain.on('app:state-resync', (_event, keys) => {
     for (const key of Array.isArray(keys) ? keys.slice(0, 200) : []) if (typeof key === 'string') forgetSent(key);
@@ -2603,6 +2615,7 @@ async function shutdownServices() {
   // Each step on its own: one failing service must not leave the others
   // (or their Chromium processes) running.
   const steps = [
+    () => netRoutes?.stop(),
     () => matchControl?.stop(), // @strip(basic)
     () => tournamentLive?.stop(), // @strip(basic)
     () => ots?.stop(), // @strip(basic)

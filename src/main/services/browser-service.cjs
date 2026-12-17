@@ -93,7 +93,9 @@ class BrowserService {
   async _launchRaw(account, visible) {
     const profileDir = this.profileDir(account.id);
     ensureDir(profileDir);
+    const proxy = this.routeProxy?.(account.id) || null; // IP routes (net-routes.cjs)
     const context = await chromium.launchPersistentContext(profileDir, {
+      ...(proxy ? { proxy } : {}),
       headless: !visible,
       viewport: { width: 1440, height: 900 },
       locale: 'en-US',

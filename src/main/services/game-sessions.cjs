@@ -45,9 +45,11 @@ function isTransient(error) {
 }
 
 class GameSessions {
-  constructor({ browserService, credentials, accountProfile = null, httpLogin: login = httpLogin, checkSession = checkSessionHttp, savePath = null, activity = null, retryWaits = RETRY_WAIT_MS }) {
+  constructor({ browserService, credentials, accountProfile = null, httpLogin: login = httpLogin, checkSession = checkSessionHttp, savePath = null, activity = null, retryWaits = RETRY_WAIT_MS, routeFetch = null }) {
     this.httpLogin = login;
     this.checkSession = checkSession;
+    // IP routes (net-routes.cjs): accountId → a fetch through its route, or null for the home IP
+    this.routeFetch = routeFetch;
     this.savePath = savePath;
     // the key first: read before it, the encrypted file did not parse and every start signed
     // every account in again (user 2026-12-14: 135 saved sessions, none used after a restart)
@@ -200,7 +202,7 @@ class GameSessions {
           if (!session) continue;
           await this._httpSlot(id, true);
           let fresh;
-          try { fresh = await this.checkSession(session); } catch { fresh = undefined; } finally { this._httpRelease(); }
+          try { fresh = await this.checkSession(session, this._via(id)); } catch { fresh = undefined; } finally { this._httpRelease(); }
           if (fresh === undefined) continue; // no answer: next hour
           checked++;
           if (this.cache.get(id) !== session) continue; // signed in again meanwhile
@@ -224,7 +226,7 @@ class GameSessions {
     this.authLostAt.set(id, now);
     const session = this.cache.get(id);
     let fresh;
-    try { fresh = await this.checkSession(session); } catch { return false; } // no answer: not a lost session
+    try { fresh = await this.checkSession(session, this._via(id)); } catch { return false; } // no answer: not a lost session
     if (this.cache.get(id) !== session) return false;
     if (fresh) { this.cache.set(id, fresh); noteSession(fresh.cookieHeader, fresh.userId); this._keep(id, fresh); return false; }
     this.invalidate(id);
@@ -245,6 +247,8 @@ class GameSessions {
     this.reSignTimer.unref?.();
   }
 
+  _via(accountId) { const f = this.routeFetch?.(accountId); return f ? { fetchImpl: f } : undefined; }
+
   // a session kept from an earlier run: one /api/auth/session read; null when it is gone
   // No answer (the internet / the game is down; 2026-12-14 after a power cut ~220 accounts fell back
   // to a new sign in with a Cloudflare token each while their saved sessions were still good): asked
@@ -256,7 +260,7 @@ class GameSessions {
       if (!saved) return null;
       await this._httpSlot(account.id, low);
       try {
-        const session = await this.checkSession(saved);
+        const session = await this.checkSession(saved, this._via(account.id));
         if (session) return session;
         this.saved.delete(account.id); this._saveSoon();
         return null;
@@ -277,7 +281,7 @@ class GameSessions {
     for (let attempt = 1; ; attempt++) {
       await this._httpSlot(account.id, low);
       try {
-        return await this.httpLogin(account.login, password);
+        return await this.httpLogin(account.login, password, this._via(account.id));
       } catch (error) {
         if (!isTransient(error)) { error.refused = true; throw error; }
         this._noteFailure(error);
