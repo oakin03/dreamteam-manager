@@ -1,4 +1,4 @@
-const { io } = require('./sio.cjs');
+const { io, noteCookie } = require('./sio.cjs');
 const customer = require('./customer-guard.cjs');
 // a switched-off feature of a Müşteri account (customer-guard.cjs) never reaches the game
 function customerCheck(event, payload, socketUserId) {
@@ -19,7 +19,7 @@ const DEFAULT_TIMEOUT_MS = 15000;
 // is needed (1147 accounts failed 12-01..12-02 without it). Any new match mode gets it here.
 const REGISTER_PATH = /^\/(simulation-socket|event-socket)\/$/;
 const cookieUsers = new Map(); // session cookie -> userId (GameSessions tells)
-function noteSession(cookie, userId) { if (cookie && userId) cookieUsers.set(String(cookie), String(userId)); }
+function noteSession(cookie, userId) { if (cookie && userId) { cookieUsers.set(String(cookie), String(userId)); noteCookie(cookie, userId); } }
 // Sends register now (if connected) and after every reconnect. `raw` is a socket.io socket.
 function autoRegister(raw, userId) {
   if (!raw || !userId) return;

@@ -69,3 +69,21 @@ test('game sockets: a signed-in socket of a routed user gets its agent, an anony
     assert.equal(seen[2].agent, undefined);
   } finally { GameSocket.routeAgent = null; }
 });
+
+test('every signed-in socket made anywhere (Auto Play Quick Play task too) takes its account route', () => {
+  const sio = require('../src/main/services/sio.cjs');
+  const { noteSession } = require('../src/main/services/game-socket.cjs');
+  const agent = { tag: 'route-p1' };
+  sio.setRouter(uid => (uid === 'u1' ? agent : null));
+  try {
+    noteSession('session=routed', 'u1');
+    noteSession('session=home', 'u2');
+    const a = sio.io('https://example.invalid', { autoConnect: false, extraHeaders: { Cookie: 'session=routed' } });
+    const b = sio.io('https://example.invalid', { autoConnect: false, extraHeaders: { Cookie: 'session=home' } });
+    const c = sio.io('https://example.invalid', { autoConnect: false });
+    assert.equal(a.io.opts.agent, agent);
+    assert.ok(!b.io.opts.agent);
+    assert.ok(!c.io.opts.agent);
+    a.close(); b.close(); c.close();
+  } finally { sio.setRouter(null); }
+});

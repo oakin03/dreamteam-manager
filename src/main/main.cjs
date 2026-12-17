@@ -1460,6 +1460,8 @@ function initServices() {
   // IP routes (user 2026-12-17): chosen accounts go out through other IPs (free cloud servers over SSH)
   netRoutes = new NetRoutes({ store, activity, onChanged: emitState });
   require('./services/game-socket.cjs').GameSocket.routeAgent = userId => netRoutes.agentForUser(userId);
+  // every signed-in socket (also Auto Play's Quick Play task, tournaments, Trading Hall) takes its account's route
+  require('./services/sio.cjs').setRouter(userId => (userId ? netRoutes.agentForUser(userId) : null));
   registry = new TaskRegistry({ taskDir: taskDir(), bundledTaskDir: bundledTasksDir() });
   browserService = new BrowserService({
     dataDir,
