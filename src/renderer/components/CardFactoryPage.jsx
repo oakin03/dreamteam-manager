@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import SortTable from './SortTable';
 import { filOf } from '../i18n-fil';
 import { GroupedPicks, useGroupedRows, groupRowOf, sumOf } from './AccountGroups';
@@ -49,7 +49,9 @@ const fill = (s, p = {}) => String(s || '').replace(/\{(\w+)\}/g, (_, k) => (p[k
 
 export default function CardFactoryPage({ state, t, toast, msgText }) {
   const x = TEXT[t.lang] || TEXT.en;
-  const cf = state.cardFactory || {};
+  // the targets come keyed by id (main.cjs cardFactoryState): only the changed rows travel
+  const cfIn = state.cardFactory || {};
+  const cf = useMemo(() => cfIn.targetsById ? { ...cfIn, targets: (cfIn.targetOrder || []).map(id => cfIn.targetsById[id]).filter(Boolean) } : cfIn, [cfIn]);
   const accounts = state.accounts || [];
   const running = Boolean(cf.running);
   const saved = cf.config || {};
@@ -189,6 +191,15 @@ function CfPrep({ x, toast, toFinish, onClose }) {
   </div></div>;
 }
 
+const CfRow = memo(function CfRow({ r, x }) {
+  return <tr className={['scouting', 'trading', 'converting', 'opening'].includes(r.status) ? 'dp-live' : ''}>
+    <td><b>{r.name}</b></td><td>{r.role === 'target' ? x.acc.target : x.acc.side}</td>
+    <td className={r.status === 'error' ? 'bad-text' : ''}>{x.st[r.status] || r.status}</td>
+    <td className="num">{r.signed || 0}</td><td className="num">{r.traded || 0}</td><td className="num">{r.spent || 0}</td>
+    <td className="muted-text">{x.note[r.note] || r.note || ''}</td>
+  </tr>;
+}, (a, b) => a.x === b.x && a.r.status === b.r.status && a.r.note === b.r.note && a.r.signed === b.r.signed && a.r.traded === b.r.traded && a.r.spent === b.r.spent && a.r.name === b.r.name && a.r.role === b.r.role);
+
 function CfTarget({ part, cf, running, many, accounts, form, x, t, msgText }) {
   const grp = useGroupedRows('cf-rows');
   const run = cf.run;
@@ -196,22 +207,22 @@ function CfTarget({ part, cf, running, many, accounts, form, x, t, msgText }) {
   const goal = Number((!running && Number(form.goals?.[cf.targetId]) >= 1 && form.goals[cf.targetId]) || run?.config?.goal || form.goal) || 0;
   const pct = goal ? Math.min(100, Math.round(made / goal * 100)) : 0;
   const dur = h => (h >= 1 ? `${Math.floor(h)} ${x.hours} ${Math.round((h % 1) * 60)} ${x.mins}` : `${Math.round(h * 60)} ${x.mins}`);
-  const name = id => accounts.find(a => a.id === id)?.name || id;
-  const rows = run ? Object.values(run.accounts || {}).map(r => ({ ...r, name: name(r.id) })) : [];
-  const targetRow = rows.filter(r => r.role === 'target');
-  const sideRows = rows.filter(r => r.role !== 'target');
-  const row = r => <tr key={r.id} className={['scouting', 'trading', 'converting', 'opening'].includes(r.status) ? 'dp-live' : ''}>
-    <td><b>{r.name}</b></td><td>{r.role === 'target' ? x.acc.target : x.acc.side}</td>
-    <td className={r.status === 'error' ? 'bad-text' : ''}>{x.st[r.status] || r.status}</td>
-    <td className="num">{r.signed || 0}</td><td className="num">{r.traded || 0}</td><td className="num">{r.spent || 0}</td>
-    <td className="muted-text">{x.note[r.note] || r.note || ''}</td>
-  </tr>;
+  // 2026-12-17 (window froze): every row looked its name up in all accounts and every row was drawn
+  // again each second; now names come from one map, rows are made again only when they change and a
+  // row is drawn again only when its own values changed (CfRow)
+  const names = useMemo(() => new Map(accounts.map(a => [a.id, a.name])), [accounts]);
+  const name = id => names.get(id) || id;
+  const accs = run?.accounts;
+  const rows = useMemo(() => (accs ? Object.values(accs).map(r => ({ ...r, name: names.get(r.id) || r.id })) : []), [accs, names]);
+  const targetRow = useMemo(() => rows.filter(r => r.role === 'target'), [rows]);
+  const sideRows = useMemo(() => rows.filter(r => r.role !== 'target'), [rows]);
+  const row = r => <CfRow key={r.id} r={r} x={x} sortValues={[r.name, r.role === 'target' ? x.acc.target : x.acc.side, x.st[r.status] || r.status, r.signed || 0, r.traded || 0, r.spent || 0, x.note[r.note] || r.note || '']} />;
   const stepText = run?.status === 'running' && run.step ? fill(x.step[run.step] || '', { t: run.stepParams?.at ? new Date(run.stepParams.at).toLocaleTimeString() : '' }) : '';
 
   const targetName = name(cf.targetId || run?.config?.targetId || '');
   // total time of this target's run, from the start to the end (user 2026-11-29)
   const [, tick] = useState(0);
-  useEffect(() => { if (!running) return undefined; const id = setInterval(() => tick(n => n + 1), 1000); return () => clearInterval(id); }, [running]);
+  useEffect(() => { if (!running || part === 'table') return undefined; const id = setInterval(() => tick(n => n + 1), 1000); return () => clearInterval(id); }, [running, part]);
   const started = Date.parse(run?.startedAt || '');
   const ended = Date.parse(run?.finishedAt || '');
   const secs = Number.isFinite(started) ? Math.max(0, Math.round(((running || !Number.isFinite(ended) ? Date.now() : ended) - started) / 1000)) : null;

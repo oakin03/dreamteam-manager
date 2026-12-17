@@ -594,12 +594,25 @@ class CardFactoryService {
     return this.targetLock.run(async () => {
       const cfg = this.data.run.config;
       const target = this.conns.get(cfg.targetId) || await this._open(cfg.targetId, signal);
-      const side = this.conns.get(sideId);
+      // the side's socket can be closed while it waited for the target (2026-12-17: "Cannot read
+      // properties of undefined (reading 'roster')" every ~10 min): opened again instead
+      let side = this.conns.get(sideId) || await this._open(sideId, signal);
+      // A side waits its turn for the target, at busy times for minutes; its socket can go quiet
+      // meanwhile (2026-12-17 live: 27 of 36 trades failed with "No reply to getTeamOptimized").
+      // The first look is asked once more over a new connection before the turn is given up.
+      const firstLook = async () => {
+        try { return await side.roster(); } catch (error) {
+          if (signal.aborted || !/No reply|timed out|disconnected/i.test(error.message)) throw error;
+          this._close(sideId);
+          side = await this._open(sideId, signal);
+          return side.roster();
+        }
+      };
       let moved = 0;
       let dupConverted = false;
       for (let round = 0; round < MAX_TRADE_ROUNDS; round++) {
         if (signal.aborted) throw abortError();
-        const sideRoster = R.rosterOf(await side.roster());
+        const sideRoster = R.rosterOf(round === 0 ? await firstLook() : await side.roster());
         let tgt = R.rosterOf(await target.roster());
         const held = (this.data.holds[sideId] || []).filter(p => sideRoster.ids.has(p.id));
         this.data.holds[sideId] = held;

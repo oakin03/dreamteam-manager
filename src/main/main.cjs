@@ -357,7 +357,7 @@ function snapshot({ incremental = false, force = false } = {}) {
   if (autoTrade && (!incremental || lastAutoTradeRevision !== autoTrade.revision)) { state.autoTrade2 = autoTrade.snapshot(); lastAutoTradeRevision = autoTrade.revision; } // @strip(match)
   //@only(match) if (tradePricing) state.autoTrade2 = { pricing: tradePricing.pricing };
   { const rev = [...autoTradeExtra.values()].reduce((n, e) => n + (e.revision || 0), 0) + autoTradeExtra.size * 1e9; if (!incremental || lastAutoTradeExtraRev !== rev) { state.autoTradeExtra = extraTradeSnapshots(); lastAutoTradeExtraRev = rev; } } // @strip(match)
-  if (cardFactory && (!incremental || lastCardFactoryRevision !== cardFactory.revision)) { state.cardFactory = cardFactory.snapshot(); lastCardFactoryRevision = cardFactory.revision; } // @strip(match)
+  if (cardFactory && (!incremental || lastCardFactoryRevision !== cardFactory.revision)) { state.cardFactory = cardFactoryState(cardFactory.snapshot()); lastCardFactoryRevision = cardFactory.revision; } // @strip(match)
   // 640 players: sent when the list or the roles changed.
   const playersKey = players ? `${players.revision}:${store.revision('cardMetadata')}:${store.revision('cardRoles')}:${store.revision('cards')}` : null;
   if (players && (!incremental || lastPlayersKey !== playersKey)) { state.players = players.snapshot(); lastPlayersKey = playersKey; }
@@ -375,6 +375,17 @@ function snapshot({ incremental = false, force = false } = {}) {
   lastTradeScanning = scanning; // @strip(match)
   lastActivityRevision = store.revision('activity');
   return state;
+}
+
+// Card Factory for the page (2026-12-17: the window froze after ~2.5 h; 47 x 670 KB = 31 MB a minute went
+// to it): the targets were an array (and the first target's whole run once more on top), so every row
+// change sent every row of every target. Now the targets go keyed by id, so only changed rows go as a
+// patch (onlyChanged); the page puts the array back.
+function cardFactoryState(s) {
+  if (!s?.targets?.length) return s;
+  const { targets, run, history, ...rest } = s;
+  const byId = {}; for (const t of targets) byId[t.targetId] = t;
+  return { ...rest, targetOrder: targets.map(t => t.targetId), targetsById: byId };
 }
 
 function emitState() {
