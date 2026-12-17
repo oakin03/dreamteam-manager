@@ -86,6 +86,10 @@ function prepareScript(user) {
     // ~750 MB, the kernel runs out of memory and the server stops answering (seen on its console).
     'sudo systemctl disable --now dnf-makecache.timer >/dev/null 2>&1 || true',
     'sudo systemctl disable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true',
+    // a second free server came with 448 MB of its 1 GB kept for crash dumps (crashkernel): give it back
+    // (takes effect at the next restart of the server)
+    'sudo systemctl disable kdump >/dev/null 2>&1 || true',
+    "grep -q crashkernel /proc/cmdline && command -v grubby >/dev/null && sudo grubby --update-kernel=ALL --remove-args=crashkernel >/dev/null 2>&1 || true",
     "swapon --show --noheadings | grep -q . || { sudo fallocate -l 1G /.swapfile && sudo chmod 600 /.swapfile && sudo mkswap /.swapfile >/dev/null && sudo swapon /.swapfile && echo '/.swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null; } || true",
     'sudo systemctl daemon-reload', 'sudo systemctl enable dtproxy >/dev/null 2>&1', 'sudo systemctl restart dtproxy',
     'sleep 2', 'systemctl is-active dtproxy', ''
