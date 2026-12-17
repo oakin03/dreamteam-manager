@@ -79,7 +79,10 @@ function prepareScript(user) {
     `cat > /home/${user}/dtproxy.py <<'PYEOF'`, PROXY_PY, 'PYEOF',
     "sudo tee /etc/systemd/system/dtproxy.service >/dev/null <<'SVCEOF'",
     '[Unit]', 'Description=DreamTeam Manager local proxy (127.0.0.1 only)', 'After=network-online.target', '',
-    '[Service]', `ExecStart=/usr/bin/python3 /home/${user}/dtproxy.py`, 'Restart=always', 'RestartSec=3', `User=${user}`, 'OOMScoreAdjust=-900', '',
+    '[Service]', `ExecStart=/usr/bin/python3 /home/${user}/dtproxy.py`, 'Restart=always', 'RestartSec=3', `User=${user}`, 'OOMScoreAdjust=-900',
+    // one proxied connection = 2 open files: at the default 1024 the proxy refused new connections past ~480
+    // ('Too many open files', 2026-12-17: half of the Card Factory turns failed with 'websocket error')
+    'LimitNOFILE=1048576', '',
     '[Install]', 'WantedBy=multi-user.target', 'SVCEOF',
     'sudo restorecon /etc/systemd/system/dtproxy.service >/dev/null 2>&1 || true',
     // The free 1 GB server froze twice a day: the hourly package-cache refresh (dnf makecache) takes

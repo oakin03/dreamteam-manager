@@ -109,6 +109,7 @@ test('routes: prepare keeps the free server from freezing (no hourly package cac
   const s = prepareScript('opc');
   assert.match(s, /disable --now dnf-makecache\.timer/);
   assert.match(s, /OOMScoreAdjust=-900/);
+  assert.match(s, /LimitNOFILE=1048576/);
   assert.match(s, /swapon/);
 });
 
