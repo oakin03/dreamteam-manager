@@ -633,7 +633,15 @@ class MarketService {
           this.log(account, 'success', `${row.name} taken off the market.`, 'mk.removed', { name: row.name });
         } else {
           const playerId = removed.playerId || row.playerId;
-          const fired = await conn.socket.ack('firePlayer', { userId: conn.userId, playerId }, { signal, timeoutMs: this.writeTimeoutMs }).catch(error => ({ success: false, error: error.message }));
+          let fired = await conn.socket.ack('firePlayer', { userId: conn.userId, playerId }, { signal, timeoutMs: this.writeTimeoutMs }).catch(error => ({ success: false, error: error.message }));
+          // a player with items on cannot be fired ("Please unequip all items before firing this player",
+          // 2026-12-17: Anesthesia's parked injured players): the items (and a skill) come off, then fire
+          if (!fired?.success && /unequip|equip|item|skill/i.test(String(fired?.error || fired?.message || ''))) {
+            await conn.socket.call('equipment:unequipSelected', { userId: conn.userId, playerId }, 'equipment:unequipSelectedResult', { signal, timeoutMs: this.writeTimeoutMs }).catch(() => null);
+            await conn.socket.call('skills:unassignContainer', { userId: conn.userId, playerId }, 'skills:containerUnassigned', { signal, timeoutMs: this.writeTimeoutMs }).catch(() => null);
+            await new Promise(res => setTimeout(res, 400));
+            fired = await conn.socket.ack('firePlayer', { userId: conn.userId, playerId }, { signal, timeoutMs: this.writeTimeoutMs }).catch(error => ({ success: false, error: error.message }));
+          }
           if (fired?.success) {
             count.fired++;
             this._setRelistRow(row.ticketId, { state: 'fired' });

@@ -162,3 +162,20 @@ test('decision table: a "list" row with a typed price (user 2026-12-11) is liste
   const sell = calls.find(c => c.event === 'market:sellPlayer');
   assert.deepStrictEqual([sell.payload.playerId, sell.payload.price, sell.payload.paymentMode], ['hurt', 1234, 'TICKET']);
 });
+
+test('fire: a player with items on is unequipped first, then fired (2026-12-17: injured players stayed on the bench)', async () => {
+  const { InjuryGuard } = require('../src/main/services/injury-guard.cjs');
+  const calls = [];
+  let equipped = true;
+  const c = { userId: 'u1', own: false, gs: {
+    ack: async (event, p) => { calls.push(event); if (event === 'firePlayer') return equipped ? { success: false, error: 'Please unequip all items before firing this player' } : { success: true }; return { success: true }; },
+    call: async (event) => { calls.push(event); if (event === 'equipment:unequipSelected') equipped = false; return { success: true }; }
+  } };
+  const r = await InjuryGuard.prototype._fire.call({ _write: InjuryGuard.prototype._write }, c, 'p1');
+  assert.equal(r.success, true);
+  assert.deepEqual(calls, ['firePlayer', 'equipment:unequipSelected', 'firePlayer']);
+  // a refusal that is not about items is not retried
+  const c2 = { userId: 'u1', own: false, gs: { ack: async () => ({ success: false, error: 'Player not found' }), call: async () => { throw new Error('should not unequip'); } } };
+  const r2 = await InjuryGuard.prototype._fire.call({ _write: InjuryGuard.prototype._write }, c2, 'p1');
+  assert.equal(r2.success, false);
+});

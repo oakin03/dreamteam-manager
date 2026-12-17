@@ -265,6 +265,20 @@ class InjuryGuard {
     if (!r?.success && c.own && !c.registered && AUTH.test(String(r?.message || r?.error || ''))) { await c.gs.register(c.userId, { owner: 'Sakatlık' }); c.registered = true; r = await once(); }
     return r;
   }
+  // FIRE: the game refuses a player with items on ("Please unequip all items before firing this player",
+  // 2026-12-17: injured players stayed on the bench) — the items (and a skill) come off first, then fire
+  async _fire(c, playerId) {
+    let r = await this._write(c, 'firePlayer', { userId: c.userId, playerId });
+    if (r?.success || !/unequip|equip|item|skill/i.test(String(r?.message || r?.error || ''))) return r;
+    const off = await c.gs.call('equipment:unequipSelected', { userId: c.userId, playerId }, 'equipment:unequipSelectedResult', { timeoutMs: 20000 }).catch(e => ({ success: false, message: e.message }));
+    if (!off?.success && !c.registered && c.own) { await c.gs.register(c.userId, { owner: 'Sakatlık' }).catch(() => {}); c.registered = true; await c.gs.call('equipment:unequipSelected', { userId: c.userId, playerId }, 'equipment:unequipSelectedResult', { timeoutMs: 20000 }).catch(() => null); }
+    await new Promise(res => setTimeout(res, 400));
+    r = await this._write(c, 'firePlayer', { userId: c.userId, playerId });
+    if (r?.success || !/skill/i.test(String(r?.message || r?.error || ''))) return r;
+    await c.gs.call('skills:unassignContainer', { userId: c.userId, playerId }, 'skills:containerUnassigned', { timeoutMs: 20000 }).catch(() => null);
+    await new Promise(res => setTimeout(res, 400));
+    return this._write(c, 'firePlayer', { userId: c.userId, playerId });
+  }
   async _write(c, event, payload) {
     let r = await c.gs.ack(event, payload, { timeoutMs: 20000 }).catch(e => ({ success: false, message: e.message }));
     if (!r?.success && c.own && !c.registered && AUTH.test(String(r?.message || r?.error || ''))) {
@@ -461,7 +475,7 @@ class InjuryGuard {
         if (!r?.success) { this._log(id, 'warning', 'leaveFailed', { name, error: r?.message || r?.error || '' }, `${name} could not be listed: ${r?.message || r?.error || 'refused'}`); return false; }
         this._log(id, 'info', 'injuredListed', { name, price: pr.price, currency: pr.currency }, `${name} (injured) listed at ${pr.price} ${pr.currency}`);
       } else {
-        const r = await this._write(t, 'firePlayer', { userId: t.userId, playerId: pid(p) });
+        const r = await this._fire(t, pid(p));
         if (!r?.success) { this._log(id, 'warning', 'leaveFailed', { name, error: r?.message || r?.error || '' }, `${name} could not be fired: ${r?.message || r?.error || 'refused'}`); return false; }
         this._log(id, 'info', 'injuredFired', { name }, `${name} (injured) fired`);
       }
@@ -623,7 +637,7 @@ class InjuryGuard {
           if (!r?.success) return `${name} could not be listed: ${r?.message || r?.error || 'refused'}`;
           this._log(id, 'info', 'injuredListed', { name, price: pr.price, currency: pr.currency }, `${name} (injured) listed at ${pr.price} ${pr.currency}`);
         } else {
-          const r = await this._write(t, 'firePlayer', { userId: t.userId, playerId: pid(injured) });
+          const r = await this._fire(t, pid(injured));
           if (!r?.success) return `${name} could not be fired: ${r?.message || r?.error || 'refused'}`;
           this._log(id, 'info', 'injuredFired', { name }, `${name} (injured) fired`);
         }
