@@ -45,8 +45,9 @@ function isTransient(error) {
 }
 
 class GameSessions {
-  constructor({ browserService, credentials, accountProfile = null, httpLogin: login = httpLogin, checkSession = checkSessionHttp, savePath = null, activity = null, retryWaits = RETRY_WAIT_MS, routeFetch = null }) {
+  constructor({ browserService, credentials, accountProfile = null, httpLogin: login = httpLogin, checkSession = checkSessionHttp, savePath = null, activity = null, retryWaits = RETRY_WAIT_MS, routeFetch = null, onNewLogin = null }) {
     this.httpLogin = login;
+    this.onNewLogin = onNewLogin; // accountId → a new sign in with the password (counted per IP)
     this.checkSession = checkSession;
     // IP routes (net-routes.cjs): accountId → a fetch through its route, or null for the home IP
     this.routeFetch = routeFetch;
@@ -327,6 +328,7 @@ class GameSessions {
         }
         try {
           const session = await this._http(account, low);
+          try { this.onNewLogin?.(account.id); } catch {}
           this.cache.set(account.id, session);
           this._keep(account.id, session);
           noteSession(session.cookieHeader, session.userId);
@@ -345,6 +347,7 @@ class GameSessions {
           }, { visible: false, keepOpen: false, owner: `${owner}:${account.id}`, log });
           if (!result?.userId || !result?.cookieHeader) throw new Error('Session or user ID could not be read.');
           const session = { userId: result.userId, cookieHeader: result.cookieHeader };
+          try { this.onNewLogin?.(account.id); } catch {}
           this.cache.set(account.id, session);
           this._keep(account.id, session);
           noteSession(session.cookieHeader, session.userId);

@@ -206,6 +206,7 @@ let activate;
 let customerCards = null; // @strip(pro,basic,match)
 let turnstileFarm = null;
 let closeRouteFarms = () => {};
+let firstCardsId = () => null; // the account of Kartlar page 1 (set up with the Cards services)
 let props;
 let eliteAscent;
 let office;
@@ -1495,11 +1496,23 @@ function initServices() {
     setTokenSource((signal, route) => (route ? farmFor(route).token(signal) : turnstileFarm.token(signal)));
   }
   browserService.routeProxy = id => netRoutes.browserProxy(id);
-  gameSessions = new GameSessions({ browserService, credentials, accountProfile, activity, savePath: path.join(dataDir, 'sessions.dat'), routeFetch: id => netRoutes.fetchFor(id) });
+  gameSessions = new GameSessions({ browserService, credentials, accountProfile, activity, savePath: path.join(dataDir, 'sessions.dat'), routeFetch: id => netRoutes.fetchFor(id), onNewLogin: id => netRoutes?.noteLogin(id) });
   netRoutes.apply();
   gameSessions.startRecheck();
   require('./services/game-socket.cjs').GameSocket.onAuthLost(cookie => { gameSessions.authLost(cookie, id => store.getAccounts().find(a => a.id === id)).catch(() => {}); });
-  cards = new CardsService({ store, activity, accountProfile, sessions: gameSessions, onChanged: emitState });
+  // Kartlar page 1 (user 2026-12-17): its account is the page's own (settings.cardsFirstAccountId) and
+  // choosing it no longer makes the account Main; not chosen = Main, as before
+  firstCardsId = () => {
+    const own = store.getSettings?.()?.cardsFirstAccountId;
+    if (own && store.getAccounts().some(a => a.id === own)) return own;
+    return accountProfile?.snapshot?.()?.mainAccountId || store.getAccountProfile?.()?.mainAccountId || null;
+  };
+  const firstCardsStore = new Proxy(store, { get(t, k) {
+    if (k === 'getAccountProfile') return () => ({ ...(t.getAccountProfile() || {}), mainAccountId: firstCardsId() });
+    const v = t[k]; return typeof v === 'function' ? v.bind(t) : v;
+  } });
+  const firstCardsProfile = { snapshot: () => ({ ...(accountProfile?.snapshot?.() || {}), mainAccountId: firstCardsId() }) };
+  cards = new CardsService({ store: firstCardsStore, activity, accountProfile: firstCardsProfile, sessions: gameSessions, onChanged: emitState });
   if (cards.clearedCustomTeams) activity.add({ level: 'info', accountId: null, accountName: '', taskName: 'Cards', code: 'cd.customCleared', params: { count: cards.clearedCustomTeams }, message: `User-given teams were removed · ${cards.clearedCustomTeams} player(s) back on the game's own team · roles kept` });
   ensureLockedRoles();
   dailyRoutine = new DailyRoutineService({ store, activity, sessions: gameSessions, gameHealth, onChanged: emitState, routeFetch: id => netRoutes.fetchFor(id) });
@@ -1580,7 +1593,7 @@ function initServices() {
       injuryGuard?.autoRun('daily').catch(() => {});
     }
   });
-  synthesis = new SynthesisService({ store, activity, sessions: gameSessions, cards, onChanged: emitState, onDone: () => cards.refresh() });
+  synthesis = new SynthesisService({ store: firstCardsStore, activity, sessions: gameSessions, cards, onChanged: emitState, onDone: () => cards.refresh() });
   // Auto Trade over (done, Stop, TK out, an error) with "then Synthesis" on (user 2026-11-24): the
   // Synthesis "Do both" button — No Team first, then Team — with the levels chosen on its page
   // @strip-begin(match)
@@ -1591,7 +1604,7 @@ function initServices() {
     // account gets the customer Cards synthesis; any other account none (Synthesis works on Main only)
     const runMain = state.config?.mainId || null;
     const accountNameOf = id => store.getAccounts().find(a => a.id === id)?.name || id;
-    const profileMain = store.getAccountProfile?.()?.mainAccountId || null;
+    const profileMain = firstCardsId(); // the account of Kartlar page 1 (Main unless another is chosen there)
     if (runMain && profileMain && runMain !== profileMain) {
       if (customerGuard.snapshot().ids.includes(runMain) && customerCards) { // @strip(pro,basic)
         if (customerCards.synthesis.snapshot().running) { add('info', 'at2.synthBusy', {}, 'Synthesis is already running · not started again'); return; } // @strip(pro,basic)
@@ -1609,8 +1622,8 @@ function initServices() {
   };
   // @strip-end
   props = new PropService({ store, activity, sessions: gameSessions, onChanged: emitState });
-  activate = new ActivateService({ store, activity, sessions: gameSessions, cards, onChanged: emitState });
-  cardSheets = new CardSheets({ store, activity, sessions: gameSessions, onChanged: emitState, first: { synthesis, activate, mainId: () => accountProfile?.snapshot?.()?.mainAccountId || store.getAccountProfile?.()?.mainAccountId || null } });
+  activate = new ActivateService({ store: firstCardsStore, activity, sessions: gameSessions, cards, onChanged: emitState });
+  cardSheets = new CardSheets({ store, activity, sessions: gameSessions, onChanged: emitState, first: { synthesis, activate, mainId: () => firstCardsId() } });
   customerCards = createCustomerCards({ store, activity, sessions: gameSessions, customerIds: () => customerGuard.snapshot().ids, onChanged: emitState }); // @strip(pro,basic,match)
   tower = new TowerService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
   buy = new BuyService({ store, activity, gameHealth, sessions: gameSessions, accountProfile, onChanged: emitState, onAttention: autoTradeAttention, /* Auto Buy no longer updates the Trading Hall (user 2026-12-04); only a buy from the hall's own table removes that listing */ onBought: (ticketId, source) => { if (source === 'hall') trading?.removeTicket(ticketId); }, pauseAccount: pauseAccountForBuy });
@@ -1841,6 +1854,7 @@ function registerIpc() {
   ipcMain.on('app:state-ack', onStateAck);
   ipcMain.handle('routes:save', async (_event, proxies) => netRoutes.save(proxies));
   ipcMain.handle('routes:check', async (_event, id) => netRoutes.check(id));
+  ipcMain.handle('routes:online', async (_event, route) => netRoutes.onlineIds()[route || 'home'] || []);
   ipcMain.handle('routes:prepare', async (_event, id) => netRoutes.prepare(id));
   ipcMain.handle('routes:pick-key', async () => { const r = await dialog.showOpenDialog(mainWindow, { properties: ['openFile'], filters: [{ name: 'SSH key', extensions: ['key', 'pem', '*'] }] }); return r.canceled ? null : r.filePaths[0]; });
   // the page got a patch for a value it does not have: those parts go whole with the next state
@@ -2158,6 +2172,13 @@ function registerIpc() {
   ipcMain.handle('cards:set-hidden-roles', async (_event, { playerKey, roleIds }) => cards.setHiddenRoles(playerKey, roleIds));
   ipcMain.handle('cards:set-tracked-teams', async (_event, teams) => cards.setTrackedTeams(teams));
   ipcMain.handle('cards:refresh', async () => cards.refresh());
+  ipcMain.handle('cards:choose', async (_event, accountId) => {
+    if (synthesis?.snapshot().running || activate?.snapshot().running) throw new Error('Stop the synthesis / activation of this page first.');
+    if (accountId && !store.getAccounts().some(a => a.id === accountId)) throw new Error('Account not found.');
+    store.saveSettings({ ...(store.getSettings() || {}), cardsFirstAccountId: accountId || null });
+    emitState();
+    return true;
+  });
   ipcMain.handle('cards:reset', async () => cards.resetData());
 
   ipcMain.handle('tasks:refresh', async () => { registry.refresh(); emitState(); return registry.list(); });
@@ -2332,7 +2353,7 @@ function registerIpc() {
   ipcMain.handle('props:stop', async (_event, accountId) => { props.stop(accountId); return props.snapshot(); });
   ipcMain.handle('props:bags', async (_event, accountIds) => props.bagsOf(Array.isArray(accountIds) ? accountIds : null));
   const firstPageGuard = () => {
-    const main = accountProfile?.snapshot?.()?.mainAccountId || store.getAccountProfile?.()?.mainAccountId;
+    const main = firstCardsId();
     const other = cardSheets?.busyElsewhere(main, 'first');
     if (other) throw new Error(`This account already runs synthesis / activation on page "${cardSheets._nameOf(other)}".`);
   };

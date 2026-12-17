@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     save: (proxies) => ipcRenderer.invoke('routes:save', proxies),
     check: (id) => ipcRenderer.invoke('routes:check', id),
     prepare: (id) => ipcRenderer.invoke('routes:prepare', id),
+    online: (route) => ipcRenderer.invoke('routes:online', route),
     pickKey: () => ipcRenderer.invoke('routes:pick-key')
   },
   onState: (callback) => {
@@ -493,6 +494,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
   // @strip-end
   cards: {
     refresh: () => ipcRenderer.invoke('cards:refresh'),
+    choose: accountId => ipcRenderer.invoke('cards:choose', accountId),
     reset: () => ipcRenderer.invoke('cards:reset'),
     addRole: (name, color) => ipcRenderer.invoke('cards:add-role', { name, color }),
     updateRole: (id, patch) => ipcRenderer.invoke('cards:update-role', { id, patch }),

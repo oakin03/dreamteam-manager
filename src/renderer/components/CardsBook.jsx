@@ -38,13 +38,18 @@ export default function CardsBook({ state, t, refresh, toast, msgText }) {
   const sheet = sheets.find(s => s.id === active) || null;
   // a deleted page (or one from another data folder) falls back to the first
   useEffect(() => { if (active !== 'first' && state.cardSheets && !sheet) setActive('first'); }, [active, sheet, state.cardSheets]);
-  const sapi = useMemo(() => (sheet ? sheetApi(sheet.id) : null), [sheet?.id]);
+  // page 1's account is its own too (user 2026-12-17): choosing it no longer makes the account Main
+  const sapi = useMemo(() => (sheet ? sheetApi(sheet.id) : { ...api, accounts: { ...api.accounts, setMain: accountId => api.cards.choose(accountId) } }), [sheet?.id]);
+  const firstId = state.settings?.cardsFirstAccountId;
   const pageState = useMemo(() => {
-    if (!sheet) return state;
+    if (!sheet) {
+      if (!firstId || !(state.accounts || []).some(a => a.id === firstId)) return state;
+      return { ...state, accountProfile: { ...(state.accountProfile || {}), mainAccountId: firstId } };
+    }
     const settings = { ...(state.settings || {}) };
     for (const k of OWN) delete settings[k];
     return { ...state, cards: sheet.cards, synthesis: sheet.synthesis, activate: sheet.activate, settings: { ...settings, ...(sheet.settings || {}) }, accountProfile: { ...(state.accountProfile || {}), mainAccountId: sheet.accountId } };
-  }, [state, sheet]);
+  }, [state, sheet, firstId]);
   const firstRunning = Boolean(state.synthesis?.running || state.activate?.running);
   const run = async (fn, okMsg) => { try { const r = await fn(); if (okMsg) toast(okMsg, 'success'); return r; } catch (e) { toast(e.message, 'error'); return null; } };
   const add = async () => {
@@ -75,7 +80,7 @@ export default function CardsBook({ state, t, refresh, toast, msgText }) {
     </div>
   );
   return <div className="cards-book">
-    <CardsPage key={sheet?.id || 'first'} state={pageState} t={t} refresh={refresh} toast={toast} msgText={msgText} {...(sapi ? { api: sapi } : {})} />
+    <CardsPage key={sheet?.id || 'first'} state={pageState} t={t} refresh={refresh} toast={toast} msgText={msgText} api={sapi} />
     <div className="sheet-bar">
       {tab('first', x.first, firstRunning, false, null)}
       {sheets.map(s => tab(s.id, s.name, Boolean(s.synthesis?.running || s.activate?.running), true, s))}

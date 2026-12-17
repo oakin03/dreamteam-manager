@@ -111,3 +111,21 @@ test('routes: prepare keeps the free server from freezing (no hourly package cac
   assert.match(s, /OOMScoreAdjust=-900/);
   assert.match(s, /swapon/);
 });
+
+test('routes: online accounts and new sign-ins per IP (home included), one Activity line an hour', () => {
+  const live = new Map([['u1', 2], ['u3', 1], ['stranger', 1]]);
+  const lines = [];
+  const r = new NetRoutes({ store: store([{ id: 'p1', name: 'S1', host: '1.2.3.4', keyPath: 'k', enabled: true, accountIds: ['a1', 'a2'] }]), activity: { add: e => lines.push(e) }, spawnImpl: fakeSpawn, liveUsers: () => live, watchMs: 0 });
+  assert.deepEqual(r.onlineIds(), { home: ['a3'], p1: ['a1'] });
+  r.noteLogin('a1'); r.noteLogin('a2'); r.noteLogin('a3');
+  const snap = r.snapshot();
+  assert.deepEqual(snap.online, { home: 1, p1: 1 });
+  assert.deepEqual(snap.logins, { p1: 2, home: 1 });
+  r.flushLogins();
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].code, 'nr.newLogins');
+  assert.deepEqual([lines[0].params.total, lines[0].params.home, lines[0].params.servers], [3, 1, ' · S1 2']);
+  r.flushLogins();
+  assert.equal(lines.length, 1, 'nothing new: no line');
+  r.stop();
+});

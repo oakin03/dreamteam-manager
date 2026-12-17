@@ -99,8 +99,18 @@ function prepareScript(user) {
 const clean = s => String(s || '').trim();
 
 class NetRoutes {
-  constructor({ store, activity = null, onChanged = null, spawnImpl = spawn, now = () => Date.now() }) {
-    Object.assign(this, { store, activity, spawnImpl, now });
+  constructor({ store, activity = null, onChanged = null, spawnImpl = spawn, now = () => Date.now(), liveUsers = () => require('./sio.cjs').liveUsers(), watchMs = 5000 }) {
+    Object.assign(this, { store, activity, spawnImpl, now, liveUsers });
+    // online accounts and new sign-ins per IP ('home' = this PC's own IP), user 2026-12-17
+    this.logins = { day: null, byRoute: {} };
+    this.hourLogins = {};
+    if (watchMs) {
+      let sig = '';
+      this.watch = setInterval(() => { const s = JSON.stringify(this.online()); if (s !== sig) { sig = s; this.onChanged(); } }, watchMs);
+      this.watch.unref?.();
+      this.hourly = setInterval(() => this.flushLogins(), 60 * 60 * 1000);
+      this.hourly.unref?.();
+    }
     this.onChanged = onChanged || (() => {});
     this.tunnels = new Map();   // proxy id → { child, port, state, error, ip, restarts, timer, key }
     this.agents = new Map();    // url → HttpsProxyAgent
@@ -169,6 +179,39 @@ class NetRoutes {
   }
   // Chromium's proxy option for the account's browser window, or null
   browserProxy(accountId) { const u = this._urlForAccount(accountId); return u ? { server: u } : null; }
+
+  // ---- online accounts / new sign-ins per IP
+  _routeKey(accountId) { return this.routeOf(accountId) || 'home'; }
+  // the accounts with an open signed-in game connection, per route
+  onlineIds() {
+    const out = { home: [] };
+    for (const uid of this.liveUsers().keys()) {
+      const id = this._accountOfUser(uid);
+      if (!id) continue;
+      (out[this._routeKey(id)] ||= []).push(id);
+    }
+    return out;
+  }
+  online() { const o = {}; for (const [k, v] of Object.entries(this.onlineIds())) o[k] = v.length; return o; }
+  _day() { return new Date(this.now() + 3 * 3600e3).toISOString().slice(0, 10); } // the Turkish day
+  noteLogin(accountId) {
+    const day = this._day();
+    if (this.logins.day !== day) this.logins = { day, byRoute: {} };
+    const k = this._routeKey(accountId);
+    this.logins.byRoute[k] = (this.logins.byRoute[k] || 0) + 1;
+    this.hourLogins[k] = (this.hourLogins[k] || 0) + 1;
+    this.onChanged();
+  }
+  loginsToday() { return this.logins.day === this._day() ? { ...this.logins.byRoute } : {}; }
+  // one Activity line an hour when there were new sign-ins: how many, from which IP
+  flushLogins() {
+    const h = this.hourLogins; this.hourLogins = {};
+    const total = Object.values(h).reduce((a, b) => a + b, 0);
+    if (!total) return;
+    const names = new Map(this.config().proxies.map(p => [p.id, p.name || p.host]));
+    const servers = Object.entries(h).filter(([k]) => k !== 'home').map(([k, n]) => ` · ${names.get(k) || k} ${n}`).join('');
+    this.activity?.add({ level: 'info', accountId: null, accountName: '', taskName: 'IP routes', code: 'nr.newLogins', params: { total, home: h.home || 0, servers }, message: `New sign-ins in the last hour: ${total} · home IP ${h.home || 0}${servers}` });
+  }
 
   // ---- settings from the page
   save(list) {
@@ -307,6 +350,8 @@ class NetRoutes {
 
   snapshot() {
     return {
+      online: this.online(),
+      logins: this.loginsToday(),
       proxies: this.config().proxies.map(p => {
         const lanes = Array.from({ length: LANES }, (_, i) => this.tunnels.get(laneKey(p.id, i))).filter(Boolean);
         const up = lanes.filter(t => t.state === 'up').length;
@@ -321,6 +366,8 @@ class NetRoutes {
 
   stop() {
     this.stopped = true;
+    clearInterval(this.watch); clearInterval(this.hourly);
+    try { this.flushLogins(); } catch {}
     for (const id of [...this.tunnels.keys()]) this._close(id);
   }
 }

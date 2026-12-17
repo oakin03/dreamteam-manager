@@ -15,11 +15,22 @@ function setRouter(fn) { router = typeof fn === 'function' ? fn : null; }
 function noteCookie(cookie, userId) { if (cookie && userId) cookieUsers.set(String(cookie), String(userId)); }
 function userOfCookie(cookie) { return cookie ? cookieUsers.get(String(cookie)) || null : null; }
 
+// online accounts (user 2026-12-17, Settings · IP routes): the open signed-in sockets of every user
+const live = new Map();
+const bump = (uid, d) => { const n = (live.get(uid) || 0) + d; if (n > 0) live.set(uid, n); else live.delete(uid); };
+function liveUsers() { return live; }
+
 function io(url, options = {}) {
   let agent = options.agent;
   const cookie = options.extraHeaders?.Cookie || options.extraHeaders?.cookie;
   if (!agent && cookie && router) agent = router(userOfCookie(cookie)) || undefined;
-  return rawIo(url, { perMessageDeflate: false, ...options, ...(agent ? { agent } : {}) });
+  const socket = rawIo(url, { perMessageDeflate: false, ...options, ...(agent ? { agent } : {}) });
+  if (cookie && typeof socket?.on === 'function') {
+    let uid = null;
+    socket.on('connect', () => { if (uid) return; uid = userOfCookie(cookie); if (uid) bump(uid, 1); });
+    socket.on('disconnect', () => { if (uid) { bump(uid, -1); uid = null; } });
+  }
+  return socket;
 }
 
-module.exports = { io, setRouter, noteCookie, userOfCookie };
+module.exports = { io, setRouter, noteCookie, userOfCookie, liveUsers };

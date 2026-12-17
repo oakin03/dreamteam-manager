@@ -5073,5 +5073,14 @@
   "last unlimited": "huling walang limit",
   "Default: Main, 2. Main and Side unlimited (while the places last, in the Accounts order), customer accounts 0, the other roles 5. At most as many accounts as places can be unlimited on each IP.": "Default: walang limit ang Main, 2. Main at Side (hangga't may puwesto, ayon sa pagkakasunod sa Accounts), 0 ang mga customer account, 5 ang ibang role. Sa bawat IP, hanggang sa dami ng puwesto ang puwedeng walang limit.",
   "With IP routes every IP (the home IP and every server) counts on its own: its own places, its own unlimited accounts, its own line. Pick the IP with the buttons at the top.": "Kapag may IP routes, hiwalay ang bilang ng bawat IP (ang IP ng bahay at bawat server): sariling puwesto, sariling mga walang limit, sariling pila. Piliin ang IP gamit ang mga button sa itaas.",
-  "Last unlimited: you can choose one account per IP. It gets 5 matches; it plays them in its own turn, then, when no account of that IP waits in line any more, it plays on in a free place as if unlimited. When a new account gets in line it gives the place back after its match.": "Huling walang limit: puwede kang pumili ng isang account bawat IP. Magiging 5 ang laban nito; nilalaro nito ang mga ito sa sarili nitong pagkakataon, pagkatapos, kapag wala nang account ng IP na iyon na naghihintay sa pila, naglalaro ito sa bakanteng puwesto na parang walang limit. Kapag may bagong account na pumasok sa pila, ibinibigay nito ang puwesto pagkatapos ng laban nito."
+  "Last unlimited: you can choose one account per IP. It gets 5 matches; it plays them in its own turn, then, when no account of that IP waits in line any more, it plays on in a free place as if unlimited. When a new account gets in line it gives the place back after its match.": "Huling walang limit: puwede kang pumili ng isang account bawat IP. Magiging 5 ang laban nito; nilalaro nito ang mga ito sa sarili nitong pagkakataon, pagkatapos, kapag wala nang account ng IP na iyon na naghihintay sa pila, naglalaro ito sa bakanteng puwesto na parang walang limit. Kapag may bagong account na pumasok sa pila, ibinibigay nito ang puwesto pagkatapos ng laban nito.",
+  "{name}: the tunnel closed ({error}) · opening it again": "{name}: nagsara ang tunnel ({error}) · binubuksan ulit",
+  "{name}: the proxy is installed and running": "{name}: naka-install at tumatakbo ang proxy",
+  "New sign-ins in the last hour: {total} · home IP {home}{servers}": "Mga bagong sign-in sa huling oras: {total} · home IP {home}{servers}",
+  "Home IP (this PC)": "Home IP (itong PC)",
+  "Online: {n}": "Online: {n}",
+  "New sign-ins today: {n}": "Mga bagong sign-in ngayon: {n}",
+  "Click to see the accounts connected to the game": "I-click para makita ang mga account na nakakonekta sa laro",
+  "No account is connected through this IP now.": "Walang account na nakakonekta sa IP na ito ngayon.",
+  "{name} · online accounts ({n})": "{name} · mga online na account ({n})"
 }
