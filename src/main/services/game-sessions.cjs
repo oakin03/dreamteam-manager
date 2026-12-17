@@ -247,7 +247,7 @@ class GameSessions {
     this.reSignTimer.unref?.();
   }
 
-  _via(accountId) { const f = this.routeFetch?.(accountId); return f ? { fetchImpl: f } : undefined; }
+  _via(accountId) { const f = this.routeFetch?.(accountId); return f ? { fetchImpl: f, tokenRoute: f.proxyUrl || null } : undefined; }
 
   // a session kept from an earlier run: one /api/auth/session read; null when it is gone
   // No answer (the internet / the game is down; 2026-12-14 after a power cut ~220 accounts fell back

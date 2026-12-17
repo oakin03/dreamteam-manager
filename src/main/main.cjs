@@ -205,6 +205,7 @@ let dailyBoss;
 let activate;
 let customerCards = null; // @strip(pro,basic,match)
 let turnstileFarm = null;
+let closeRouteFarms = () => {};
 let props;
 let eliteAscent;
 let office;
@@ -1478,7 +1479,20 @@ function initServices() {
       if (Date.now() - tsLoggedAt < 60000) return; tsLoggedAt = Date.now();
       activity.add({ level, accountId: null, accountName: '', taskName: 'Sign in', code: /tick the box/.test(message) ? 'gs.tsClick' : 'gs.tsError', params: { error: message }, message });
     } });
-    setTokenSource(signal => turnstileFarm.token(signal));
+    // a routed account's check is solved behind its own IP: one Chrome per route, opened on first need
+    const routeFarms = new Map();
+    const farmFor = route => {
+      if (!routeFarms.has(route)) {
+        const port = String(route).split(':').pop().replace(/\D/g, '');
+        routeFarms.set(route, new TurnstileFarm({ open: chromeOpener({ profileDir: path.join(dataDir, `turnstile-chrome-${port}`), proxy: route, connect: url => require('playwright').chromium.connectOverCDP(url) }), tabs: 1, log: (level, message) => {
+          if (Date.now() - tsLoggedAt < 60000) return; tsLoggedAt = Date.now();
+          activity.add({ level, accountId: null, accountName: '', taskName: 'Sign in', code: /tick the box/.test(message) ? 'gs.tsClick' : 'gs.tsError', params: { error: message }, message });
+        } }));
+      }
+      return routeFarms.get(route);
+    };
+    closeRouteFarms = () => { for (const f of routeFarms.values()) { try { f.close(); } catch {} } routeFarms.clear(); };
+    setTokenSource((signal, route) => (route ? farmFor(route).token(signal) : turnstileFarm.token(signal)));
   }
   browserService.routeProxy = id => netRoutes.browserProxy(id);
   gameSessions = new GameSessions({ browserService, credentials, accountProfile, activity, savePath: path.join(dataDir, 'sessions.dat'), routeFetch: id => netRoutes.fetchFor(id) });
@@ -1488,7 +1502,7 @@ function initServices() {
   cards = new CardsService({ store, activity, accountProfile, sessions: gameSessions, onChanged: emitState });
   if (cards.clearedCustomTeams) activity.add({ level: 'info', accountId: null, accountName: '', taskName: 'Cards', code: 'cd.customCleared', params: { count: cards.clearedCustomTeams }, message: `User-given teams were removed · ${cards.clearedCustomTeams} player(s) back on the game's own team · roles kept` });
   ensureLockedRoles();
-  dailyRoutine = new DailyRoutineService({ store, activity, sessions: gameSessions, gameHealth, onChanged: emitState });
+  dailyRoutine = new DailyRoutineService({ store, activity, sessions: gameSessions, gameHealth, onChanged: emitState, routeFetch: id => netRoutes.fetchFor(id) });
   customerGuard.configure({ store, activity, onChanged: emitState, signIns: (id, steps) => dailyRoutine.signInsFor(id, steps) }); // @strip(pro,basic,match)
   // PK places (game patch 2026-12-14: 20 teams per IP in PK matches at once) + daily match counts
   pkGate = new PkGate({ store, roleOf: accountRoleOf, accounts: () => store.getAccounts(), onChanged: emitState, routeOf: id => netRoutes.routeOf(id) });
@@ -2704,10 +2718,10 @@ app.on('before-quit', async (event) => {
   if (!engine || app.__closingTasks) return;
   event.preventDefault(); app.__closingTasks = true;
   // whatever still waits, the app is gone after 30 s (no process left without a window)
-  setTimeout(() => { try { browserService?.closeAll(); turnstileFarm?.close(); } catch {} app.exit(0); }, 30000);
+  setTimeout(() => { try { browserService?.closeAll(); turnstileFarm?.close(); closeRouteFarms(); } catch {} app.exit(0); }, 30000);
   try {
     try { store?.flush(); } catch {}
-    try { gameSessions?.flush(); turnstileFarm?.close(); pkGate?.flush(); } catch {}
+    try { gameSessions?.flush(); turnstileFarm?.close(); closeRouteFarms(); pkGate?.flush(); } catch {}
     if (pendingState) clearTimeout(pendingState);
     pendingState = null;
     await shutdownServices();

@@ -125,7 +125,9 @@ const CAP_RE = /salary cap/i;
 const MATCH_WAIT_MS = 15 * 60 * 1000; // a running Quick Play match is waited for this long before a party
 
 class DailyRoutineService {
-  constructor({ store, activity, sessions, onChanged, createSocket, fetchImpl = (...a) => fetch(...a), now = () => Date.now(), timing = {}, gameHealth = null }) {
+  // routeFetch(accountId): a fetch through the account's IP route (net-routes.cjs) or null for the home IP
+  constructor({ store, activity, sessions, onChanged, createSocket, fetchImpl = (...a) => fetch(...a), now = () => Date.now(), timing = {}, gameHealth = null, routeFetch = null }) {
+    this.routeFetch = routeFetch;
     this.store = store;
     this.gameHealth = gameHealth;
     this.claimSlots = { used: 0, queue: [] };
@@ -715,7 +717,8 @@ class DailyRoutineService {
 
   async _signIn600(account, userId, cookie) {
     this._step(account, 'signIn600');
-    const res = await this.fetch(`${SIGNIN_600_URL}/signin`, {
+    // it carries the account's session cookie: through the account's IP route like everything else
+    const res = await (this.routeFetch?.(account.id) || this.fetch)(`${SIGNIN_600_URL}/signin`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie, origin: 'https://www.dreamteamph.com', referer: 'https://www.dreamteamph.com/main' },
       body: JSON.stringify({ userId })

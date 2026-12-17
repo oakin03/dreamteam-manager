@@ -12,11 +12,13 @@ const GAME = 'https://www.dreamteamph.com';
 const { turnstileValue, turnstileReset } = require('./page-scripts.cjs');
 let tokenSource = null;
 function setTokenSource(fn) { tokenSource = typeof fn === 'function' ? fn : null; }
-async function turnstileToken(signal) { return tokenSource ? tokenSource(signal) : ''; }
+// route: the proxy url of an account routed through another IP (net-routes.cjs): its Cloudflare check
+// is solved by a Chrome behind the same IP, so the home IP never takes part in its sign in
+async function turnstileToken(signal, route = null) { return tokenSource ? tokenSource(signal, route) : ''; }
 // the callback's answer: { url: '…/api/auth/error?error=Security%20check%20failed…' } when refused
 function securityRefused(body) { return /security\s*check/i.test(decodeURIComponent(String(body?.url || body?.error || ''))); }
 
-async function httpLogin(email, password, { fetchImpl = (...a) => fetch(...a), signal = null, timeoutMs = 20000, tokenWaitMs = 5 * 60 * 1000 } = {}) {
+async function httpLogin(email, password, { fetchImpl = (...a) => fetch(...a), signal = null, timeoutMs = 20000, tokenWaitMs = 5 * 60 * 1000, tokenRoute = null } = {}) {
   const jar = {};
   const keep = r => {
     const list = typeof r.headers?.getSetCookie === 'function' ? r.headers.getSetCookie() : [];
@@ -35,7 +37,7 @@ async function httpLogin(email, password, { fetchImpl = (...a) => fetch(...a), s
   keep(r);
   const csrfToken = (await r.json())?.csrfToken;
   if (!csrfToken) throw new Error('sign in: no csrf token');
-  const token = await turnstileToken(limit(tokenWaitMs));
+  const token = await turnstileToken(limit(tokenWaitMs), tokenRoute);
   sig = limit(timeoutMs);
   r = await fetchImpl(`${GAME}/api/auth/callback/credentials`, {
     method: 'POST', redirect: 'manual', signal: sig,

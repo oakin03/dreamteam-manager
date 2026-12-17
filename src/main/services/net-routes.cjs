@@ -14,6 +14,12 @@ const REMOTE_PORT = 8888;
 const BASE_PORT = 18890;
 const SSH = process.platform === 'win32' ? 'C:\\Windows\\System32\\OpenSSH\\ssh.exe' : 'ssh';
 const RESTART_MS = [3000, 5000, 10000, 30000, 60000];
+// One ssh connection carried every account of a server: with ~1100 accounts a request through it took
+// 6-17 s (a fresh second tunnel to the same server: 0.9 s) and sign-ins / sockets timed out. Each server
+// now gets LANES parallel tunnels and every account always uses the same one (same IP for all of them).
+const LANES = 8;
+const laneOf = id => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % LANES; };
+const laneKey = (id, lane) => `${id}#${lane}`;
 
 // the proxy that runs on the server (Python 3, no packages)
 const PROXY_PY = String.raw`import asyncio
@@ -73,9 +79,14 @@ function prepareScript(user) {
     `cat > /home/${user}/dtproxy.py <<'PYEOF'`, PROXY_PY, 'PYEOF',
     "sudo tee /etc/systemd/system/dtproxy.service >/dev/null <<'SVCEOF'",
     '[Unit]', 'Description=DreamTeam Manager local proxy (127.0.0.1 only)', 'After=network-online.target', '',
-    '[Service]', `ExecStart=/usr/bin/python3 /home/${user}/dtproxy.py`, 'Restart=always', 'RestartSec=3', `User=${user}`, '',
+    '[Service]', `ExecStart=/usr/bin/python3 /home/${user}/dtproxy.py`, 'Restart=always', 'RestartSec=3', `User=${user}`, 'OOMScoreAdjust=-900', '',
     '[Install]', 'WantedBy=multi-user.target', 'SVCEOF',
     'sudo restorecon /etc/systemd/system/dtproxy.service >/dev/null 2>&1 || true',
+    // The free 1 GB server froze twice a day: the hourly package-cache refresh (dnf makecache) takes
+    // ~750 MB, the kernel runs out of memory and the server stops answering (seen on its console).
+    'sudo systemctl disable --now dnf-makecache.timer >/dev/null 2>&1 || true',
+    'sudo systemctl disable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true',
+    "swapon --show --noheadings | grep -q . || { sudo fallocate -l 1G /.swapfile && sudo chmod 600 /.swapfile && sudo mkswap /.swapfile >/dev/null && sudo swapon /.swapfile && echo '/.swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null; } || true",
     'sudo systemctl daemon-reload', 'sudo systemctl enable dtproxy >/dev/null 2>&1', 'sudo systemctl restart dtproxy',
     'sleep 2', 'systemctl is-active dtproxy', ''
   ].join('\n');
@@ -116,16 +127,20 @@ class NetRoutes {
   }
   routeOfUser(userId) { const id = this._accountOfUser(userId); return id ? this.routeOf(id) : null; }
 
-  url(proxyId) {
-    const t = this.tunnels.get(proxyId);
-    return t ? `http://127.0.0.1:${t.port}` : null;
+  // a tunnel of this server: the given lane when it is open, else any open lane (same server, same IP)
+  url(proxyId, lane = 0) {
+    const own = this.tunnels.get(laneKey(proxyId, lane));
+    if (own?.state === 'up') return `http://127.0.0.1:${own.port}`;
+    for (let i = 0; i < LANES; i++) { const t = this.tunnels.get(laneKey(proxyId, i)); if (t?.state === 'up') return `http://127.0.0.1:${t.port}`; }
+    return own ? `http://127.0.0.1:${own.port}` : null;
   }
   _urlForAccount(accountId) {
     const p = this._map().get(accountId);
     if (!p) return null;
     // a routed account never falls back to the home IP: a server without a tunnel yet gets a port
     // no one listens on, so its connections fail and are retried
-    return this.url(p.id) || `http://127.0.0.1:${this._portFor(p.id)}`;
+    const lane = laneOf(accountId);
+    return this.url(p.id, lane) || `http://127.0.0.1:${this._portFor(laneKey(p.id, lane))}`;
   }
 
   // a game socket of this user (cookie sockets): its proxy agent, or null for the home IP
@@ -143,7 +158,10 @@ class NetRoutes {
     const undici = require('undici');
     if (!this.dispatchers.has(u)) this.dispatchers.set(u, new undici.ProxyAgent(u));
     const dispatcher = this.dispatchers.get(u);
-    return (url, init = {}) => undici.fetch(url, { ...init, dispatcher });
+    const f = (url, init = {}) => undici.fetch(url, { ...init, dispatcher });
+    // the sign-in check's Chrome of this server: one per server (its first lane), not one per lane
+    f.proxyUrl = `http://127.0.0.1:${this._portFor(laneKey(this._map().get(accountId).id, 0))}`;
+    return f;
   }
   // Chromium's proxy option for the account's browser window, or null
   browserProxy(accountId) { const u = this._urlForAccount(accountId); return u ? { server: u } : null; }
@@ -177,21 +195,22 @@ class NetRoutes {
   apply() {
     if (this.stopped) return;
     const want = new Map(this.config().proxies.filter(p => p.enabled !== false && p.host && p.keyPath).map(p => [p.id, p]));
-    for (const [id, t] of this.tunnels) {
-      const p = want.get(id);
-      if (!p || t.key !== `${p.host}|${p.user}|${p.keyPath}`) this._close(id);
+    for (const [key, t] of this.tunnels) {
+      const p = want.get(t.proxyId);
+      if (!p || t.key !== `${p.host}|${p.user}|${p.keyPath}`) this._closeLane(key);
     }
-    for (const [id, p] of want) if (!this.tunnels.has(id)) this._open(p);
+    for (const [, p] of want) for (let lane = 0; lane < LANES; lane++) if (!this.tunnels.has(laneKey(p.id, lane))) this._open(p, lane);
     this.onChanged();
   }
 
-  _close(id) {
-    const t = this.tunnels.get(id);
+  _close(id) { for (let lane = 0; lane < LANES; lane++) this._closeLane(laneKey(id, lane)); }
+  _closeLane(key) {
+    const t = this.tunnels.get(key);
     if (!t) return;
     t.closing = true;
     clearTimeout(t.timer);
     try { t.child?.kill(); } catch {}
-    this.tunnels.delete(id);
+    this.tunnels.delete(key);
   }
 
   _fixKey(keyPath) {
@@ -202,16 +221,17 @@ class NetRoutes {
     return run([keyPath, '/inheritance:r']).then(() => run([keyPath, '/grant:r', `${user}:(R)`])).then(() => run([keyPath, '/remove:g', '*S-1-5-11', '*S-1-5-32-545', '*S-1-1-0']));
   }
 
-  _open(p) {
-    const port = this._portFor(p.id);
-    const t = { port, state: 'starting', error: null, ip: this.tunnels.get(p.id)?.ip || null, restarts: 0, key: `${p.host}|${p.user}|${p.keyPath}`, child: null, timer: null };
-    this.tunnels.set(p.id, t);
+  _open(p, lane = 0) {
+    const tk = laneKey(p.id, lane);
+    const port = this._portFor(tk);
+    const t = { proxyId: p.id, lane, port, state: 'starting', error: null, restarts: 0, key: `${p.host}|${p.user}|${p.keyPath}`, child: null, timer: null };
+    this.tunnels.set(tk, t);
     const start = async () => {
       if (t.closing || this.stopped) return;
       if (!fs.existsSync(p.keyPath)) { t.state = 'down'; t.error = 'key file not found'; this.onChanged(); return; }
       await this._fixKey(p.keyPath);
       t.state = 'starting'; this.onChanged();
-      const args = ['-i', p.keyPath, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'ServerAliveInterval=20', '-o', 'ServerAliveCountMax=3',
+      const args = ['-i', p.keyPath, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4', '-o', 'ConnectTimeout=20',
         '-o', 'ExitOnForwardFailure=yes', '-N', '-L', `${port}:127.0.0.1:${REMOTE_PORT}`, `${p.user}@${p.host}`];
       let child;
       try { child = this.spawnImpl(SSH, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] }); } catch (error) { t.state = 'down'; t.error = error.message; this.onChanged(); return; }
@@ -224,7 +244,12 @@ class NetRoutes {
         if (t.closing || this.stopped) return;
         t.state = 'down';
         t.error = err.trim().split('\n').filter(l => !/^Warning: Permanently added/.test(l)).pop() || 'the tunnel closed';
-        this.activity?.add({ level: 'warning', accountId: null, accountName: '', taskName: 'IP routes', code: 'nr.tunnelDown', params: { name: p.name, error: t.error }, message: `${p.name}: the tunnel closed (${t.error}) · opening it again` });
+        // all lanes of a server usually close together: one line a minute per server
+        this.downLogged ||= new Map();
+        if (this.now() - (this.downLogged.get(p.id) || 0) > 60000) {
+          this.downLogged.set(p.id, this.now());
+          this.activity?.add({ level: 'warning', accountId: null, accountName: '', taskName: 'IP routes', code: 'nr.tunnelDown', params: { name: p.name, error: t.error }, message: `${p.name}: the tunnel closed (${t.error}) · opening it again` });
+        }
         this.onChanged();
         t.timer = setTimeout(start, RESTART_MS[Math.min(t.restarts++, RESTART_MS.length - 1)]);
         t.timer.unref?.();
@@ -249,8 +274,8 @@ class NetRoutes {
     const undici = require('undici');
     const r = await undici.fetch('https://api.ipify.org', { dispatcher: new undici.ProxyAgent(u), signal: AbortSignal.timeout(15000) });
     const ip = (await r.text()).trim();
-    const t = this.tunnels.get(id);
-    if (t) { t.ip = ip; t.checkedAt = new Date(this.now()).toISOString(); }
+    this.ips ||= new Map();
+    this.ips.set(id, ip);
     this.onChanged();
     return ip;
   }
@@ -279,8 +304,13 @@ class NetRoutes {
   snapshot() {
     return {
       proxies: this.config().proxies.map(p => {
-        const t = this.tunnels.get(p.id);
-        return { ...p, state: p.enabled === false ? 'off' : t?.state || 'down', error: t?.error || null, ip: t?.ip || null, port: t?.port || null };
+        const lanes = Array.from({ length: LANES }, (_, i) => this.tunnels.get(laneKey(p.id, i))).filter(Boolean);
+        const up = lanes.filter(t => t.state === 'up').length;
+        const first = lanes.find(t => t.state !== 'up') || lanes[0];
+        // up while any lane is open (accounts of a closed lane use an open one); the error tells how many
+        const state = p.enabled === false ? 'off' : up ? 'up' : first?.state || 'down';
+        const error = up && up < lanes.length ? `${up}/${lanes.length}` : up ? null : first?.error || null;
+        return { ...p, state, error, ip: this.ips?.get(p.id) || null, port: lanes[0]?.port || null, lanes: `${up}/${LANES}` };
       })
     };
   }
@@ -291,4 +321,4 @@ class NetRoutes {
   }
 }
 
-module.exports = { NetRoutes, prepareScript, REMOTE_PORT };
+module.exports = { NetRoutes, prepareScript, REMOTE_PORT, LANES, laneOf };

@@ -87,3 +87,27 @@ test('every signed-in socket made anywhere (Auto Play Quick Play task too) takes
     a.close(); b.close(); c.close();
   } finally { sio.setRouter(null); }
 });
+
+test('routes: a server has several tunnels; an account keeps its lane, uses an open one when its own is down, one sign-in Chrome per server', () => {
+  const { LANES, laneOf } = require('../src/main/services/net-routes.cjs');
+  const ids = Array.from({ length: 200 }, (_, i) => `acc${i}`);
+  const r = new NetRoutes({ store: store([{ id: 'p1', name: 'S1', host: '1.2.3.4', user: 'opc', keyPath: 'k', enabled: true, accountIds: ids }]), spawnImpl: fakeSpawn });
+  for (let i = 0; i < LANES; i++) r._open({ id: 'p1', host: '1.2.3.4', user: 'opc', keyPath: 'k' }, i);
+  for (const t of r.tunnels.values()) t.state = 'up';
+  assert.equal(r.tunnels.size, LANES);
+  const used = new Set(ids.map(id => r._urlForAccount(id)));
+  assert.equal(used.size, LANES, 'accounts are spread over every lane');
+  assert.equal(r._urlForAccount('acc7'), r._urlForAccount('acc7'), 'the same lane every time');
+  const own = r.tunnels.get(`p1#${laneOf('acc7')}`); own.state = 'down';
+  assert.notEqual(r._urlForAccount('acc7'), `http://127.0.0.1:${own.port}`, 'a closed lane falls to an open one of the same server');
+  assert.equal(new Set(ids.map(id => r.fetchFor(id).proxyUrl)).size, 1, 'one token route per server');
+  assert.equal(r.snapshot().proxies[0].state, 'up');
+  r.stop();
+});
+
+test('routes: prepare keeps the free server from freezing (no hourly package cache, swap, proxy last to be killed)', () => {
+  const s = prepareScript('opc');
+  assert.match(s, /disable --now dnf-makecache\.timer/);
+  assert.match(s, /OOMScoreAdjust=-900/);
+  assert.match(s, /swapon/);
+});
