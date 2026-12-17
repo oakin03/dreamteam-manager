@@ -29,10 +29,12 @@
     "@fontsource/barlow-condensed": "^5.1.0",
     "@fontsource/ibm-plex-mono": "^5.1.0",
     "@fontsource/ibm-plex-sans": "^5.1.0",
+    "https-proxy-agent": "7.0.6",
     "playwright": "^1.55.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
-    "socket.io-client": "^4.8.1"
+    "socket.io-client": "^4.8.1",
+    "undici": "6.28.1"
   },
   "devDependencies": {
     "@electron/fuses": "^1.8.0",
