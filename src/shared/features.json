@@ -19,13 +19,11 @@
     "match": [
       "licenses",
       "customer",
-      "social",
       "autotrade",
       "cardfactory",
       "autobuy",
       "office",
       "tktransfer",
-      "players",
       "draft",
       "market",
       "trade"

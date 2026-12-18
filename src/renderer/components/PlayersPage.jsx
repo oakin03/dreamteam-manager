@@ -51,15 +51,15 @@ export default function PlayersPage({ state, t, toast, tab: openTab = null }) {
   const [sort, setSort] = useState({ key: 'value', dir: 'desc' });
   const [page, setPage] = useState(0);
   const [editing, setEditing] = useState(null);
-  const [picked, setPicked] = useState(() => new Set()); // @strip(basic)
-  const inBuy = useMemo(() => new Set((state.buy?.watch || []).map(w => w.playerId)), [state.buy]); // @strip(basic)
+  const [picked, setPicked] = useState(() => new Set()); // @strip(basic,match)
+  const inBuy = useMemo(() => new Set((state.buy?.watch || []).map(w => w.playerId)), [state.buy]); // @strip(basic,match)
   // Auto Buy / Scout Avcısı: the button adds the player and, when it is on the list, takes it off (user 2026-11-17)
-  const buyRow = useMemo(() => new Map((state.buy?.watch || []).map(w => [w.playerId, w.id])), [state.buy]); // @strip(basic)
+  const buyRow = useMemo(() => new Map((state.buy?.watch || []).map(w => [w.playerId, w.id])), [state.buy]); // @strip(basic,match)
   const inHunt = useMemo(() => new Set((state.hunter?.watch || []).map(w => w.playerId)), [state.hunter]); // @strip(basic)
-  const removeFromBuy = async p => { try { await api.buy.removeWatch([buyRow.get(p.id)]); toast(fill(x.removedBuy, { name: p.name }), 'success'); } catch (e) { toast(e.message, 'error'); } }; // @strip(basic)
+  const removeFromBuy = async p => { try { await api.buy.removeWatch([buyRow.get(p.id)]); toast(fill(x.removedBuy, { name: p.name }), 'success'); } catch (e) { toast(e.message, 'error'); } }; // @strip(basic,match)
   const toggleHunt = async p => { try { if (inHunt.has(p.id)) { await api.hunter.remove([p.id]); toast(fill(x.removedHunt, { name: p.name }), 'success'); } else { await api.hunter.add([{ id: p.id, name: p.name, team: p.team, rating: p.rating, position: p.position }]); toast(fill(x.addedHunt, { name: p.name }), 'success'); } } catch (e) { toast(e.message, 'error'); } }; // @strip(basic)
-  const togglePick = id => setPicked(p => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; }); // @strip(basic)
-  const addToBuy = async list => { try { const r = await api.buy.addWatch(list.map(p => ({ id: p.id, name: p.name, team: p.team, position: p.position, rating: p.rating, value: p.value, base: p.base }))); toast(fill(x.addedBuy, { n: r?.added ?? list.length }), 'success'); setPicked(new Set()); } catch (e) { toast(e.message, 'error'); } }; // @strip(basic)
+  const togglePick = id => setPicked(p => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; }); // @strip(basic,match)
+  const addToBuy = async list => { try { const r = await api.buy.addWatch(list.map(p => ({ id: p.id, name: p.name, team: p.team, position: p.position, rating: p.rating, value: p.value, base: p.base }))); toast(fill(x.addedBuy, { n: r?.added ?? list.length }), 'success'); setPicked(new Set()); } catch (e) { toast(e.message, 'error'); } }; // @strip(basic,match)
   const set = patch => { setF(v => ({ ...v, ...patch })); setPage(0); };
   const teams = useMemo(() => [...new Set(list.map(p => p.team).filter(Boolean))].sort(), [list]);
   const counts = useMemo(() => ({ up: list.filter(p => p.change > 0).length, down: list.filter(p => p.change < 0).length, base: list.filter(p => p.atBase).length, same: list.filter(p => !p.change).length }), [list]);
@@ -135,15 +135,15 @@ export default function PlayersPage({ state, t, toast, tab: openTab = null }) {
         <select value={f.card} onChange={e => set({ card: e.target.value })}><option value="">{x.card}: {x.all}</option><option value="has">{x.cardHas}</option><option value="no">{x.cardNo}</option><option value="noTeam">{x.cardNoTeam}</option></select>
         <select value={f.health} onChange={e => set({ health: e.target.value })}><option value="">{x.health}: {x.all}</option><option value="healthy">{x.healthy}</option><option value="injured">{x.injured}</option></select>
         <button className="btn ghost small" onClick={() => { setF(EMPTY); setPage(0); }}>{x.reset}</button>
-        {picked.size > 0 && <><button className="btn success small" onClick={() => addToBuy(list.filter(p => picked.has(p.id)))}>{fill(x.addBuySel, { n: picked.size })}</button><button className="btn ghost small" onClick={() => setPicked(new Set())}>{x.clearSel}</button></>}{/* @strip(basic) */}
+        {picked.size > 0 && <><button className="btn success small" onClick={() => addToBuy(list.filter(p => picked.has(p.id)))}>{fill(x.addBuySel, { n: picked.size })}</button><button className="btn ghost small" onClick={() => setPicked(new Set())}>{x.clearSel}</button></>}{/* @strip(basic,match) */}
         <span className="pl-count">{fill(x.shown, { shown: rows.length, total: list.length })}</span>
       </div>
       <div className="panel table-panel pl-table"><SortTable>
         <thead><tr>
-<th><input type="checkbox" checked={visible.length > 0 && visible.every(p => picked.has(p.id))} onChange={e => setPicked(prev => { const n = new Set(prev); for (const p of visible) e.target.checked ? n.add(p.id) : n.delete(p.id); return n; })} /></th>{/* @strip(basic) */}
+<th><input type="checkbox" checked={visible.length > 0 && visible.every(p => picked.has(p.id))} onChange={e => setPicked(prev => { const n = new Set(prev); for (const p of visible) e.target.checked ? n.add(p.id) : n.delete(p.id); return n; })} /></th>{/* @strip(basic,match) */}
 {th('name', x.player)}{th('team', x.team)}{th('position', x.position)}{th('rating', x.rating)}{th('value', x.value)}{th('base', x.base)}{th('change', x.change)}{th('gap', x.gap)}{th('roles', x.roles)}{th('card', x.card)}<th></th></tr></thead>
         <tbody>{visible.map(p => <tr key={p.id} className={p.atBase ? 'pl-base-row' : ''}>
-          <td><input type="checkbox" checked={picked.has(p.id)} onChange={() => togglePick(p.id)} /></td>{/* @strip(basic) */}
+          <td><input type="checkbox" checked={picked.has(p.id)} onChange={() => togglePick(p.id)} /></td>{/* @strip(basic,match) */}
           <td><b>{p.name}</b><InjuryMark name={p.name} /></td>
           <td>{p.team || '—'}</td>
           <td>{p.position}</td>
@@ -161,7 +161,8 @@ export default function PlayersPage({ state, t, toast, tab: openTab = null }) {
           </td>
           <td>{p.card ? <span className="pl-card">{p.card.noTeam ? x.noTeam : fill(x.stars, { s: p.card.stars ?? 0 })} · {fill(x.cards, { n: p.card.cardCount })}</span> : <span className="muted-text">—</span>}</td>
           <td className="actions">
-{inBuy.has(p.id) ? <button className="btn danger-soft small" title={x.removeBuy} onClick={() => removeFromBuy(p)}>× Auto Buy</button> : <button className="btn ghost small" title={x.addBuy} onClick={() => addToBuy([p])}>+ Auto Buy</button>}{' '}{inHunt.has(p.id) ? <button className="btn danger-soft small" title={x.removeHuntHint} onClick={() => toggleHunt(p)}>× Scouting</button> : <button className="btn ghost small" title={x.addHuntHint} onClick={() => toggleHunt(p)}>+ Scouting</button>}{/* @strip(basic) */}
+{inBuy.has(p.id) ? <button className="btn danger-soft small" title={x.removeBuy} onClick={() => removeFromBuy(p)}>× Auto Buy</button> : <button className="btn ghost small" title={x.addBuy} onClick={() => addToBuy([p])}>+ Auto Buy</button>}{' '}{inHunt.has(p.id) ? <button className="btn danger-soft small" title={x.removeHuntHint} onClick={() => toggleHunt(p)}>× Scouting</button> : <button className="btn ghost small" title={x.addHuntHint} onClick={() => toggleHunt(p)}>+ Scouting</button>}{/* @strip(basic,match) */}
+{/*@only(match) {inHunt.has(p.id) ? <button className="btn danger-soft small" title={x.removeHuntHint} onClick={() => toggleHunt(p)}>× Scouting</button> : <button className="btn ghost small" title={x.addHuntHint} onClick={() => toggleHunt(p)}>+ Scouting</button>} */}
 </td>
         </tr>)}</tbody>
       </SortTable></div>

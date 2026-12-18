@@ -21,13 +21,15 @@ test('match whitelist: the require / import graphs (markers applied) are exactly
   assert.deepEqual(W.checkGraphs(ROOT), []);
   const reqs = W.requireGraph(ROOT, ['src/main/main.cjs', 'src/main/preload.cjs']);
   for (const name of ['auto-trade-engine', 'card-factory-service', 'trading-hall-service',
-    'draft-service', 'social-service', 'tk-transfer-service', 'apk-transfer-service', 'bag-service', 'big3-auto', 'license-admin'])
+    'draft-service', 'tk-transfer-service', 'apk-transfer-service', 'bag-service', 'big3-auto', 'license-admin'])
     assert.ok(!reqs.some(f => f.includes(name)), name);
   // what the edition is for is there
   for (const name of ['task-engine', 'pvp-service', 'tower-service', 'goup-service', 'proving-service', 'quiz-service', 'synthesis-service',
     'activate-service', 'injury-guard', 'signup-service', 'browser-service', 'match-control', 'daily-batch',
     'tournament-service', 'tournament-live', 'tournament-level-service', 'ots-service', 'market-service',
-    'scout-hunter', 'scout-service', 'equipment-service', 'skills-service', 'players-service', 'buy-service', 'trade-pricing'])
+    'scout-hunter', 'scout-service', 'equipment-service', 'skills-service', 'players-service', 'buy-service', 'trade-pricing',
+    // Oyuncular (+ Kadrolar, Değer Tahmini) and Sosyal (user 2026-12-18)
+    'social-service', 'rosters-service', 'value-predict-service'])
     assert.ok(reqs.some(f => f.includes(name)), name);
 });
 
@@ -35,12 +37,12 @@ test('match whitelist: no forbidden token in the stripped source; a foreign file
   assert.deepEqual(W.checkForbidden(ROOT), []);
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-match-stage-'));
   const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(stage, rel)), { recursive: true }); fs.writeFileSync(path.join(stage, rel), text); };
-  put('src/main/main.cjs', "const { SocialService } = require('./services/social-service.cjs');\nconst m = new SocialService({});\nipcMain.handle('market:scan', () => {});\n");
-  put('src/main/services/social-service.cjs', 'module.exports = {};\n');
+  put('src/main/main.cjs', "const { BagService } = require('./services/bag-service.cjs');\nconst m = new BagService({});\nipcMain.handle('market:scan', () => {});\n");
+  put('src/main/services/bag-service.cjs', 'module.exports = {};\n');
   put('package.json', '{}');
-  assert.deepEqual(W.checkStage(stage), ['stage: src/main/services/social-service.cjs is not in the match whitelist']);
+  assert.deepEqual(W.checkStage(stage), ['stage: src/main/services/bag-service.cjs is not in the match whitelist']);
   const hits = W.checkForbidden(stage);
-  for (const t of ['services/social-service', 'new SocialService(', "ipcMain.handle('market:"]) assert.ok(hits.some(h => h.includes(t)), t);
+  for (const t of ['services/bag-service', 'new BagService(', "ipcMain.handle('market:"]) assert.ok(hits.some(h => h.includes(t)), t);
   put('dist/assets/x.js', 'const a="auto-trade:start",b="market-claim";');
   assert.equal(W.checkBundle(path.join(stage, 'dist')).length, 2);
   fs.rmSync(stage, { recursive: true, force: true });
@@ -51,10 +53,10 @@ test('match: no IPC channel of a left-out system in main / preload, the game eve
   const preload = stripped('src/main/preload.cjs');
   const channels = src => [...src.matchAll(/(?:ipcMain\.handle|ipcRenderer\.invoke)\('([\w-]+):/g)].map(m => m[1]);
   const left = new Set(['auto-trade', 'card-factory', 'market', 'trade', 'office',
-    'alliance', 'big3', 'social', 'rosters', 'vp', 'draft', 'auto-draft', 'bag', 'labor', 'tk', 'apk', 'licenseAdmin']);
+    'alliance', 'big3', 'draft', 'auto-draft', 'bag', 'labor', 'tk', 'apk', 'licenseAdmin']);
   for (const c of [...channels(main), ...channels(preload)]) assert.ok(!left.has(c), c);
   for (const c of ['accounts', 'tasks', 'schedules', 'pvp', 'tower', 'goup', 'boss', 'ascent', 'synthesis', 'activate', 'cards', 'injury', 'signup', 'quiz', 'tournament', 'tournament-level', 'tlive', 'ots',
-    'hunter', 'scout', 'buy', 'players', 'equipment', 'skills', 'pricing'])
+    'hunter', 'scout', 'buy', 'players', 'equipment', 'skills', 'pricing', 'social', 'rosters', 'vp'])
     assert.ok(channels(preload).includes(c), c);
   // Auto Buy's own watch list / automatic run stay out (only the bought table Scout Avcısı lists to)
   assert.ok(!/buy:(start-auto|add-watch|set-config)/.test(main + preload));
@@ -80,9 +82,9 @@ test('match: Auto Play has the tournament registration, no market job; rotation 
 
 test('match: only its pages in the menu, the Bag is only Anestezi, the summary only its systems', () => {
   const out = features.excludedByEdition.match;
-  for (const id of ['licenses', 'social', 'autotrade', 'cardfactory', 'autobuy', 'office', 'tktransfer', 'players', 'draft', 'market', 'trade'])
+  for (const id of ['licenses', 'autotrade', 'cardfactory', 'autobuy', 'office', 'tktransfer', 'draft', 'market', 'trade'])
     assert.ok(out.includes(id), id);
-  for (const id of ['home', 'accounts', 'autoplay', 'daily', 'cards', 'bag', 'tournament', 'hunter', 'equipment', 'activity', 'guide', 'settings']) assert.ok(!out.includes(id), id);
+  for (const id of ['home', 'accounts', 'autoplay', 'daily', 'cards', 'bag', 'tournament', 'hunter', 'equipment', 'activity', 'guide', 'settings', 'players', 'social']) assert.ok(!out.includes(id), id);
   const app = stripped('src/renderer/App.jsx');
   assert.ok(/<InjuryTab state=\{state\}/.test(app) && !/BagPage|TradeAccountModal|AutoTradePage|onAutoTradeHotkey\?\.\(/.test(app));
   const inj = stripped('src/renderer/components/BagInjury.jsx');
@@ -96,7 +98,7 @@ test('match guide: only the sections of its pages, no link to a left-out page', 
   for (const f of ['guide-tr.js', 'guide-en.js']) {
     const g = loadGuide(`src/renderer/components/${f}`);
     const ids = g.sections.map(s => s.id);
-    assert.deepEqual(ids, ['start', 'concepts', 'general', 'home', 'accounts', 'autoplay', 'schedule', 'pvp', 'tower', 'daily', 'tournament', 'scout', 'cards', 'hunter', 'bag', 'equipment', 'activity', 'settings', 'troubleshoot'], f);
+    assert.deepEqual(ids, ['start', 'concepts', 'general', 'home', 'accounts', 'social', 'autoplay', 'schedule', 'pvp', 'tower', 'daily', 'tournament', 'scout', 'players', 'valuepredict', 'cards', 'hunter', 'bag', 'equipment', 'activity', 'settings', 'troubleshoot'], f);
     // Scout / Scout Avcısı list at the Auto Trade pricing (its name stays), the other sections name no left-out page
     const text = JSON.stringify(g.sections.filter(s => !['scout', 'hunter'].includes(s.id)));
     for (const w of ['Auto Trade', 'Trading Hall', 'Kart Fabrikası', 'Card Factory', 'Auto Buy', 'Harcayıcı', 'Spender', 'X2 EXP']) assert.ok(!text.includes(w), `${f}: ${w}`);

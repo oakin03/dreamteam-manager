@@ -30,7 +30,7 @@ const { ScoutService } = require('./services/scout-service.cjs');
 const { TradingHallService } = require('./services/trading-hall-service.cjs'); // @strip(match)
 const { DailyRewardService } = require('./services/daily-reward-service.cjs');
 const { GameEvents } = require('./services/game-events.cjs');
-const { SocialService } = require('./services/social-service.cjs'); // @strip(match)
+const { SocialService } = require('./services/social-service.cjs');
 const { AccountProfileService } = require('./services/account-profile-service.cjs');
 const { CardsService } = require('./services/cards-service.cjs');
 const { AutoTradeEngine } = require('./services/auto-trade-engine.cjs'); // @strip(match)
@@ -88,7 +88,7 @@ const { GameSessions } = require('./services/game-sessions.cjs');
 const { TurnstileFarm, chromeOpener, setTokenSource } = require('./services/http-login.cjs');
 // The old browser Player Market (player-market-*.cjs) is kept on disk but no longer used.
 const { PlayersService } = require('./services/players-service.cjs');
-const { RostersService } = require('./services/rosters-service.cjs'); // @strip(match)
+const { RostersService } = require('./services/rosters-service.cjs');
 const { BagService } = require('./services/bag-service.cjs'); // @strip(match)
 const { LaborService } = require('./services/labor-service.cjs'); // @strip(match)
 const { InjuryGuard, setGuard: setInjuryGuard } = require('./services/injury-guard.cjs');
@@ -117,7 +117,7 @@ const { Big3Auto } = require('./services/big3-auto.cjs'); // @strip(match)
 const { SkillsService } = require('./services/skills-service.cjs');
 const { TkTransferService } = require('./services/tk-transfer-service.cjs'); // @strip(match)
 const { ApkTransferService } = require('./services/apk-transfer-service.cjs'); // @strip(match)
-const { ValuePredictService } = require('./services/value-predict-service.cjs'); // @strip(match)
+const { ValuePredictService } = require('./services/value-predict-service.cjs');
 const { InjuryService } = require('./services/injury-service.cjs');
 const { ActivateService } = require('./services/activate-service.cjs');
 const { PropService } = require('./services/prop-service.cjs');
@@ -337,7 +337,7 @@ function snapshot({ incremental = false, force = false } = {}) {
     dailySlot: lz('dailySlot', () => dailySlot?.snapshot() || { running: false, rows: {}, lastRun: null }),
     signup: signup?.snapshot() || { running: false, rows: [] }, // @strip(basic)
     chatFeed: gameEvents?.chatFeed() || [],
-    social: social?.snapshot() || { badges: {}, totals: { requests: 0, unread: 0, mail: 0 } }, // @strip(match)
+    social: social?.snapshot() || { badges: {}, totals: { requests: 0, unread: 0, mail: 0 } },
     chat: chat?.snapshot() || { running: false, run: null, limits: { minIntervalSec: 11, maxText: 50 }, lastReport: null },
     tower: lz('tower', () => tower?.snapshot() || { running: false, run: null, lastReport: null }),
     gameHealth: gameHealth?.snapshot() || { down: false },
@@ -361,9 +361,9 @@ function snapshot({ incremental = false, force = false } = {}) {
   // 640 players: sent when the list or the roles changed.
   const playersKey = players ? `${players.revision}:${store.revision('cardMetadata')}:${store.revision('cardRoles')}:${store.revision('cards')}` : null;
   if (players && (!incremental || lastPlayersKey !== playersKey)) { state.players = players.snapshot(); lastPlayersKey = playersKey; }
-  if (rosters && (!incremental || lastRostersRevision !== rosters.revision)) { state.rosters = rosters.snapshot(); lastRostersRevision = rosters.revision; } // @strip(match)
+  if (rosters && (!incremental || lastRostersRevision !== rosters.revision)) { state.rosters = rosters.snapshot(); lastRostersRevision = rosters.revision; }
   if (injuries && (!incremental || lastInjuryRevision !== injuries.revision)) { state.injuries = injuries.snapshot(); lastInjuryRevision = injuries.revision; }
-  if (valuePredict && (!incremental || lastVpRevision !== valuePredict.revision)) { state.valuePredict = valuePredict.snapshot(); lastVpRevision = valuePredict.revision; } // @strip(match)
+  if (valuePredict && (!incremental || lastVpRevision !== valuePredict.revision)) { state.valuePredict = valuePredict.snapshot(); lastVpRevision = valuePredict.revision; }
   if (buy && (!incremental || lastBuyRevision !== buy.revision)) { state.buy = buy.snapshot(); lastBuyRevision = buy.revision; }
   if (draft && (!incremental || lastDraftRevision !== draft.revision)) { state.draft = draft.snapshot(); lastDraftRevision = draft.revision; } // @strip(match)
   if (autoDraft) state.autoDraft = autoDraft.snapshot(); // @strip(match)
@@ -1579,7 +1579,7 @@ function initServices() {
   // Anestezi in Match and Cards: the parked injured players are fired / listed again over the Market service (its page is not there)
   //@only(match) market = new MarketService({ store, activity, accountProfile, sessions: gameSessions, onChanged: emitState });
   const alertedDays = new Map(); // playerId -> day already reported // @strip(basic,match)
-  rosters = new RostersService({ store, activity, onChanged: emitState }); // @strip(match)
+  rosters = new RostersService({ store, activity, onChanged: emitState });
   bag = new BagService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState, onCardPlayers: (id, rows) => draft?.addRows(id, rows) }); // @strip(match)
   //@only(match) tradePricing = new TradePricing({ store, onChanged: emitState });
   // injured starters: a new player off the Scouts (user 2026-11-24); accounts Auto Trade uses are left alone
@@ -1667,7 +1667,7 @@ function initServices() {
   skills = new SkillsService({ store, activity, sessions: gameSessions, onChanged: emitState });
   professional = new ProfessionalService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
   secretArena = new SecretArenaService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
-  valuePredict = new ValuePredictService({ store, activity, onChanged: emitState, injuries: () => injuries?.snapshot() }); // @strip(match)
+  valuePredict = new ValuePredictService({ store, activity, onChanged: emitState, injuries: () => injuries?.snapshot() });
   injuries = new InjuryService({ store, activity, onChanged: emitState });
   // Auto Play stops only on a side the TK transfer signs in, while it uses it (user 2026-12-06) // @strip(match)
   tkTransfer = new TkTransferService({ store, activity, sessions: gameSessions, onChanged: emitState, pauseAccounts: ids => pauseTasksFor(ids, 'TK Transfer', 'tk') }); // @strip(match)
@@ -1746,15 +1746,15 @@ function initServices() {
   dataCleanup = new DataCleanup({ store, activity, dataDir, isOpen: id => Boolean(browserService?.shared?.has(id)), onChanged: emitState });
   dataCleanup.start();
   players.start();
-  valuePredict.start(); // @strip(match)
+  valuePredict.start();
   injuries.start();
   dailyRewards.start();
   office.start(); // @strip(match)
   big3.start(); // @strip(match)
   gameEvents = new GameEvents({ store, activity, onChat: emitState, onSalaryUpdate: async () => { await players.refresh({ automatic: true, pushed: true }); } });
   gameEvents.start();
-  social = new SocialService({ store, activity, sessions: gameSessions, onChanged: emitState, roleOf: accountRoleOf }); // @strip(match)
-  social.start(); // @strip(match)
+  social = new SocialService({ store, activity, sessions: gameSessions, onChanged: emitState, roleOf: accountRoleOf });
+  social.start();
   // @strip-begin(basic)
   // an account creation the app was closed in the middle of: go on with it
   const pendingSignup = store.getSettings().signupJob;
@@ -2305,7 +2305,7 @@ function registerIpc() {
   ipcMain.handle('data-cleanup:set-days', async (_event, days) => dataCleanup.setDays(days));
   ipcMain.handle('activity:clear', async () => { activity.clear(); return true; });
   ipcMain.handle('players:refresh', async () => players.refresh());
-  ipcMain.handle('rosters:refresh', async () => rosters.refresh()); // @strip(match)
+  ipcMain.handle('rosters:refresh', async () => rosters.refresh());
   ipcMain.handle('rotation:set-mode', async (_event, { mode, on }) => matchControl.setMode(mode, on)); // @strip(basic)
   ipcMain.handle('rotation:stop', async (_event, accountId) => matchControl.stopAccount(accountId)); // @strip(basic)
   ipcMain.handle('rotation:set-role', async (_event, { mode, roleId, on }) => matchControl.setRole(mode, roleId, on)); // @strip(basic)
@@ -2334,8 +2334,8 @@ function registerIpc() {
   ipcMain.handle('bag:open-cards', async (_event, { accountIds, itemIds, count } = {}) => bag.openCards({ accountIds: Array.isArray(accountIds) ? accountIds : [], itemIds: Array.isArray(itemIds) ? itemIds : [], count }));
   ipcMain.handle('bag:use-funds', async (_event, { accountIds, itemIds, count } = {}) => bag.useFunds({ accountIds: Array.isArray(accountIds) ? accountIds : [], itemIds: Array.isArray(itemIds) ? itemIds : [], count: count || null }));
   ipcMain.handle('bag:status', async (_event, { accountId } = {}) => { await bag.status(accountId); return bag.snapshot(); });
-  ipcMain.handle('vp:refresh', async () => valuePredict.refresh());
   // @strip-end
+  ipcMain.handle('vp:refresh', async () => valuePredict.refresh());
   ipcMain.handle('injuries:refresh', async () => injuries.refresh());
   // @strip-begin(match)
   // @strip-end
@@ -2498,7 +2498,6 @@ function registerIpc() {
   ipcMain.handle('daily-batch:stop', async () => stopDailyBatch());
   ipcMain.handle('daily-batch:config', async (_event, patch) => saveDailyBatchConfig(patch || {}));
   ipcMain.handle('quiz:answer', async (_event, { accountId, letter } = {}) => quiz.answer(accountId, letter));
-  // @strip-begin(match)
   ipcMain.handle('social:view', async (_event, accountId) => social.view(accountId));
   ipcMain.handle('social:conversation', async (_event, { accountId, friendId } = {}) => social.conversation(accountId, friendId));
   ipcMain.handle('social:send', async (_event, { accountId, friendId, text } = {}) => social.send(accountId, friendId, text));
@@ -2512,7 +2511,6 @@ function registerIpc() {
   ipcMain.handle('social:passClaim', async (_event, { accountId } = {}) => social.claimPass(accountId || null));
   ipcMain.handle('social:claimMail', async (_event, { accountId, mailId } = {}) => social.claimMail(accountId, mailId || null));
   ipcMain.handle('social:poll', async () => { await social.poll(true); return social.snapshot(); });
-  // @strip-end
   ipcMain.handle('slot:scan', async (_event, ids) => dailySlot.scan(Array.isArray(ids) ? ids : []));
   ipcMain.handle('slot:spin', async (_event, ids) => dailySlot.spin(Array.isArray(ids) ? ids : []));
   ipcMain.handle('slot:stop', async () => { dailySlot.stop(); return dailySlot.snapshot(); });

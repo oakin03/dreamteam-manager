@@ -156,7 +156,6 @@ export const GUIDE_EN = {
       tips: [], problems: []
     },
     // @strip-end
-    // @strip-begin(match)
     {
       id: "social", icon: "💬", name: "Social",
       what: "Every account's inbox, friends, private chats, friend requests and blocked players on one page.",
@@ -186,7 +185,6 @@ export const GUIDE_EN = {
       ],
       tips: [], problems: []
     },
-    // @strip-end
     {
       id: "autoplay", icon: "▶️", name: "Auto Play",
       what: "Plays matches on the selected accounts and does the daily routine every day: Daily Signin, 600-Day sign-in, daily tasks, a 100 TK donation on accounts in an alliance, one Friendly Match, one Group Match (3v3 party) and collecting the task rewards.",
@@ -604,7 +602,6 @@ export const GUIDE_EN = {
       tips: ["Players signed by Auto Trade show as “Signed”."],
       problems: []
     },
-    // @strip-begin(match)
     {
       id: "players", icon: "📈", name: "Players",
       what: "Every player of the game: team, rating, position, value, Base and today's value change (green up, red down).",
@@ -619,13 +616,12 @@ export const GUIDE_EN = {
         "Value prediction is now a tab of the Players page.",
         "Values change every day at 11:00; the list is renewed at 11:05 (or right away when the game says the update is done). A scan by hand during the day keeps the day's rises and falls.",
         "The orange BASE badge means the value is at Base. The “At / under Base” part uses the same rule.",
-        "The row's “+ Auto Buy” adds the player to the Auto Buy list; once it is there the button turns into “× Auto Buy” and takes it off. “+ Scouting / × Scouting” does the same for the Scout Hunter list." // @strip(basic)
+        "The row's “+ Auto Buy” adds the player to the Auto Buy list; once it is there the button turns into “× Auto Buy” and takes it off. “+ Scouting / × Scouting” does the same for the Scout Hunter list." // @strip(basic,match)
+        //@only(match) "The row's “+ Scouting” adds the player to the Scout Hunter list; once it is there the button turns into “× Scouting” and takes it off."
       ],
       tips: ["A red + after a name means injured, an orange + a short injury; hover it for the return date."],
       problems: []
     },
-    // @strip-end
-    // @strip-begin(match)
     {
       id: "valuepredict", icon: "🔮", name: "Value Prediction",
       what: "Predicts the next value change of the players from the NBA games. The game ranks players by offense + defense and the value follows that rank.",
@@ -644,7 +640,6 @@ export const GUIDE_EN = {
       ],
       tips: [], problems: []
     },
-    // @strip-end
     // @strip-begin(match)
     {
       id: "draft", icon: "🎯", name: "Draft",

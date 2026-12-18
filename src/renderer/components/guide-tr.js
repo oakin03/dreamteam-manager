@@ -156,7 +156,6 @@ export const GUIDE_TR = {
       tips: [], problems: []
     },
     // @strip-end
-    // @strip-begin(match)
     {
       id: "social", icon: "💬", name: "Sosyal",
       what: "Her hesabın gelen kutusu, arkadaşları, özel sohbetleri, arkadaşlık istekleri ve engellediği oyuncular tek sayfada.",
@@ -186,7 +185,6 @@ export const GUIDE_TR = {
       ],
       tips: [], problems: []
     },
-    // @strip-end
     {
       id: "autoplay", icon: "▶️", name: "Auto Play",
       what: "Seçtiğin hesaplarda maçları otomatik oynatır ve her gün günlük rutini yapar: Daily Signin, 600 Günlük giriş, günlük görevler, ittifaktaki hesaplarda 100 TK bağış, 1 Dostluk Maçı, 1 Group Match (3v3 parti) ve görev ödüllerinin toplanması.",
@@ -604,7 +602,6 @@ export const GUIDE_TR = {
       tips: ["Auto Trade'in aldığı oyuncular burada “Alındı” görünür."],
       problems: []
     },
-    // @strip-begin(match)
     {
       id: "players", icon: "📈", name: "Oyuncular",
       what: "Oyundaki bütün oyuncuların listesi: takım, rating, mevki, değer, Base ve günlük değer değişimi (yeşil artış, kırmızı düşüş).",
@@ -619,13 +616,12 @@ export const GUIDE_TR = {
         "Değer Tahmini artık Oyuncular sayfasının bir sekmesi.",
         "Değerler her gün 11:00'de değişir; liste 11:05'te (ya da oyun güncellemeyi bitirdiğini haber verince hemen) yenilenir. Gün içinde elle tarama o günün artış / düşüşlerini bozmaz.",
         "Turuncu BASE rozeti, değerin Base seviyesinde olduğunu gösterir. “Base'de / altında” bölümü de aynı kuralı kullanır.",
-        "Satırdaki “+ Auto Buy” oyuncuyu Auto Buy listesine ekler; listedeyse düğme “× Auto Buy” olur ve listeden çıkarır. “+ Scouting / × Scouting” aynı şekilde Scout Avcısı listesine ekler / çıkarır." // @strip(basic)
+        "Satırdaki “+ Auto Buy” oyuncuyu Auto Buy listesine ekler; listedeyse düğme “× Auto Buy” olur ve listeden çıkarır. “+ Scouting / × Scouting” aynı şekilde Scout Avcısı listesine ekler / çıkarır." // @strip(basic,match)
+        //@only(match) "Satırdaki “+ Scouting” oyuncuyu Scout Avcısı listesine ekler; listedeyse düğme “× Scouting” olur ve listeden çıkarır."
       ],
       tips: ["Oyuncu adının yanındaki kırmızı + sakat, turuncu + kısa süreli sakat demektir; üzerine gelince dönüş tarihi görünür."],
       problems: []
     },
-    // @strip-end
-    // @strip-begin(match)
     {
       id: "valuepredict", icon: "🔮", name: "Değer Tahmini",
       what: "Oyuncuların bir sonraki değer değişimini NBA maçlarına göre tahmin eder. Oyun oyuncuları ofans + defans toplamına göre sıralar, değer de bu sıraya göre belirlenir.",
@@ -644,7 +640,6 @@ export const GUIDE_TR = {
       ],
       tips: [], problems: []
     },
-    // @strip-end
     // @strip-begin(match)
     {
       id: "draft", icon: "🎯", name: "Draft",

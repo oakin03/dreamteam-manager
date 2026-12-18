@@ -81,11 +81,9 @@ contextBridge.exposeInMainWorld('dreamteam', {
     stop: () => ipcRenderer.invoke('boss:stop'),
     status: (accountIds) => ipcRenderer.invoke('boss:status', accountIds)
   },
-  // @strip-begin(match)
   valuePredict: {
     refresh: () => ipcRenderer.invoke('vp:refresh')
   },
-  // @strip-end
   dailySlot: {
     scan: (ids) => ipcRenderer.invoke('slot:scan', ids),
     spin: (ids) => ipcRenderer.invoke('slot:spin', ids),
@@ -241,7 +239,6 @@ contextBridge.exposeInMainWorld('dreamteam', {
     stop: () => ipcRenderer.invoke('quiz:stop'),
     answer: (accountId, letter) => ipcRenderer.invoke('quiz:answer', { accountId, letter })
   },
-  // @strip-begin(match)
   social: {
     view: (accountId) => ipcRenderer.invoke('social:view', accountId),
     conversation: (accountId, friendId) => ipcRenderer.invoke('social:conversation', { accountId, friendId }),
@@ -257,7 +254,6 @@ contextBridge.exposeInMainWorld('dreamteam', {
     passClaim: (accountId) => ipcRenderer.invoke('social:passClaim', { accountId }),
     poll: () => ipcRenderer.invoke('social:poll')
   },
-  // @strip-end
   cheer: {
     send: (fromIds, targetId) => ipcRenderer.invoke('cheer:send', { fromIds, targetId }),
     start: (fromIds, targetIds) => ipcRenderer.invoke('cheer:start', { fromIds, targetIds }),
@@ -296,7 +292,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     config: (patch) => ipcRenderer.invoke('auto-draft:config', patch)
   },
   // @strip-end
-  rosters: { refresh: () => ipcRenderer.invoke('rosters:refresh') }, // @strip(match)
+  rosters: { refresh: () => ipcRenderer.invoke('rosters:refresh') },
   // @strip-begin(basic)
   rotation: {
     setMode: (mode, on) => ipcRenderer.invoke('rotation:set-mode', { mode, on }),
