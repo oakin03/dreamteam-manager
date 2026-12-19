@@ -33,7 +33,7 @@ const MAIN = [
     'game-sessions', 'game-socket', 'customer-guard', 'goup-service', 'http-login', 'injury-guard', 'injury-service', 'license', 'market-pages', 'market-service', 'match-control',
     'match-start-gate', 'office-service', 'ots-service', 'owned-swap', 'buy-service', 'end-time', 'equipment-service',
     'page-scripts', 'card-sheets', 'state-diff', 'pair-play', 'net-routes', 'pk-gate', 'players-service', 'scout-hunter', 'scout-service', 'skills-service', 'trade-game-client', 'trade-pricing', 'trade-rules', 'prop-service', 'proving-service', 'rosters-service', 'social-service', 'value-predict-service', 'pvp-service', 'quiz-service', 'run-summary', 'scheduler',
-    'secret-arena-service', 'signup-service', 'sio', 'store', 'synthesis-rules', 'synthesis-service', 'task-engine', 'task-registry',
+    'secret-arena-service', 'signup-service', 'sio', 'store', 'synthesis-estimate', 'synthesis-rules', 'synthesis-service', 'task-engine', 'task-registry',
     'tournament-level-service', 'tournament-live', 'tournament-service', 'tower-service', 'wide'].map(S)
 ];
 // main-process files that are not code

@@ -101,7 +101,7 @@ const TEXT = {
 
 // RewardStatus: the Auto Play table's Daily Reward cell (App.jsx), the same timer
 // the synthesis / activation settings the customer cards keep apart from the user's own
-const CC_KEYS = ['synthLevels', 'synthFast', 'synthMaxedNoTeam', 'activateLevels', 'activateReport'];
+const CC_KEYS = ['synthLevels', 'synthFast', 'synthMaxedNoTeam', 'synthMaxedStars', 'activateLevels', 'activateReport'];
 const ccApi = () => {
   const c = api.customerCards;
   return { ...api,

@@ -1,3 +1,4 @@
+const { estimate } = require('./synthesis-estimate.cjs');
 const { GameSocket } = require('./game-socket.cjs');
 const R = require('./synthesis-rules.cjs');
 
@@ -56,9 +57,11 @@ function waitSeconds(r, transientSecs = 15) {
 }
 
 class SynthesisService {
-  constructor({ store, activity, sessions, cards = null, onChanged, onDone, createSocket, now = () => Date.now(), timing = {} }) {
+  constructor({ store, activity, sessions, cards = null, starChoice = false, onChanged, onDone, createSocket, now = () => Date.now(), timing = {} }) {
     this.store = store;
-    this.cards = cards;            // last Cards scan: the stars of the team players
+    this.cards = cards;
+    // customer synthesis only (user 2026-12-19): "count as No Team" from a chosen star (2★–5★) up
+    this.starChoice = starChoice;            // last Cards scan: the stars of the team players
     this.activity = activity;
     this.sessions = sessions;
     this.onChanged = onChanged || (() => {});
@@ -71,7 +74,23 @@ class SynthesisService {
   }
 
   snapshot() {
-    return { running: Boolean(this.controller || this.chain), then: this.chain?.mode || null, run:this.run ? JSON.parse(JSON.stringify(this.run)) : null, summary: this.store.getSynthesisData?.()?.summary || {}, maxedAsNoTeam: this.store.getSettings?.()?.synthMaxedNoTeam === true, fast: this.store.getSettings?.()?.synthFast !== false };
+    return { running: Boolean(this.controller || this.chain), then: this.chain?.mode || null, run:this.run ? JSON.parse(JSON.stringify(this.run)) : null, summary: this.store.getSynthesisData?.()?.summary || {}, maxedAsNoTeam: this.store.getSettings?.()?.synthMaxedNoTeam === true, maxedStars: this._maxedStars(), starChoice: this.starChoice, fast: this.store.getSettings?.()?.synthFast !== false, estimate: this._estimate() };
+  }
+
+  // Estimated syntheses left per level, Team / No Team (synthesis-estimate.cjs); worked out again
+  // only when the Cards scan or the "5★ as No Team" switch changes.
+  _maxedStars() { if (!this.starChoice) return 5; const n = Number(this.store.getSettings?.()?.synthMaxedStars); return n >= 2 && n <= 5 ? Math.floor(n) : 5; }
+
+  _estimate() {
+    try {
+      const players = this.cards?.snapshot?.()?.players;
+      if (!Array.isArray(players) || !players.length) return null;
+      const maxed = this.store.getSettings?.()?.synthMaxedNoTeam === true;
+      const minStars = this._maxedStars();
+      if (this._est && this._est.players === players && this._est.maxed === maxed && this._est.minStars === minStars) return this._est.value;
+      this._est = { players, maxed, minStars, value: estimate(players, { maxedAsNoTeam: maxed, minStars }) };
+      return this._est.value;
+    } catch { return null; }
   }
 
   _account() {
@@ -167,10 +186,10 @@ class SynthesisService {
     this._session = session;
     await this._connect(signal);
     const maxed = this.store.getSettings?.()?.synthMaxedNoTeam === true
-      ? new Set((this.cards?.snapshot?.()?.players || []).filter(p => !p.x && Number(p.stars) >= 5).map(p => p.playerId).filter(Boolean))
+      ? new Set((this.cards?.snapshot?.()?.players || []).filter(p => !p.x && Number(p.stars) >= this._maxedStars()).map(p => p.playerId).filter(Boolean))
       : new Set();
     this.fast = this.store.getSettings?.()?.synthFast !== false;
-    if (this.run.mode === 'noTeam' && maxed.size) this._log(account, 'info', 'sy.maxedNoTeam', { count: maxed.size }, `The cards of ${maxed.size} 5★ player(s) count as No Team`);
+    if (this.run.mode === 'noTeam' && maxed.size) this._log(account, 'info', 'sy.maxedNoTeam', { count: maxed.size, stars: this._maxedStars() }, `The cards of ${maxed.size} ${this._maxedStars()}★+ player(s) count as No Team`);
     try {
       let steps = 0, drops = 0;
       // fast mode: the inventory read right after the last synthesis (null = read now)

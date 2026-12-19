@@ -31,6 +31,7 @@ const MAIN = [
   'src/main/services/sio.cjs',
   'src/main/services/cards-service.cjs',
   'src/main/services/synthesis-service.cjs',
+  'src/main/services/synthesis-estimate.cjs',
   'src/main/services/synthesis-rules.cjs',
   'src/main/services/activate-service.cjs',
   'src/main/services/license.cjs'

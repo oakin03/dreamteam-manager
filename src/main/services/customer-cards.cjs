@@ -10,7 +10,7 @@ const { ActivateService } = require('./activate-service.cjs');
 
 const FILE_KEY = { cards: 'customerCards', cardRoles: 'customerCardRoles', cardMetadata: 'customerCardMetadata', synthesisData: 'customerSynthesis' };
 // the settings the three services read and write; kept apart from the user's own
-const OWN_SETTINGS = ['synthLevels', 'synthFast', 'synthMaxedNoTeam', 'activateLevels', 'activateReport'];
+const OWN_SETTINGS = ['synthLevels', 'synthFast', 'synthMaxedNoTeam', 'synthMaxedStars', 'activateLevels', 'activateReport'];
 
 function storeView(store, customerIds) {
   const own = () => store._get('customerCardSettings', {});
@@ -63,7 +63,7 @@ function createCustomerCards({ store, activity, sessions, customerIds, onChanged
   const view = storeView(store, customerIds);
   const profile = { snapshot: () => ({ mainAccountId: view.chosen() }) };
   const cards = new CardsService({ store: view, activity, accountProfile: profile, sessions, onChanged, sharedRoles: true });
-  const synthesis = new SynthesisService({ store: view, activity, sessions, cards, onChanged, onDone: () => cards.refresh() });
+  const synthesis = new SynthesisService({ store: view, activity, sessions, cards, onChanged, starChoice: true, onDone: () => cards.refresh() });
   const activate = new ActivateService({ store: view, activity, sessions, cards, onChanged });
   const settings = () => { const s = view.getSettings(); const o = {}; for (const k of OWN_SETTINGS) if (k in s) o[k] = s[k]; return o; };
   return {
