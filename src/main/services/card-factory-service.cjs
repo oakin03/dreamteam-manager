@@ -293,7 +293,17 @@ class CardFactoryService {
   }
   _resume(id) { const r = this.resumers.get(id); if (!r) return; this.resumers.delete(id); Promise.resolve().then(r).catch(() => {}); }
   _close(id) { const c = this.conns.get(id); if (c) { try { c.close(); } catch {} this.conns.delete(id); } }
-  async _closeAll() { for (const id of [...this.conns.keys()]) this._close(id); for (const id of [...this.resumers.keys()]) this._resume(id); this.friendNet?.closeAll?.(); }
+  // At the end ~1000 side accounts get their paused tasks (Auto Play) back. All at once the app
+  // froze for a while at every Stop / finish (2026-12-19: 3467 resumes a day); now one after another,
+  // giving the event loop a turn between them, without holding the stop up.
+  async _closeAll() {
+    for (const id of [...this.conns.keys()]) this._close(id);
+    const backs = [...this.resumers.values()];
+    this.resumers.clear();
+    this.friendNet?.closeAll?.();
+    if (!backs.length) return;
+    this.resuming = (async () => { for (const r of backs) { await Promise.resolve().then(r).catch(() => {}); await new Promise(res => setImmediate(res)); } })();
+  }
 
   // ---------- the run ----------
   async _run(signal) {

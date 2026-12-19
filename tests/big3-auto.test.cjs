@@ -84,10 +84,10 @@ test('scan + activate: trio account → Big 3, Super account kept as it is (not 
   svc.stop();
 });
 
-test('training: a finished one is claimed, the bonus goes to offense by default, the next one starts; nothing is started at level 10', async () => {
+test('training: a finished one is claimed, the bonus goes to offense by default, the next one starts; nothing is started at the training limit (Super 10, Magic trio 15)', async () => {
   const users = {
     'u-A': { type: 'SUPERBIG3', super: { id: 'sbA', level: 3, availablePoints: 0, trainingStart: new Date(NOW - 4 * 3600e3).toISOString(), trainingEnd: new Date(NOW - 3600e3).toISOString(), players: ['P'] }, attempts: 2 },
-    'u-B': { type: 'BIG3', teams: [{ id: 'bos', team: 'Boston Celtics', ownsTrio: true, level: 10 }], big3: { level: 10, availablePoints: 1 }, attempts: 3 },
+    'u-B': { type: 'BIG3', teams: [{ id: 'bos', team: 'Boston Celtics', ownsTrio: true, level: 15 }], big3: { level: 15, availablePoints: 1 }, attempts: 3 },
     'u-C': { type: null }
   };
   const { svc, writes } = service(users, { big3Bonus: { B: 'defense' } });
@@ -95,7 +95,7 @@ test('training: a finished one is claimed, the bonus goes to offense by default,
   const a = writes.filter(w => w[0] === 'u-A').map(w => w[1] + (w[2] ? ':' + w[2] : ''));
   assert.deepEqual(a, ['superBig3:finishTraining', 'superBig3:upgradeBonus:offense', 'superBig3:startTraining']);
   const b = writes.filter(w => w[0] === 'u-B').map(w => w[1] + (w[2] ? ':' + w[2] : ''));
-  assert.deepEqual(b, ['big3:upgradeBonus:defense'], 'level 10: only the bonus point, no training');
+  assert.deepEqual(b, ['big3:upgradeBonus:defense'], 'Magic trio level 15: only the bonus point, no training');
   const s = svc.snapshot().accounts;
   assert.equal(s.A.status, 'training');
   assert.equal(s.B.status, 'max');
@@ -141,5 +141,32 @@ test('broken Super Big 3 (a player left the roster): shown with the missing play
   assert.ok(writes.some(w => w[0] === 'u-A' && w[1] === 'superBig3:updatePlayers' && w[2] === 'p1,p2,p3'));
   assert.ok(!writes.some(w => w[0] === 'u-A' && w[1] === 'superBig3:activate'), 'already the active kind: no activate');
   assert.ok(logs.some(l => l.code === 'b3.rebuilt'));
+  svc.stop();
+});
+
+test('Magic trio trains past 10 (to 15); a split bonus fills both sides and stops at the wish; a lower wish resets', async () => {
+  const users = { 'u-A': { type: 'BIG3', teams: [{ id: 'bos', team: 'Boston', ownsTrio: true, level: 12 }], big3: { level: 12, availablePoints: 4, offenseBonus: 5, defenseBonus: 3 }, attempts: 2 } };
+  const { svc, writes, settings } = service(users, { big3Bonus: { A: { offense: 7, defense: 4 } } });
+  await svc.tick();
+  assert.deepEqual(writes.map(w => w[1] + (w[2] ? ':' + w[2] : '')), ['big3:upgradeBonus:offense', 'big3:upgradeBonus:offense', 'big3:upgradeBonus:defense', 'big3:startTraining']);
+  assert.equal(users['u-A'].big3.availablePoints, 1, 'the point over the split waits');
+  writes.length = 0;
+  await svc.setBonus('A', { offense: 2, defense: 2 });
+  assert.deepEqual(settings().big3Bonus.A, { offense: 2, defense: 2 });
+  assert.deepEqual(writes.map(w => w[1] + (w[2] ? ':' + w[2] : '')), ['big3:resetBonuses', 'big3:upgradeBonus:offense', 'big3:upgradeBonus:defense', 'big3:upgradeBonus:offense', 'big3:upgradeBonus:defense']);
+  writes.length = 0;
+  await svc.setBonus('A', { offense: 10, defense: 2 });
+  assert.ok(!writes.some(w => w[1].endsWith('resetBonuses')), 'not over the wish: no reset');
+  svc.stop();
+});
+
+test('broken looks only at the active one: Magic trio active, a Super Big 3 with a missing player is not broken', async () => {
+  const pl = [{ id: 'p1', name: 'One', offense: 200, defense: 200 }];
+  const users = { 'u-A': { type: 'BIG3', teams: [{ id: 'bos', team: 'Boston', ownsTrio: true, level: 3 }], big3: { level: 3 }, super: { id: 'sbA', level: 1, playerIds: ['p1', 'gone'] }, players: pl, starters: ['p1'] } };
+  const { svc } = service(users);
+  await svc.scanAccounts(['A']);
+  const row = svc.snapshot().scan.rows.A;
+  assert.equal(row.broken, false);
+  assert.deepEqual(row.superBig3.missing, []);
   svc.stop();
 });

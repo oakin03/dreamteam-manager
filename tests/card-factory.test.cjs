@@ -43,6 +43,7 @@ test('Kart Fabrikası: sides sign the cheap players, trade them to the target, t
   assert.ok(world.trades >= 2, 'traded to the target');
   assert.ok(codes(logs).includes('cf.done'));
   assert.equal(saved().made, 5, 'the count is saved');
+  await svc.resuming;
   assert.ok(paused.includes('A') && paused.includes('resume:A'), 'other services step aside and come back');
 });
 

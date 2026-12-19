@@ -14,13 +14,30 @@ const { nextReset } = require('./cheer-service.cjs');
 // Training (always on unless switched off, like Daily Reward: no Auto Play needed, nothing else
 // paused): 3 free trainings a day, 3 h each. Every account with an active Big 3 / Super Big 3 is
 // looked at when its training time is over: finish it, put new bonus points (offense by default,
-// the choice per account), start the next free one. Level 10 is the most training gives
+// the choice per account, or a split like 15/5), start the next free one. Level 10 (Magic trio: 15) is the most training gives
 // (15 comes another way): from 10 on nothing is started. No attempts left → wait for the reset
 // (19:10 TR). Intensive training and early finish cost tickets: never used.
 //
 // Reads are anonymous (no sign-in); writes go through OfficeService's connection (another
 // service's registered socket if one is live, else the cookie, `register` only when asked).
+// Super Big 3: training to level 10. Magic trio (league Big 3, user 2026-12-19): training to 15,
+// the last 5 (to 20) come from its match mode.
 const MAX_TRAIN_LEVEL = 10;
+const MAX_TRAIN = { SUPERBIG3: 10, BIG3: 15 };
+const maxTrain = kind => MAX_TRAIN[kind] || MAX_TRAIN_LEVEL;
+// The bonus wish of an account: 'offense' / 'defense' (every point there) or { offense, defense }
+// (user 2026-12-19: any split, e.g. 5-5, 15-5, 18-2; points over the split are kept unspent).
+function wantOf(v) {
+  if (v && typeof v === 'object') return { offense: Math.max(0, Math.floor(Number(v.offense) || 0)), defense: Math.max(0, Math.floor(Number(v.defense) || 0)) };
+  return v === 'defense' ? { offense: 0, defense: Infinity } : { offense: Infinity, defense: 0 };
+}
+// The next point: the side further from its wish (offense on a tie); null when both are reached.
+function nextBonus(want, p) {
+  const o = want.offense - (Number(p.offenseBonus) || 0), d = want.defense - (Number(p.defenseBonus) || 0);
+  if (o <= 0 && d <= 0) return null;
+  return o >= d ? 'offense' : 'defense';
+}
+const overWish = (want, p) => (Number(p.offenseBonus) || 0) > want.offense || (Number(p.defenseBonus) || 0) > want.defense;
 const TICK_MS = 30 * 1000;
 const PARALLEL = WIDE; // every account at once (user 2026-11-11)
 const RECHECK_MS = 6 * 60 * 60 * 1000;   // no Big 3 active: look again later
@@ -65,7 +82,8 @@ class Big3Auto {
 
   _settings() { return this.store.getSettings?.() || {}; }
   enabled() { return this._settings().big3Train !== false; }
-  bonusOf(id) { const b = this._settings().big3Bonus || {}; return b[id] === 'defense' ? 'defense' : 'offense'; }
+  bonusOf(id) { const v = (this._settings().big3Bonus || {})[id]; if (v && typeof v === 'object') return wantOf(v); return v === 'defense' ? 'defense' : 'offense'; }
+  wantOf(id) { return wantOf((this._settings().big3Bonus || {})[id]); }
   _accountsList() { return (this.store.getAccounts?.() || []).filter(a => !a.signupPending && customer.allows(a.id, 'big3')); }
   _account(id) { return this._accountsList().find(a => a.id === id) || null; }
   _userId(id) { return this.store.getAccountProfile?.()?.accounts?.[id]?.userId || null; }
@@ -77,7 +95,7 @@ class Big3Auto {
   snapshot() {
     const bonus = {};
     for (const a of this._accountsList()) bonus[a.id] = this.bonusOf(a.id);
-    return { enabled: this.enabled(), accounts: JSON.parse(JSON.stringify(this.accounts)), scan: JSON.parse(JSON.stringify(this.scan)), setupBusy: this.setupBusy, working: [...this.working], bonus, maxLevel: MAX_TRAIN_LEVEL };
+    return { enabled: this.enabled(), accounts: JSON.parse(JSON.stringify(this.accounts)), scan: JSON.parse(JSON.stringify(this.scan)), setupBusy: this.setupBusy, working: [...this.working], bonus, maxLevel: MAX_TRAIN };
   }
 
   async setEnabled(on) {
@@ -123,12 +141,14 @@ class Big3Auto {
           const lostTrio = v.type === 'BIG3' && !v.trio;
           const best = bestThree(players, starters);
           const plan = planOf({ trio: v.trio, superBig3: v.superBig3, best, broken: missing.length > 0 });
+          // only the active one counts (user 2026-12-19): a Super Big 3 that is not active is not broken
+          const superActive = v.type === 'SUPERBIG3';
           const done = (plan === 'big3' && v.type === 'BIG3') || (plan === 'superKeep' && v.type === 'SUPERBIG3');
           this.scan.rows[id] = {
             name: this._account(id).name, type: v.type, plan, done,
             trio: v.trio ? { id: v.trio.id, team: v.trio.team, level: Number(v.trio.level) || 0 } : null,
-            superBig3: v.superBig3 ? { id: v.superBig3.id, level: Number(v.superBig3.level) || 0, players: v.superBig3.players, missing } : null,
-            broken: missing.length > 0 || lostTrio, lostTrio,
+            superBig3: v.superBig3 ? { id: v.superBig3.id, level: Number(v.superBig3.level) || 0, players: v.superBig3.players, missing: superActive ? missing : [] } : null,
+            broken: (superActive && missing.length > 0) || lostTrio, lostTrio,
             best: best.map(p => ({ id: p.id, name: p.visualName || p.name, rating: p.rating, offense: p.offense, defense: p.defense }))
           };
         } catch (error) {
@@ -232,7 +252,8 @@ class Big3Auto {
   // ---------- bonus choice ----------
   // The choice is saved; the points already given are moved (reset is free) when they differ.
   async setBonus(id, type) {
-    if (!['offense', 'defense'].includes(type)) throw new Error('Unknown bonus.');
+    if (type && typeof type === 'object') type = { offense: wantOf(type).offense, defense: wantOf(type).defense };
+    else if (!['offense', 'defense'].includes(type)) throw new Error('Unknown bonus.');
     const s = this._settings();
     this.store.saveSettings?.({ ...s, big3Bonus: { ...(s.big3Bonus || {}), [id]: type } });
     this.onChanged();
@@ -242,15 +263,22 @@ class Big3Auto {
     let target = null;
     try { target = await this._target(gs, userId); } finally { try { gs.close(); } catch {} }
     if (!target) return this.snapshot();
-    const other = type === 'offense' ? 'defense' : 'offense';
-    const p = target.progress;
-    if ((Number(p[`${other}Bonus`]) || 0) > 0) {
+    const want = wantOf(type);
+    if (overWish(want, target.progress)) {
       await this._write(id, async c => {
         const r = await this._ack(c, `${target.prefix}:resetBonuses`, { userId, ...target.key });
         if (!r?.success) throw new Error(r?.error || r?.message || 'the bonuses could not be reset');
-        const points = Number(r.progress?.availablePoints) || 0;
-        for (let i = 0; i < points; i++) await this._ack(c, `${target.prefix}:upgradeBonus`, { userId, ...target.key, bonusType: type });
-        this._log(id, 'success', 'bonusMoved', { type, points }, `Big 3 bonus moved · ${points} point(s) → ${type}`);
+        let p = r.progress || { availablePoints: 0 }, given = 0;
+        for (let n = Number(p.availablePoints) || 0; n > 0; n--) {
+          const bt = nextBonus(want, p);
+          if (!bt) break;
+          const u = await this._ack(c, `${target.prefix}:upgradeBonus`, { userId, ...target.key, bonusType: bt });
+          if (!u?.success) break;
+          p = u.progress || { ...p, availablePoints: n - 1, [`${bt}Bonus`]: (Number(p[`${bt}Bonus`]) || 0) + 1 };
+          given++;
+        }
+        const label = typeof type === 'object' ? `${type.offense}/${type.defense}` : type;
+        this._log(id, 'success', 'bonusMoved', { type: label, points: given }, `Big 3 bonus moved · ${given} point(s) → ${label}`);
       });
     }
     this._set(id, { nextAt: null });
@@ -282,8 +310,9 @@ class Big3Auto {
     if (Number.isFinite(end) && end > this.now()) { this._set(id, { ...view(), status: 'training', nextAt: end + AFTER_END_MS, message: null }); return; }
     const needsFinish = Number.isFinite(end) && end <= this.now() && t.progress.trainingStart;
     const points = Number(t.progress.availablePoints) || 0;
-    const canStart = (Number(t.progress.level) || 0) < MAX_TRAIN_LEVEL && Number(t.attempts?.attemptsRemaining) > 0;
-    if (needsFinish || points > 0 || canStart) {
+    const canStart = (Number(t.progress.level) || 0) < maxTrain(t.kind) && Number(t.attempts?.attemptsRemaining) > 0;
+    const want = this.wantOf(id);
+    if (needsFinish || (points > 0 && nextBonus(want, t.progress)) || canStart) {
       await this._write(id, async c => {
         const key = { userId, ...t.key };
         if (needsFinish) {
@@ -294,15 +323,16 @@ class Big3Auto {
           const fresh = await this._target(gs, userId);
           if (fresh) Object.assign(t, fresh);
         }
-        const type = this.bonusOf(id);
         for (let i = 0, n = Number(t.progress.availablePoints) || 0; i < n; i++) {
+          const type = nextBonus(want, t.progress);
+          if (!type) break;
           const r = await this._ack(c, `${t.prefix}:upgradeBonus`, { ...key, bonusType: type });
           if (!r?.success) break;
-          if (r.progress) t.progress = r.progress;
+          t.progress = r.progress || { ...t.progress, availablePoints: (Number(t.progress.availablePoints) || 1) - 1, [`${type}Bonus`]: (Number(t.progress[`${type}Bonus`]) || 0) + 1 };
           this._log(id, 'success', 'bonus', { type }, `Big 3 bonus point → ${type}`);
         }
         const level = Number(t.progress.level) || 0;
-        if (level < MAX_TRAIN_LEVEL && Number(t.attempts?.attemptsRemaining) > 0 && !(Date.parse(t.progress.trainingEnd || '') > this.now())) {
+        if (level < maxTrain(t.kind) && Number(t.attempts?.attemptsRemaining) > 0 && !(Date.parse(t.progress.trainingEnd || '') > this.now())) {
           const r = await this._ack(c, `${t.prefix}:startTraining`, { ...key, useIntensive: false });
           if (r?.success) {
             if (r.progress) t.progress = r.progress;
@@ -316,7 +346,7 @@ class Big3Auto {
     const v = view();
     const e2 = Date.parse(v.trainingEnd || '');
     if (Number.isFinite(e2) && e2 > this.now()) this._set(id, { ...v, status: 'training', nextAt: e2 + AFTER_END_MS, message: null });
-    else if (v.level >= MAX_TRAIN_LEVEL) this._set(id, { ...v, status: 'max', nextAt: nextReset(this.now()) + RESET_AFTER_MS, message: null });
+    else if (v.level >= maxTrain(t.kind)) this._set(id, { ...v, status: 'max', nextAt: nextReset(this.now()) + RESET_AFTER_MS, message: null });
     else this._set(id, { ...v, status: 'noAttempts', nextAt: nextReset(this.now()) + RESET_AFTER_MS, message: null });
   }
 
@@ -361,4 +391,4 @@ class Big3Auto {
   stop() { clearInterval(this.timer); this.timer = null; }
 }
 
-module.exports = { Big3Auto, bestThree, planOf, MAX_TRAIN_LEVEL };
+module.exports = { Big3Auto, bestThree, planOf, MAX_TRAIN_LEVEL, MAX_TRAIN, wantOf, nextBonus };

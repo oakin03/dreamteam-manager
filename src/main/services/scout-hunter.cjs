@@ -446,7 +446,7 @@ class ScoutHunter {
     }
     return out;
   }
-  _boardWaits(acc) { const u = this._userId(acc); return (this._data().waiting || []).some(e => e.ownerUser === u); }
+  _boardWaits(acc) { const u = this._userId(acc); return (this._data().waiting || []).some(e => e.ownerUser === u) || (this._signingFrom?.get(u) || 0) > 0; }
   // a friend Scout's window round runs: every refresh waits until it is over
   _holdGate() { return this.hold > 0 ? new Promise(res => this.holdWaiters.push(res)) : null; }
   _holdStart() { this.hold++; }
@@ -497,7 +497,7 @@ class ScoutHunter {
         if (!wanted.length) continue;
         // a wanted player: it is signed (or waits for its window) before anything else is spent here
         info.wanted = wanted.length; this.ownInfo.set(acc, info);
-        if (reg.own) { try { reg.gs.close(); } catch {} } reg = null;
+        this._unreg(reg); reg = null;
         for (const f of wanted) { if (!this.timer) break; await this._handle(f).catch(error => this._warn(f, 'error', error.message)); }
         return; // the scan reads the board again; when the player is gone the refreshing goes on
       }
@@ -508,7 +508,7 @@ class ScoutHunter {
       if (u) this.boards.set(u, { ...(this.boards.get(u) || {}), nextAt: this.now() });
     } finally {
       this.ownInfo.set(acc, info);
-      if (reg?.own) { try { reg.gs.close(); } catch {} }
+      this._unreg(reg);
     }
   }
 
@@ -603,7 +603,14 @@ class ScoutHunter {
   }
 
   // ---------- one find ----------
+  // while a player of a board is being signed, that board is not refreshed (_boardWaits): the refresh
+  // replaced it under the signing (2026-12-19: 59 "This player is not in your free agent list")
   async _handle(f) {
+    const m = (this._signingFrom ||= new Map());
+    m.set(f.ownerUser, (m.get(f.ownerUser) || 0) + 1);
+    try { return await this._handleNow(f); } finally { const n = (m.get(f.ownerUser) || 1) - 1; if (n > 0) m.set(f.ownerUser, n); else m.delete(f.ownerUser); }
+  }
+  async _handleNow(f) {
     const key = `${f.ownerUser}|${f.agent.id}|${f.renew}`;
     if (this.seen.has(key)) return;
     const price = Number(f.agent.baseSalary) || 0;
@@ -849,14 +856,43 @@ class ScoutHunter {
   }
 
   // A registered connection of the account for the market (another service's live one is borrowed).
+  // Scout Avcısı's own jobs on the same account (a refresh, signings, a listing, a trade) share ONE
+  // connection: each used to sign in on its own and the two kicked each other out (2026-12-19:
+  // "Scout Avcısı and Scout Avcısı keep taking the account from each other", 164 sessions taken over
+  // in one round), and a job that borrowed another job's connection lost it when that job closed it.
+  // It is closed when the last job using it lets it go (_unreg).
   async _reg(accountId) {
     const userId = this._userId(accountId);
+    this._regs ||= new Map();
+    const live = e => e?.gs && !e.gs.closed && !e.gs.kicked && e.gs.socket?.connected !== false;
+    let e = this._regs.get(accountId);
+    if (e && (e.opening || live(e))) {
+      e.refs++;
+      try { await e.opening; } catch (error) { e.refs--; throw error; }
+      if (live(e)) return { gs: e.gs, userId: e.userId, own: true, shared: e, accountId };
+      e.refs--;
+    }
     const borrowed = GameSocket.borrow?.(userId);
-    if (borrowed) return { gs: borrowed, userId, own: false };
-    const session = await this.sessions.get(this._account(accountId), { owner: 'scout-hunter' });
-    const gs = await GameSocket.open({ createSocket: this.createSocket, cookie: session.cookieHeader });
-    try { await gs.register(session.userId, { owner: 'Scout Avcısı' }); } catch (e) { gs.close(); throw e; }
-    return { gs, userId: session.userId, own: true };
+    if (borrowed && borrowed !== e?.gs) return { gs: borrowed, userId, own: false };
+    e = { refs: 1, gs: null, userId: null, opening: null };
+    this._regs.set(accountId, e);
+    e.opening = (async () => {
+      const session = await this.sessions.get(this._account(accountId), { owner: 'scout-hunter' });
+      const gs = await GameSocket.open({ createSocket: this.createSocket, cookie: session.cookieHeader });
+      try { await gs.register(session.userId, { owner: 'Scout Avcısı' }); } catch (error) { gs.close(); throw error; }
+      e.gs = gs; e.userId = session.userId;
+    })();
+    try { await e.opening; } catch (error) { if (this._regs.get(accountId) === e) this._regs.delete(accountId); throw error; } finally { e.opening = null; }
+    return { gs: e.gs, userId: e.userId, own: true, shared: e, accountId };
+  }
+  // lets a connection of _reg go: a shared one is closed when no job uses it any more
+  _unreg(reg) {
+    if (!reg?.own) return;
+    const e = reg.shared;
+    if (!e) { try { reg.gs.close(); } catch {} return; }
+    if (--e.refs > 0) return;
+    if (this._regs?.get(reg.accountId) === e) this._regs.delete(reg.accountId);
+    try { e.gs?.close(); } catch {}
   }
 
   async _buyAndList(f, buyer, via, ownerAcc, price, { swap = false } = {}) {
@@ -897,7 +933,7 @@ class ScoutHunter {
         // the answer was lost: signed anyway → go on with it; otherwise try again a little later
         if (!(await this._signedAnyway(buyer, f.agent.id))) throw Object.assign(lost, { transient: true });
         r = { success: true };
-        if (reg?.own) { try { reg.gs.close(); } catch {} }
+        this._unreg(reg);
         reg = null;
         this._log('info', 'signRecovered', { player: f.agent.name, error: lost.message }, `${f.agent.name}: no answer to the signing (${lost.message}) but it is on ${this._name(buyer)} · it goes on`, buyer);
       }
@@ -920,7 +956,7 @@ class ScoutHunter {
       let seller = buyer;
       const mustHand = !this._canList(buyer); // this account may not list: a lister takes it by trade
       if (mustHand || (buyer === this._mainId() && this._data().mainToSide)) {
-        if (reg?.own) { try { reg.gs.close(); } catch {} }
+        this._unreg(reg);
         reg = null;
         // a trade that failed on the connection is tried again (2026-12: "No joinedRoomData", "the player
         // is not on Main" right after the signing, socket closed)
@@ -954,7 +990,7 @@ class ScoutHunter {
       this.recordListed?.({ accountId: seller, player, price: lp.price, currency: lp.currency, source: 'scout', from: owner });
       this._log('success', 'listed', { player: player.name, price: lp.price, currency: lp.currency }, `${player.name} listed · ${lp.price} ${lp.currency}`, seller);
     } finally {
-      if (reg?.own) { try { reg.gs.close(); } catch {} }
+      this._unreg(reg);
       if (parked) await this._restoreParked(buyer, parked);
     }
   }
@@ -970,7 +1006,7 @@ class ScoutHunter {
         const os = new OwnedSwap({ gs: c.gs, userId: c.userId, log: (level, code, params, message) => this._osLog(level, code, params, `${record.name}: ${message}`, accountId) });
         last = await os.restore(record).catch(error => ({ ok: false, message: error.message }));
       } catch (error) { last = { ok: false, message: error.message }; }
-      finally { if (c?.own) { try { c.gs.close(); } catch {} } }
+      finally { this._unreg(c); }
       if (last?.ok) return;
       if (last?.reason !== 'copyInRoster') break;
       await sleepMs(3000);
@@ -983,10 +1019,11 @@ class ScoutHunter {
   // A trade connection of the account: another service's live registered one is borrowed (never
   // closed here), otherwise a new sign-in
   async _tradeConn(id) {
-    const userId = this._userId(id);
-    const borrowed = userId ? GameSocket.borrow?.(userId) : null;
-    if (borrowed) { const t = new TradeGameAccount({ account: this._account(id), userId, conn: borrowed, createSocket: this.createSocket }); t.close = () => {}; return t; }
-    return TradeGameAccount.open({ owner: 'Scout Avcısı', account: this._account(id), sessions: this.sessions, createSocket: this.createSocket });
+    // the same shared connection as the market jobs (_reg): a trade no longer signs in beside them
+    const reg = await this._reg(id);
+    const t = new TradeGameAccount({ account: this._account(id), userId: reg.userId, conn: reg.gs, createSocket: this.createSocket });
+    t.close = () => this._unreg(reg);
+    return t;
   }
   async _sideCandidates(mainId, playerId) {
     const prof = this.store.getAccountProfile?.() || {};
