@@ -558,6 +558,14 @@ class DraftService {
     if (!ids.length) return 0; // nothing left on the list (handled by hand)
     ids = (await this._stillThere(accountId, ids)).here;
     if (!ids.length) return 0;
+    // The price depends on the salary signed (the 5% cut or not), read in the background after the
+    // pick. Auto Draft hands the player on at once, before that read came back: the row had no
+    // salary, counted as not cut, and a Stok player priced "fire when not cut" was silently left
+    // unlisted (user 2026-12-19). Read it now when it is still missing.
+    for (const r of (this._drafted()[accountId] || []).filter(r => ids.includes(r.id) && r.salary == null)) {
+      const userId = this._userId(accountId);
+      if (userId) await this._readSalary(accountId, userId, r.id).catch(() => {});
+    }
     const rows = (this._drafted()[accountId] || []).filter(r => ids.includes(r.id));
     const names = rows.map(r => r.name).join(', ');
     if (spenderId !== accountId) {
@@ -569,10 +577,23 @@ class DraftService {
       this.addRows(spenderId, rows.map(r => ({ ...r, from: this._name(accountId) })));
       this._log('success', 'df.toSpender', { names, name: sp.name }, `${names} → ${sp.name} (Harcayıcı)`, accountId);
     }
-    const priced = (this._withPrices({ [spenderId]: rows })[spenderId] || []);
-    // no Auto Trade price (no role): the given default (Dummy accounts: 20 APK, user 2026-11-26)
-    const items = priced.map(r => (r.suggest?.price ? { id: r.id, price: r.suggest.price, currency: r.suggest.currency } : fallback?.price ? { id: r.id, price: fallback.price, currency: fallback.currency || 'APK' } : null)).filter(Boolean);
+    // no Auto Trade price (no role): the given default (Dummy accounts: 20 APK, user 2026-11-26).
+    // A player priced "fire when not signed 5% off" and not cut is fired, as Auto Trade does, and
+    // said so (was skipped without a word).
+    const items = [], fire = [];
+    for (const r of rows) {
+      let s = null;
+      try { s = this.priceOf?.(r, spenderId) || null; } catch {}
+      if (s?.fire) fire.push(r);
+      else if (s?.price) items.push({ id: r.id, price: s.price, currency: s.currency });
+      else if (fallback?.price) items.push({ id: r.id, price: fallback.price, currency: fallback.currency || 'APK' });
+      else this._log('warning', 'df.noPrice', { name: r.name }, `${r.name}: no price to list at · left on the list`, spenderId);
+    }
     if (items.length) await this.listPlayers(spenderId, items);
+    if (fire.length) {
+      this._log('info', 'df.fireNoDisc', { names: fire.map(r => r.name).join(', ') }, `${fire.map(r => r.name).join(', ')}: not signed at the 5% cut · fired (Auto Trade price list: fire when not cut)`, spenderId);
+      await this.firePlayers(spenderId, fire.map(r => r.id));
+    }
     return items.length;
   }
 

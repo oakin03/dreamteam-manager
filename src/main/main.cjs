@@ -1686,7 +1686,7 @@ function initServices() {
     quietFor: id => Boolean(autoDraft?.worksWith?.(id)),
     // Auto Trade's pricing for a drafted player (its Stok / Satılabilir price, the discounted one
     // when it was signed at the 5% cut)
-    priceOf: (row, accountId) => { const r = autoTrade?._listPrice?.({ id: row.id, baseSalary: row.value, signedSalary: row.salary ?? row.value, stok: draftRowStok(row) }, accountId); return r && !r.fire ? { price: r.price, currency: r.currency, isDefault: Boolean(r.isDefault) } : null; }
+    priceOf: (row, accountId) => { const r = autoTrade?._listPrice?.({ id: row.id, baseSalary: row.value, signedSalary: row.salary ?? row.value, stok: draftRowStok(row) }, accountId); return r ? (r.fire ? { fire: true } : { price: r.price, currency: r.currency, isDefault: Boolean(r.isDefault) }) : null; }
   });
   // Automatic Draft (user 2026-11-24): accounts Auto Trade works on are left alone; Auto Play over
   // the cap waits for it (capRelief); role directions and the cheap price come from Auto Trade's form

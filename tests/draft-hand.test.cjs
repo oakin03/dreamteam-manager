@@ -73,3 +73,15 @@ test('draft: main with a full roster gets nothing and says so (the players wait)
   await assert.rejects(draft.toCards('S', ['d1']), e => e.code === 'MAIN_FULL');
   assert.deepEqual(data().drafted.S.map(p => p.id), ['d1']);
 });
+
+test('draft: handed on before the signed salary was read — it is read first; a cut Stok player is listed, one not cut and priced "fire when not cut" is fired and said so', async () => {
+  const { draft, world, data, logs } = setup({ M: {}, S: { bench: [player('cut', 1000, { signedSalary: 950 }), player('full', 1000)] } }, { S: [{ ...row('cut'), value: 1000 }, { ...row('full'), value: 1000 }] });
+  // the Auto Trade price list: fire when not signed 5% off
+  draft.priceOf = r => (Number(r.salary ?? r.value) <= 960 ? { price: 9000, currency: 'TIX' } : { fire: true });
+  const n = await draft.toSpender('S', 'S', ['cut', 'full']);
+  assert.equal(n, 1);
+  assert.ok(world.tickets.some(t => t.playerId === 'cut' && t.price === 9000), 'listed at the cut price');
+  assert.deepEqual(world.users.S.fired, ['full']);
+  assert.ok(logs.some(l => l.code === 'df.fireNoDisc'));
+  assert.equal(data().drafted.S, undefined);
+});

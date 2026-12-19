@@ -5096,5 +5096,7 @@
  "Customer synthesis only: the remaining 1–4★ cards of players activated to the chosen star (or more) are combined like No Team cards. E.g. the customer wanted every team at 4★: choose 4★ and the cards of the 4★ and 5★ players count as No Team.": "Para lang sa customer synthesis: ang natitirang 1–4★ card ng mga manlalarong na-activate sa napiling star (o mas mataas) ay pinagsasama na parang No Team card. Hal. gusto ng customer na 4★ lahat ng team: piliin ang 4★ at ang mga card ng 4★ at 5★ na manlalaro ay bibilangin na No Team.",
  "Estimated syntheses left": "Tinatayang natitirang synthesis",
  "From the cards of the last Cards scan, roughly. Worked out in the order of Do both (No Team first, then team players); success 1★→2★ 100%, 2★→3★ 75%, 3★→4★ 50%, 4★→5★ 25%; a failure gives one card back. The random card of a No Team synthesis counts as any of the game's players. X players are left out.": "Batay sa mga card ng huling Cards scan, tinatayang bilang. Kinakalkula sa ayos ng Gawin pareho (No Team muna, saka team players); tagumpay 1★→2★ 100%, 2★→3★ 75%, 3★→4★ 50%, 4★→5★ 25%; sa pagkabigo, isang card ang ibinabalik. Ang random card ng No Team synthesis ay binibilang na alinman sa mga manlalaro ng laro. Hindi kasama ang X players.",
- "Run a Cards scan first for the estimate.": "Mag-Cards scan muna para sa tantiya."
+ "Run a Cards scan first for the estimate.": "Mag-Cards scan muna para sa tantiya.",
+ "{names}: not signed at the 5% cut · fired (Auto Trade price list: fire when not cut)": "{names}: hindi nakuha sa 5% bawas · tinanggal (listahan ng presyo ng Auto Trade: tanggalin kapag walang bawas)",
+ "{name}: no price to list at · left on the list": "{name}: walang presyong ilalista · iniwan sa listahan"
 }
