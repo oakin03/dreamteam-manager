@@ -36,6 +36,7 @@ const CONFIRM_WAIT_MS = 5 * 60 * 1000;
 const TRADE_MAX = 5;
 const ROSTER_MAX = 11;
 const TRADE_TRIES = 2;
+const WAIT_TRIES = 4; // "Please wait N seconds" answers waited out per call
 
 class ListingMove {
   constructor({ store, activity, sessions, createSocket, onChanged, rowsOf, afterRun = null, pauseAccounts = null, now = () => Date.now() }) {
@@ -194,13 +195,13 @@ class ListingMove {
         if (signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
         this._item(it, { status: 'taking' });
         try {
-          let r = await src.conn.call('market:cancelPlayerListing', { userId: src.userId, ticketId: it.ticketId }, 'cancelResult', { signal, timeoutMs: 20000 });
+          let r = await this._waitOut(() => src.conn.call('market:cancelPlayerListing', { userId: src.userId, ticketId: it.ticketId }, 'cancelResult', { signal, timeoutMs: 20000 }), signal);
           if (!r?.success && /already own/i.test(String(r?.message || r?.error || ''))) {
             const os = swapOf(src, it.sourceId, it.name);
             const prep = await os.prepare(it.playerId, it.name, { excludeTickets: go.map(x => x.ticketId) });
             if (!prep.ok) throw new Error(`the seller has this player in its roster and it could not be parked: ${prep.message || prep.reason}`);
             swaps.push({ os, record: prep.record, who: it.sourceId, name: it.name, side: 'seller' });
-            r = await src.conn.call('market:cancelPlayerListing', { userId: src.userId, ticketId: it.ticketId }, 'cancelResult', { signal, timeoutMs: 20000 });
+            r = await this._waitOut(() => src.conn.call('market:cancelPlayerListing', { userId: src.userId, ticketId: it.ticketId }, 'cancelResult', { signal, timeoutMs: 20000 }), signal);
           }
           if (!r?.success) throw new Error(`could not be taken off the market: ${r?.message || r?.error || 'refused'}`);
           it.playerId = r.playerId || it.playerId;
@@ -228,7 +229,7 @@ class ListingMove {
       if (this.run.mode === 'cards') { await this._make(moved, tgt, signal); return; }
       for (const it of moved) {
         this._item(it, { status: 'listing' });
-        const listed = await tgt.sell(it.playerId, it.price, it.currency).catch(e => ({ success: false, message: e.message }));
+        const listed = await this._waitOut(() => tgt.sell(it.playerId, it.price, it.currency).catch(e => ({ success: false, message: e.message })), signal);
         if (!listed?.success) this._item(it, { status: 'failed', error: `moved, but could not be listed on the target: ${listed?.message || listed?.error || 'refused'} · it is in the target's roster` });
         else {
           this._item(it, { status: 'moved', error: null });
@@ -262,6 +263,22 @@ class ListingMove {
     }
   }
 
+  // The game answers a market call made too soon after the last one with "Please wait N seconds
+  // before trying again" (live 2026-12-20: a seller's second listing taken back right after the
+  // first). That answer is waited out and the call sent again; anything else is returned as it is.
+  async _waitOut(fn, signal, tries = WAIT_TRIES) {
+    let r = null;
+    for (let n = 1; n <= tries; n++) {
+      r = await fn();
+      if (r?.success) return r;
+      const text = String(r?.message || r?.error || '');
+      const wait = Number(r?.retryAfter ?? text.match(/wait (\d+)/i)?.[1]);
+      if (!Number.isFinite(wait) && !/please wait|too (many|fast|soon)|cooldown/i.test(text)) return r;
+      if (n < tries) await sleep((Number.isFinite(wait) ? wait : 3) * 1000 + 400, signal);
+    }
+    return r;
+  }
+
   // by hand: the seller takes the listings back, opens a room and gives them to the target when it joins
   async _manual(list, src, signal) {
     const targetUserId = this.store.getAccountProfile?.()?.accounts?.[this.run.targetId]?.userId || null;
@@ -271,13 +288,13 @@ class ListingMove {
       for (const it of list) {
         this._item(it, { status: 'taking' });
         try {
-          let r = await src.conn.call('market:cancelPlayerListing', { userId: src.userId, ticketId: it.ticketId }, 'cancelResult', { signal, timeoutMs: 20000 });
+          let r = await this._waitOut(() => src.conn.call('market:cancelPlayerListing', { userId: src.userId, ticketId: it.ticketId }, 'cancelResult', { signal, timeoutMs: 20000 }), signal);
           if (!r?.success && /already own/i.test(String(r?.message || r?.error || ''))) {
             const os = new OwnedSwap({ gs: src.conn, userId: src.userId, log: (level, code, params, message) => this._log(level, code, params, `${it.name}: ${message}`, it.sourceId) });
             const prep = await os.prepare(it.playerId, it.name, { excludeTickets: list.map(x => x.ticketId) });
             if (!prep.ok) throw new Error(`the seller has this player in its roster and it could not be parked: ${prep.message || prep.reason}`);
             swaps.push({ os, record: prep.record });
-            r = await src.conn.call('market:cancelPlayerListing', { userId: src.userId, ticketId: it.ticketId }, 'cancelResult', { signal, timeoutMs: 20000 });
+            r = await this._waitOut(() => src.conn.call('market:cancelPlayerListing', { userId: src.userId, ticketId: it.ticketId }, 'cancelResult', { signal, timeoutMs: 20000 }), signal);
           }
           if (!r?.success) throw new Error(`could not be taken off the market: ${r?.message || r?.error || 'refused'}`);
           it.playerId = r.playerId || it.playerId;
@@ -315,7 +332,8 @@ class ListingMove {
   }
 
   async _putBack(src, it, why) {
-    const back = await src.sell(it.playerId, it.price, it.currency).catch(e => ({ success: false, message: e.message }));
+    // not cut short by Stop: a player taken off the market goes back on it
+    const back = await this._waitOut(() => src.sell(it.playerId, it.price, it.currency).catch(e => ({ success: false, message: e.message })), null);
     this._item(it, { status: back?.success ? 'restored' : 'failed', error: back?.success ? `${why} · listed again on ${it.source}` : `${why} · and it could not be listed again on ${it.source}: ${back?.message || 'refused'} (it is in the roster)` });
   }
 

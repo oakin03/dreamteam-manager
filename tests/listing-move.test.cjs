@@ -139,3 +139,22 @@ test('listing move: a batch is one trade and one Make for all its players', asyn
   assert.deepEqual(made, [['p1', 'p2', 'p3']]);
   assert.ok(list.every(i => i.status === 'carded'));
 });
+
+test('listing move: "Please wait N seconds" when taking a listing back is waited out (live 2026-12-20)', async () => {
+  const { lm } = setup();
+  let n = 0;
+  const src = acc('uS', { cancel: () => (++n === 1 ? { success: false, message: 'Please wait 0 seconds before trying again.' } : { success: true }) });
+  const tgt = acc('uT');
+  lm._trade = async () => { tgt.rosterIds.push('p1'); return { ok: true }; };
+  const it = item();
+  await lm._one(it, src, tgt);
+  assert.equal(it.status, 'moved');
+  assert.equal(src.calls.filter(c => c[0] === 'market:cancelPlayerListing').length, 2);
+  // anything else is not retried
+  let m = 0;
+  const src2 = acc('uS', { cancel: () => { m++; return { success: false, message: 'Listing not found' }; } });
+  const it2 = item();
+  await lm._one(it2, src2, acc('uT'));
+  assert.equal(it2.status, 'failed');
+  assert.equal(m, 1);
+});
