@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { filOf } from '../i18n-fil';
 import CardsPage from './CardsPage';
 
@@ -44,7 +44,9 @@ export default function CardsBook({ state, t, refresh, toast, msgText, book = nu
   const [draft, setDraft] = useState('');
   const sheet = sheets.find(s => s.id === active) || null;
   // a deleted page (or one from another data folder) falls back to the first
-  useEffect(() => { if (active !== 'first' && sheetsRaw && !sheet) setActive('first'); }, [active, sheet, sheetsRaw]);
+  // a page just added is not in the state yet for a moment: it is not taken for a deleted one
+  const added = useRef(null);
+  useEffect(() => { if (sheet && added.current === sheet.id) added.current = null; if (active !== 'first' && sheetsRaw && !sheet && added.current !== active) setActive('first'); }, [active, sheet, sheetsRaw]);
   // page 1's account is its own too (user 2026-12-17): choosing it no longer makes the account Main
   const sapi = useMemo(() => (sheet ? sheetApi(sheet.id, bookApi) : book ? book.firstApi : { ...api, accounts: { ...api.accounts, setMain: accountId => api.cards.choose(accountId) } }), [sheet?.id, book?.firstApi]);
   const firstId = state.settings?.cardsFirstAccountId;
@@ -66,7 +68,7 @@ export default function CardsBook({ state, t, refresh, toast, msgText, book = nu
   const add = async () => {
     const r = await run(() => bookApi.add(fill(x.page, { n: sheets.length + 2 })));
     const last = Array.isArray(r) ? r[r.length - 1] : null;
-    if (last) setActive(last.id);
+    if (last) { added.current = last.id; setActive(last.id); }
   };
   const remove = async s => {
     if (s.synthesis?.running || s.activate?.running) { toast(x.stopFirst, 'error'); return; }
