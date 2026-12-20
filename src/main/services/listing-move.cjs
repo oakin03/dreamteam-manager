@@ -14,7 +14,8 @@ const { OwnedSwap } = require('./owned-swap.cjs');
 //      the target gives nothing (the target pays the player's salary in TK, as in every trade).
 //   4. the target lists it at the old price and currency.
 // Anything that fails after step 1 lists the player again on the seller at the old price, so a
-// player is never left off the market. One player per trade, accounts one after another.
+// player is never left off the market. Up to 5 different players of one seller go in one trade (user
+// 2026-12-20); a second listing of the same player waits for the next trade. Sellers one after another.
 //
 // "Elle" mode (user 2026-12-17): the app does not sign the target in. The seller takes its picked
 // listings back (up to 5), opens a Trade Center room named after the target and waits; the user
@@ -118,11 +119,11 @@ class ListingMove {
         let src = null;
         try {
           src = await this._conn(sourceId, signal);
-          for (const it of list) {
+          for (const batch of this._batches(list)) {
             if (signal.aborted) break;
-            await this._one(it, src, tgt, signal).catch(error => {
+            await this._batch(batch, src, tgt, signal).catch(error => {
               if (error?.name === 'AbortError') throw error;
-              this._item(it, { status: 'failed', error: error.message });
+              for (const it of batch) if (['queued', 'taking', 'trading'].includes(it.status)) this._item(it, { status: 'failed', error: error.message });
             });
           }
         } catch (error) {
@@ -149,78 +150,116 @@ class ListingMove {
     }
   }
 
-  // one player: seller takes it back → (swaps) → trade → target lists it; on a failure the seller lists it again
-  async _one(it, src, tgt, signal) {
-    const swapOf = (acc, who) => new OwnedSwap({ gs: acc.conn, userId: acc.userId, log: (level, code, params, message) => this._log(level, code, params, `${it.name}: ${message}`, who) });
-    let srcSwap = null, tgtSwap = null, taken = false;
+  // One trade per batch (user 2026-12-20): up to 5 DIFFERENT players of one seller go in a single
+  // trade; a second listing of the same player waits for the next trade (see _batches).
+  // Kept for one player (tests, older callers).
+  async _one(it, src, tgt, signal) { return this._batch([it], src, tgt, signal); }
+
+  // a seller's listings → trades of up to 5 different players; the same player again → a later trade
+  _batches(list) {
+    const out = [];
+    for (const it of list) {
+      let b = out.find(x => x.length < TRADE_MAX && !x.some(y => y.playerId === it.playerId));
+      if (!b) out.push(b = []);
+      b.push(it);
+    }
+    return out;
+  }
+
+  // a batch: the target's room and TK are checked first (what does not fit stays on the market),
+  // the seller takes the listings back → (swaps) → one trade → the target lists them / makes the
+  // cards. A failed trade lists them all again on the seller at the old price.
+  async _batch(list, src, tgt, signal) {
+    const targetId = this.run.targetId;
+    const swapOf = (acc, who, name) => new OwnedSwap({ gs: acc.conn, userId: acc.userId, log: (level, code, params, message) => this._log(level, code, params, `${name}: ${message}`, who) });
+    const swaps = [];
+    const taken = [];
     try {
-      this._item(it, { status: 'taking' });
-      let r = await src.conn.call('market:cancelPlayerListing', { userId: src.userId, ticketId: it.ticketId }, 'cancelResult', { signal, timeoutMs: 20000 });
-      if (!r?.success && /already own/i.test(String(r?.message || r?.error || ''))) {
-        const os = swapOf(src, it.sourceId);
-        const prep = await os.prepare(it.playerId, it.name, { excludeTickets: [it.ticketId] });
-        if (!prep.ok) throw new Error(`the seller has this player in its roster and it could not be parked: ${prep.message || prep.reason}`);
-        srcSwap = { os, record: prep.record };
-        r = await src.conn.call('market:cancelPlayerListing', { userId: src.userId, ticketId: it.ticketId }, 'cancelResult', { signal, timeoutMs: 20000 });
-      }
-      if (!r?.success) throw new Error(`could not be taken off the market: ${r?.message || r?.error || 'refused'}`);
-      taken = true;
-      const playerId = r.playerId || it.playerId;
-      // the target: room, TK, a copy of its own
       const team = await tgt.roster();
       const roster = [...(team?.players?.starters || []), ...(team?.players?.bench || [])];
-      if (roster.some(p => p.id === playerId)) {
-        const os = swapOf(tgt, this.run.targetId);
-        const prep = await os.prepare(playerId, it.name);
-        if (!prep.ok) throw new Error(`the target has this player and it could not be parked: ${prep.message || prep.reason}`);
-        tgtSwap = { os, record: prep.record };
-      } else if (roster.length >= ROSTER_MAX) throw new Error(`the target's roster is full (${ROSTER_MAX})`);
+      const owned = new Set(roster.map(p => p.id));
+      let free = ROSTER_MAX - roster.length;
       const funds = await tgt.funds().catch(() => NaN);
-      if (Number.isFinite(funds) && it.salary && funds < it.salary) throw new Error(`the target does not have the TK for the salary (${it.salary} TK)`);
-      this._item(it, { status: 'trading' });
-      let traded = await this._trade(src, tgt, playerId, signal);
-      for (let n = 2; !traded.ok && n <= TRADE_TRIES; n++) { await sleep(3000, signal); traded = await this._trade(src, tgt, playerId, signal); }
-      if (!traded.ok) throw new Error(`trade failed: ${traded.message}`);
-      taken = false; // the player is on the target now
-      if (this.run.mode === 'cards') { await this._make(it, tgt, playerId, signal); return; }
-      this._item(it, { status: 'listing' });
-      const listed = await tgt.sell(playerId, it.price, it.currency);
-      if (!listed?.success) {
-        this._item(it, { status: 'failed', error: `moved, but could not be listed on the target: ${listed?.message || listed?.error || 'refused'} · it is in the target's roster` });
-      } else {
-        this._item(it, { status: 'moved', error: null });
-        this._log('success', 'moved', { name: it.name, from: it.source, price: it.price, currency: it.currency }, `${it.name} · ${it.source} → ${this.run.target} · listed at ${it.price} ${it.currency}`, this.run.targetId);
+      let tk = Number.isFinite(funds) ? funds : Infinity;
+      const go = [];
+      for (const it of list) {
+        const has = owned.has(it.playerId);
+        if (!has && free <= 0) { this._item(it, { status: 'failed', error: `the target's roster is full (${ROSTER_MAX}) · left on the market` }); continue; }
+        if (it.salary && tk < it.salary) { this._item(it, { status: 'failed', error: `the target does not have the TK for the salary (${it.salary} TK) · left on the market` }); continue; }
+        go.push(it);
+        if (!has) free--;
+        tk -= it.salary || 0;
+      }
+      for (const it of go) {
+        if (signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+        this._item(it, { status: 'taking' });
+        try {
+          let r = await src.conn.call('market:cancelPlayerListing', { userId: src.userId, ticketId: it.ticketId }, 'cancelResult', { signal, timeoutMs: 20000 });
+          if (!r?.success && /already own/i.test(String(r?.message || r?.error || ''))) {
+            const os = swapOf(src, it.sourceId, it.name);
+            const prep = await os.prepare(it.playerId, it.name, { excludeTickets: go.map(x => x.ticketId) });
+            if (!prep.ok) throw new Error(`the seller has this player in its roster and it could not be parked: ${prep.message || prep.reason}`);
+            swaps.push({ os, record: prep.record, who: it.sourceId, name: it.name, side: 'seller' });
+            r = await src.conn.call('market:cancelPlayerListing', { userId: src.userId, ticketId: it.ticketId }, 'cancelResult', { signal, timeoutMs: 20000 });
+          }
+          if (!r?.success) throw new Error(`could not be taken off the market: ${r?.message || r?.error || 'refused'}`);
+          it.playerId = r.playerId || it.playerId;
+          taken.push(it);
+        } catch (error) {
+          if (error?.name === 'AbortError') throw error;
+          this._item(it, { status: 'failed', error: error.message });
+        }
+      }
+      // the target's own copies are parked first
+      for (const it of [...taken]) {
+        if (!owned.has(it.playerId)) continue;
+        const os = swapOf(tgt, targetId, it.name);
+        const prep = await os.prepare(it.playerId, it.name);
+        if (!prep.ok) { taken.splice(taken.indexOf(it), 1); await this._putBack(src, it, `the target has this player and it could not be parked: ${prep.message || prep.reason}`); continue; }
+        swaps.push({ os, record: prep.record, who: targetId, name: it.name, side: 'target' });
+      }
+      if (!taken.length) return;
+      taken.forEach(it => this._item(it, { status: 'trading' }));
+      const ids = taken.map(i => i.playerId);
+      let traded = await this._trade(src, tgt, ids, signal);
+      for (let n = 2; !traded.ok && n <= TRADE_TRIES; n++) { await sleep(3000, signal); traded = await this._trade(src, tgt, ids, signal); }
+      if (!traded.ok) { for (const it of taken.splice(0)) await this._putBack(src, it, `trade failed: ${traded.message}`); return; }
+      const moved = taken.splice(0); // on the target now
+      if (this.run.mode === 'cards') { await this._make(moved, tgt, signal); return; }
+      for (const it of moved) {
+        this._item(it, { status: 'listing' });
+        const listed = await tgt.sell(it.playerId, it.price, it.currency).catch(e => ({ success: false, message: e.message }));
+        if (!listed?.success) this._item(it, { status: 'failed', error: `moved, but could not be listed on the target: ${listed?.message || listed?.error || 'refused'} · it is in the target's roster` });
+        else {
+          this._item(it, { status: 'moved', error: null });
+          this._log('success', 'moved', { name: it.name, from: it.source, price: it.price, currency: it.currency }, `${it.name} · ${it.source} → ${this.run.target} · listed at ${it.price} ${it.currency}`, targetId);
+        }
       }
     } catch (error) {
-      if (error?.name === 'AbortError' && !taken) throw error;
-      if (taken) {
-        // back on the market on the seller at the old price
-        const back = await src.sell(it.playerId, it.price, it.currency).catch(e => ({ success: false, message: e.message }));
-        this._item(it, { status: back?.success ? 'restored' : 'failed', error: back?.success ? `${error.message} · listed again on ${it.source}` : `${error.message} · and it could not be listed again on ${it.source}: ${back?.message || 'refused'} (it is in the roster)` });
-      } else this._item(it, { status: 'failed', error: error.message });
+      for (const it of taken.splice(0)) await this._putBack(src, it, error?.name === 'AbortError' ? 'stopped' : error.message).catch(() => {});
+      for (const it of list) if (['queued', 'taking'].includes(it.status) && error?.name !== 'AbortError') this._item(it, { status: 'failed', error: error.message });
       if (error?.name === 'AbortError') throw error;
     } finally {
-      if (tgtSwap) await tgtSwap.os.restore(tgtSwap.record).catch(e => this._log('error', 'restoreFailed', { name: it.name, error: e.message }, `${it.name}: the target's own copy could not be brought back · ${e.message}`, this.run?.targetId));
-      if (srcSwap) await srcSwap.os.restore(srcSwap.record).catch(e => this._log('error', 'restoreFailed', { name: it.name, error: e.message }, `${it.name}: the seller's own copy could not be brought back · ${e.message}`, it.sourceId));
+      for (const s of swaps.reverse()) await s.os.restore(s.record).catch(e => this._log('error', 'restoreFailed', { name: s.name, error: e.message }, `${s.name}: the ${s.side}'s own copy could not be brought back · ${e.message}`, s.who));
     }
   }
 
-  // "Karta çevir": the target makes the moved player a Star Card (a "please wait" answer is waited out)
-  async _make(it, tgt, playerId, signal) {
-    this._item(it, { status: 'carding' });
+  // "Karta çevir": the target makes the moved players Star Cards in one Make (a "please wait"
+  // answer is waited out)
+  async _make(list, tgt, signal) {
+    list.forEach(it => this._item(it, { status: 'carding' }));
     let r = null;
     for (let n = 1; n <= MAKE_TRIES; n++) {
-      r = await tgt.makeCards([playerId]).catch(error => { if (error?.name === 'AbortError') throw error; return { success: false, message: error.message }; });
+      r = await tgt.makeCards(list.map(it => it.playerId)).catch(error => { if (error?.name === 'AbortError') throw error; return { success: false, message: error.message }; });
       if (r?.success) break;
       const wait = Number(r?.retryAfter ?? String(r?.message || '').match(/wait (\d+)/i)?.[1]);
       if (n < MAKE_TRIES) await sleep(Number.isFinite(wait) ? wait * 1000 + 300 : 3000, signal);
     }
-    if (!r?.success) {
-      this._item(it, { status: 'failed', error: `moved, but could not be made a card on the target: ${r?.message || r?.error || 'no answer'} · it is in the target's roster` });
-      return;
+    for (const it of list) {
+      if (!r?.success) { this._item(it, { status: 'failed', error: `moved, but could not be made a card on the target: ${r?.message || r?.error || 'no answer'} · it is in the target's roster` }); continue; }
+      this._item(it, { status: 'carded', error: null });
+      this._log('success', 'carded', { name: it.name, from: it.source }, `${it.name} · ${it.source} → ${this.run.target} · made a card`, this.run.targetId);
     }
-    this._item(it, { status: 'carded', error: null });
-    this._log('success', 'carded', { name: it.name, from: it.source }, `${it.name} · ${it.source} → ${this.run.target} · made a card`, this.run.targetId);
   }
 
   // by hand: the seller takes the listings back, opens a room and gives them to the target when it joins
@@ -327,8 +366,9 @@ class ListingMove {
     return gone();
   }
 
-  // the seller hosts and gives the player; the target joins and gives nothing
-  async _trade(src, tgt, playerId, signal) {
+  // the seller hosts and gives the players (one or a batch of different ones); the target joins and gives nothing
+  async _trade(src, tgt, playerIds, signal) {
+    const want = new Set([].concat(playerIds));
     let roomId = null;
     try {
       const password = String(Math.floor(100000 + Math.random() * 900000));
@@ -336,9 +376,9 @@ class ListingMove {
       const hostJoined = src.expect('joinedRoomData', d => d?.roomId === roomId);
       const room = await tgt.joinRoom(roomId, password);
       await hostJoined.catch(() => null);
-      const sel = (room.hostPlayers || []).filter(p => p.id === playerId);
-      if (!sel.length) throw new Error('the player is not on the seller');
-      const upd = tgt.expect('tradeSelectionUpdate', d => d?.roomId === roomId && (d.hostSelectedPlayers || []).length === 1);
+      const sel = (room.hostPlayers || []).filter(p => want.has(p.id));
+      if (sel.length !== want.size) throw new Error(sel.length ? 'some of the players are not on the seller' : 'the player is not on the seller');
+      const upd = tgt.expect('tradeSelectionUpdate', d => d?.roomId === roomId && (d.hostSelectedPlayers || []).length === sel.length);
       src.select(roomId, sel);
       await upd;
       await sleep(300, signal);
@@ -353,8 +393,8 @@ class ListingMove {
       tgt.confirm(roomId, sel, []);
       const result = await resultP;
       const team = await tgt.roster().catch(() => null);
-      const here = [...(team?.players?.starters || []), ...(team?.players?.bench || [])].some(p => p.id === playerId);
-      if (!here) return { ok: false, message: result?.message || 'the player did not move' };
+      const have = new Set([...(team?.players?.starters || []), ...(team?.players?.bench || [])].map(p => p.id));
+      if (![...want].every(id => have.has(id))) return { ok: false, message: result?.message || 'the players did not move' };
       src.cancelRoom(roomId); roomId = null;
       return { ok: true };
     } catch (error) {

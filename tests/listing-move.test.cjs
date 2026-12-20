@@ -33,7 +33,7 @@ test('listing move: taken back, traded, listed on the target at the same price a
   assert.deepEqual(tgt.calls.filter(c => c[0] === 'sell')[0], ['sell', 'p1', 700, 'TIX']);
 });
 
-test('listing move: a failed trade lists the player again on the seller at the old price; a full target too', async () => {
+test('listing move: a failed trade lists the player again on the seller at the old price; a full target leaves it on the market', async () => {
   const { lm } = setup();
   const src = acc('uS'), tgt = acc('uT');
   lm._trade = async () => ({ ok: false, message: 'No joinedRoomData from the game.' });
@@ -48,11 +48,11 @@ test('listing move: a failed trade lists the player again on the seller at the o
   lm._trade = async () => { traded = true; return { ok: true }; };
   await lm._one(it2, acc('uS2'), full);
   assert.equal(traded, false);
-  assert.equal(it2.status, 'restored');
+  assert.equal(it2.status, 'failed');
   assert.match(it2.error, /roster is full/);
 });
 
-test('listing move: a listing that cannot be taken back is left alone; not enough TK on the target → back on the seller', async () => {
+test('listing move: a listing that cannot be taken back is left alone; not enough TK on the target → not taken off the market', async () => {
   const { lm } = setup();
   const src = acc('uS', { cancel: () => ({ success: false, message: 'Listing not found' }) });
   const it = item();
@@ -64,8 +64,9 @@ test('listing move: a listing that cannot be taken back is left alone; not enoug
   const it2 = item();
   const src2 = acc('uS');
   await lm._one(it2, src2, poor);
-  assert.equal(it2.status, 'restored');
+  assert.equal(it2.status, 'failed');
   assert.match(it2.error, /TK/);
+  assert.ok(!src2.calls.some(c => c[0] === 'market:cancelPlayerListing'), 'left on the market');
 });
 
 test('listing move by hand: the seller opens a room; somebody else joins → opened again; the target joins → given, the user lists', async () => {
@@ -115,4 +116,26 @@ test('listing move "Karta çevir": taken back, traded, the target makes the card
   await lm._one(it2, acc('uS2'), tgt2);
   assert.equal(it2.status, 'failed');
   assert.match(it2.error, /target's roster/);
+});
+
+test('listing move: different players of one seller go in one trade (5 at most); the same player again waits for the next trade', () => {
+  const { lm } = setup();
+  const mk = (t, p) => ({ ...item(), ticketId: t, playerId: p });
+  const b = lm._batches([mk('1', 'a'), mk('2', 'b'), mk('3', 'a'), mk('4', 'c'), mk('5', 'd'), mk('6', 'e'), mk('7', 'f'), mk('8', 'a')]);
+  assert.deepEqual(b.map(x => x.map(i => i.ticketId)), [['1', '2', '4', '5', '6'], ['3', '7'], ['8']]);
+});
+
+test('listing move: a batch is one trade and one Make for all its players', async () => {
+  const { lm } = setup();
+  lm.run.mode = 'cards';
+  const src = acc('uS'), tgt = acc('uT', { roster: ['x'] });
+  const trades = [];
+  lm._trade = async (s, t, ids) => { trades.push(ids); tgt.rosterIds.push(...ids); return { ok: true }; };
+  const made = [];
+  tgt.makeCards = async ids => { made.push(ids); return { success: true }; };
+  const list = ['p1', 'p2', 'p3'].map((p, i) => ({ ...item(), ticketId: 't' + i, playerId: p, salary: 100 }));
+  await lm._batch(list, src, tgt);
+  assert.deepEqual(trades, [['p1', 'p2', 'p3']]);
+  assert.deepEqual(made, [['p1', 'p2', 'p3']]);
+  assert.ok(list.every(i => i.status === 'carded'));
 });
