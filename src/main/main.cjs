@@ -130,7 +130,7 @@ const { TradePricing } = require('./services/trade-pricing.cjs');
 const { TowerService } = require('./services/tower-service.cjs');
 const { SynthesisService } = require('./services/synthesis-service.cjs');
 const { CardSheets } = require('./services/card-sheets.cjs'); // Kartlar sayfaları (user 2026-12-15)
-const { AutoPlayStop } = require('./services/autoplay-stop.cjs'); // @strip(basic)
+const { AutoPlayStop, splitPvp } = require('./services/autoplay-stop.cjs'); // @strip(basic)
 const { GameHealth } = require('./services/game-health.cjs');
 const { watchAlerts } = require('./services/watch-alerts.cjs'); // @strip(basic,match)
 const { EquipmentService } = require('./services/equipment-service.cjs');
@@ -1042,14 +1042,15 @@ async function startQuizManual(accountIds) {
 // Daily lines (Auto Play page): a one-off schedule of a built-in task for the accounts
 // last chosen on its page (all accounts when none). The scheduler stops what runs on
 // them, runs the task and starts the stopped tasks again.
-async function addDailySchedule(taskId, name, settingsKey) {
+async function addDailySchedule(taskId, name, settingsKey, pick = ids => ids) {
   const all = store.getAccounts().map(a => a.id);
-  const chosen = (store.getSettings()[settingsKey] || []).filter(id => all.includes(id));
+  const saved = (store.getSettings()[settingsKey] || []).filter(id => all.includes(id));
+  const chosen = pick(saved.length ? all.filter(id => saved.includes(id)) : all); // in account order
   const schedules = store.getSchedules();
   if (schedules.some(s => s.taskId === taskId && s.daily && !s.completed)) throw new Error(`${name} is already running.`);
   const item = {
     id: crypto.randomUUID(), name, taskId, taskName: BUILTIN_TASKS[taskId].name,
-    scheduleType: 'task', accountIds: chosen.length ? chosen : all, startAt: new Date().toISOString(), preparationMinutes: 0,
+    scheduleType: 'task', accountIds: chosen, startAt: new Date().toISOString(), preparationMinutes: 0,
     executionMode: 'parallel', delaySeconds: 0, visibleBrowser: false, enabled: true, prepared: false, started: false, completed: false,
     daily: true, createdAt: new Date().toISOString()
   };
@@ -1058,7 +1059,13 @@ async function addDailySchedule(taskId, name, settingsKey) {
   return item;
 }
 const addDailyTournamentSchedule = () => addDailySchedule('tournament-register', 'Turnuva kaydı (günlük)', 'tournamentAccountIds');
-const addDailyPvpSchedule = () => addDailySchedule('pvp-arena', 'PVP Arena (günlük)', 'pvpAccountIds');
+// session 'night' / 'day' (split PVP, autoplay-stop.cjs): the night half of every IP, or the day half and
+// the night half again (attempts the night arena left are used in the day arena)
+const addDailyPvpSchedule = session => addDailySchedule('pvp-arena', session === 'night' ? 'PVP Arena (günlük · gece)' : session === 'day' ? 'PVP Arena (günlük · gündüz)' : 'PVP Arena (günlük)', 'pvpAccountIds', ids => {
+  if (!session) return ids;
+  const { night, day } = splitPvp(ids, id => netRoutes?.routeOf?.(id) || null);
+  return session === 'night' ? night : [...day, ...night];
+});
 // 19:02 TR clean-up (user 2026-12-12): a daily PVP task still not finished is cancelled (what it had
 // stopped starts again); one that does not finish within a minute is marked done. Returns how many.
 async function cleanStalePvp() {

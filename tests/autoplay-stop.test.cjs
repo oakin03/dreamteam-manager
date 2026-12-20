@@ -74,6 +74,25 @@ test('daily PVP line: on by default at 05:01, once a day, independent of the tou
   assert.ok(t.logs.some(l => l.code === 'ap.dailyPvp' && l.params.count === 1));
 });
 
+test('split PVP: night half at 05:01, day half at 17:01; per IP every other account in account order', async () => {
+  const t = setup({ dailyTournament: { enabled: false }, dailyPvp: { split: true } });
+  const runs = [];
+  t.svc.schedulePvp = async session => { runs.push(session); return { accountIds: ['a'] }; };
+  for (const hm of ['05:01', '05:05', '12:00', '17:01', '17:05']) { t.setNow(at(hm)); await t.svc.tick(); }
+  assert.deepEqual(runs, ['night', 'day']);
+  const { splitPvp } = require('../src/main/services/autoplay-stop.cjs');
+  const route = { a: null, b: 's1', c: null, d: 's1', e: 's1', f: null };
+  assert.deepEqual(splitPvp(['a', 'b', 'c', 'd', 'e', 'f'], id => route[id]), { night: ['a', 'b', 'e', 'f'], day: ['c', 'd'] });
+});
+
+test('PVP not split: one run at 05:01, no session given', async () => {
+  const t = setup({ dailyTournament: { enabled: false } });
+  const runs = [];
+  t.svc.schedulePvp = async session => { runs.push(session ?? 'all'); return { accountIds: [] }; };
+  for (const hm of ['05:01', '17:01']) { t.setNow(at(hm)); await t.svc.tick(); }
+  assert.deepEqual(runs, ['all']);
+});
+
 test('daily PVP clean-up at 19:02 TR: once a day, logs only when something was cleaned', async () => {
   const t = setup({ dailyTournament: { enabled: false }, dailyPvp: { enabled: false } });
   let calls = 0, n = 2;

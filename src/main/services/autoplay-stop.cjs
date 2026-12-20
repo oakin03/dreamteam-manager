@@ -13,9 +13,23 @@
 // Every day at 19:02 TR (user 2026-12-12) a daily PVP task still not finished is cleaned up (both
 // arena sessions are over by then), so a stuck one never keeps the next day's PVP from starting.
 // settings.dailyPvpCleanState = { date }
+// Split PVP (user 2026-12-20, so the game's servers are not loaded with every account at once): with
+// dailyPvp.split on, the accounts of every IP (home IP and each server of Ağ yolları) are shared
+// half and half in account order: the first, third, … play the night arena (05:00 TR, line at
+// dailyPvp.at), the others the day arena (17:00 TR, line at dailyPvp.eveningAt, state
+// dailyPvpEveningState). The PVP day is reset 19:10 → night → day → 19:10, so the day run also
+// takes the night half again: attempts the night arena left are used there (a night account with
+// none left ends at once); what the day half leaves is lost at the reset.
 const ACTIVE = ['running', 'preparing', 'starting'];
 const PVP_CLEAN_AT = '19:02';
 const CATCH_UP_MIN = 10; // a stop time is still honoured this many minutes late (app started late)
+
+// ids → { night, day }: per IP (routeOf(id), null = home IP) every other account, in account order
+function splitPvp(ids, routeOf = () => null) {
+  const seen = new Map(), night = [], day = [];
+  for (const id of ids) { const key = routeOf(id) || ''; const n = seen.get(key) || 0; seen.set(key, n + 1); (n % 2 ? day : night).push(id); }
+  return { night, day };
+}
 
 function trClock(now = Date.now()) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(now)).map(p => [p.type, p.value]));
@@ -39,7 +53,7 @@ class AutoPlayStop {
   _state() { return { stopDate: null, resumeDate: null, stopped: [], ...(this.store.getSettings().autoPlayStopState || {}) }; }
   _save(state) { this.store.saveSettings({ ...this.store.getSettings(), autoPlayStopState: state }); this.onChanged?.(); }
   _tnCfg() { return { enabled: true, at: '15:48', ...(this.store.getSettings().dailyTournament || {}) }; }
-  _pvpCfg() { return { enabled: true, at: '05:01', ...(this.store.getSettings().dailyPvp || {}) }; }
+  _pvpCfg() { return { enabled: true, at: '05:01', split: false, eveningAt: '17:01', ...(this.store.getSettings().dailyPvp || {}) }; }
 
   // A daily line (tournament registration, PVP): independent of the Auto Play stop
   // and of each other. At its time a one-off schedule is handed to the scheduler.
@@ -58,7 +72,12 @@ class AutoPlayStop {
     this.onChanged?.();
   }
   tickTournament() { return this._dailyLine({ cfg: this._tnCfg(), stateKey: 'dailyTournamentState', start: this.scheduleTournament, code: 'ap.dailyTournament', label: 'tournament registration' }); }
-  tickPvp() { return this._dailyLine({ cfg: this._pvpCfg(), stateKey: 'dailyPvpState', start: this.schedulePvp, code: 'ap.dailyPvp', label: 'PVP' }); }
+  async tickPvp() {
+    const cfg = this._pvpCfg();
+    const start = session => (this.schedulePvp ? () => this.schedulePvp(session) : null);
+    await this._dailyLine({ cfg, stateKey: 'dailyPvpState', start: start(cfg.split ? 'night' : null), code: 'ap.dailyPvp', label: 'PVP' });
+    if (cfg.split) await this._dailyLine({ cfg: { enabled: cfg.enabled, at: cfg.eveningAt }, stateKey: 'dailyPvpEveningState', start: start('day'), code: 'ap.dailyPvp', label: 'PVP' });
+  }
 
   async tickPvpClean() {
     if (!this.cleanPvp) return;
@@ -113,4 +132,4 @@ class AutoPlayStop {
   }
 }
 
-module.exports = { AutoPlayStop, trClock, toMinutes, due };
+module.exports = { AutoPlayStop, trClock, toMinutes, due, splitPvp };

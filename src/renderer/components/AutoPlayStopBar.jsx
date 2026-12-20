@@ -9,7 +9,8 @@ const TEXT = {
     today: 'Bugün {time}\'te {n} hesap durduruldu', resumed: 'Bugün {time}\'te yeniden başlatıldı', next: 'Sıradaki durdurma: {time} (TR)',
     tnEnable: 'Turnuva kaydını her gün otomatik başlat', tnHint: 'Bu saatte zamanlayıcıya bir "Turnuva kaydı" görevi eklenir: seçili hesaplardaki diğer görevler geçici olarak durdurulur, turnuva kaydı açılana kadar beklenir, kayıt bitince durdurulan görevler yeniden başlatılır. Hesaplar: Turnuva sayfasında en son seçilenler (seçim yoksa hepsi).',
     tnToday: 'Bugün {time}\'te başlatıldı', tnNext: 'Sıradaki kayıt: {time} (TR)', tnAccounts: '{n} hesap',
-    pvpEnable: 'PVP görevini her gün otomatik başlat', pvpHint: 'Bu saatte zamanlayıcıya bir "PVP Arena" görevi eklenir: seçili hesaplarda çalışan diğer görevler geçici olarak durdurulur, maçtaki hesabın maçı bitene kadar beklenir, her hesap günlük 10 hakkını bitirene kadar oynar, sonra durdurulan görevler yeniden başlatılır. Hesaplar: PVP sayfasında en son seçilenler (seçim yoksa hepsi).', pvpNext: 'Sıradaki PVP: {time} (TR) · arena kapalıysa açılınca başlar'
+    pvpEnable: 'PVP görevini her gün otomatik başlat', pvpHint: 'Bu saatte zamanlayıcıya bir "PVP Arena" görevi eklenir: seçili hesaplarda çalışan diğer görevler geçici olarak durdurulur, maçtaki hesabın maçı bitene kadar beklenir, her hesap günlük 10 hakkını bitirene kadar oynar, sonra durdurulan görevler yeniden başlatılır. Hesaplar: PVP sayfasında en son seçilenler (seçim yoksa hepsi).', pvpNext: 'Sıradaki PVP: {time} (TR) · arena kapalıysa açılınca başlar',
+    pvpSplit: 'Hesapları gece / gündüz paylaştır · gündüz', pvpSplitHint: 'Sunuculara yük binmesin diye her IP\'nin (ev IP\'si ve Ağ yollarındaki her sunucu) hesapları hesap sırasına göre yarı yarıya bölünür: yarısı üstteki saatte gece arenasında (05:00), diğer yarısı bu saatte gündüz arenasında (17:00) oynar. Gece yarısının bitiremediği haklar gündüz oynanır; gündüz yarısının bitiremediği haklar 19:10 sıfırlamasında gider.', pvpDayToday: 'gündüz bugün {time}\'te başlatıldı', pvpDayNext: 'gündüz {time}'
   },
   en: {
     plan: 'Daily plan', planHint: 'every day, TR time', off: 'Off',
@@ -17,7 +18,8 @@ const TEXT = {
     today: 'Today {n} account(s) were stopped at {time}', resumed: 'Started again today at {time}', next: 'Next stop: {time} (TR)',
     tnEnable: 'Start tournament registration every day', tnHint: 'At this time a "Tournament registration" task is added to the scheduler: other tasks on the chosen accounts are paused, it waits until registration opens, and when registration is done the paused tasks start again. Accounts: the last selection on the Tournament page (all when none).',
     tnToday: 'Started today at {time}', tnNext: 'Next registration: {time} (TR)', tnAccounts: '{n} account(s)',
-    pvpEnable: 'Start the PVP task every day', pvpHint: 'At this time a "PVP Arena" task is added to the scheduler: other tasks on the chosen accounts are paused, an account in a match is waited for, every account plays until its 10 daily attempts are used, then the paused tasks start again. Accounts: the last selection on the PVP page (all when none).', pvpNext: 'Next PVP: {time} (TR) · starts when the arena opens'
+    pvpEnable: 'Start the PVP task every day', pvpHint: 'At this time a "PVP Arena" task is added to the scheduler: other tasks on the chosen accounts are paused, an account in a match is waited for, every account plays until its 10 daily attempts are used, then the paused tasks start again. Accounts: the last selection on the PVP page (all when none).', pvpNext: 'Next PVP: {time} (TR) · starts when the arena opens',
+    pvpSplit: 'Share the accounts night / day · day at', pvpSplitHint: 'So the game\'s servers are not loaded, the accounts of every IP (home IP and each server in Network routes) are split half and half in account order: one half plays the night arena (05:00) at the time above, the other half the day arena (17:00) at this time. Attempts the night half leaves are played in the day arena; what the day half leaves is lost at the 19:10 reset.', pvpDayToday: 'day started today at {time}', pvpDayNext: 'day {time}'
   },
   get fil() { return filOf(this.en); }
 };
@@ -47,7 +49,7 @@ export default function AutoPlayStopBar({ state, t }) {
   const x = TEXT[t.lang] || TEXT.en;
   const [stop, saveStop] = useSaved(state, 'autoPlayStop', { enabled: false, stopAt: '14:55', resumeEnabled: false, resumeAt: '16:00' });
   const [tn, saveTn] = useSaved(state, 'dailyTournament', { enabled: true, at: '15:48' });
-  const [pvp, savePvp] = useSaved(state, 'dailyPvp', { enabled: true, at: '05:01' });
+  const [pvp, savePvp] = useSaved(state, 'dailyPvp', { enabled: true, at: '05:01', split: false, eveningAt: '17:01' });
   const st = state.settings?.autoPlayStopState || {};
   const today = trToday();
   const all = (state.accounts || []).map(a => a.id);
@@ -65,7 +67,8 @@ export default function AutoPlayStopBar({ state, t }) {
       <PlanColumn on={stop.enabled} onToggle={() => saveStop({ enabled: !stop.enabled })} title={x.enable} time={stop.stopAt} onTime={v => saveStop({ stopAt: v })} sub={stopSub} hint={x.hint}
         extra={<label className="ap-plan-resume"><input type="checkbox" disabled={!stop.enabled} checked={stop.resumeEnabled} onChange={e => saveStop({ resumeEnabled: e.target.checked })} /><span>{x.resume}</span><input type="time" disabled={!stop.enabled || !stop.resumeEnabled} value={stop.resumeAt} onChange={e => saveStop({ resumeAt: e.target.value })} /></label>} />
       <PlanColumn on={tn.enabled} onToggle={() => saveTn({ enabled: !tn.enabled })} title={x.tnEnable} time={tn.at} onTime={v => saveTn({ at: v })} sub={lineSub(tn, 'dailyTournamentState', x.tnNext, 'tournamentAccountIds')} hint={x.tnHint} />
-      <PlanColumn on={pvp.enabled} onToggle={() => savePvp({ enabled: !pvp.enabled })} title={x.pvpEnable} time={pvp.at} onTime={v => savePvp({ at: v })} sub={lineSub(pvp, 'dailyPvpState', x.pvpNext, 'pvpAccountIds')} hint={x.pvpHint} />
+      <PlanColumn on={pvp.enabled} onToggle={() => savePvp({ enabled: !pvp.enabled })} title={x.pvpEnable} time={pvp.at} onTime={v => savePvp({ at: v })} sub={lineSub(pvp, 'dailyPvpState', x.pvpNext, 'pvpAccountIds') + (pvp.enabled && pvp.split ? ' · ' + fill(state.settings?.dailyPvpEveningState?.date === today ? x.pvpDayToday : x.pvpDayNext, { time: pvp.eveningAt }) : '')} hint={x.pvpHint}
+        extra={<label className="ap-plan-resume" title={x.pvpSplitHint}><input type="checkbox" disabled={!pvp.enabled} checked={Boolean(pvp.split)} onChange={e => savePvp({ split: e.target.checked })} /><span>{x.pvpSplit}</span><input type="time" disabled={!pvp.enabled || !pvp.split} value={pvp.eveningAt} onChange={e => savePvp({ eveningAt: e.target.value })} /></label>} />
     </div>
   </div>;
 }
