@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { memo, useState } from 'react';
 import { byAccountOrder } from './AccountGroups';
 import { filOf } from '../i18n-fil';
 const api = window.dreamteam;
@@ -28,6 +28,11 @@ const TEXT = {
   get fil() { return filOf(this.en); }
 };
 const TONE = { given: 'ok', waitingTarget: 'warn', waitingConfirm: 'warn', moved: 'ok', carded: 'ok', carding: 'warn', same: 'muted', queued: 'muted', taking: 'warn', trading: 'warn', listing: 'warn', restored: 'bad', failed: 'bad', stopped: 'muted' };
+
+// one row; drawn again only when its status or note changes (a run can hold 1000+ rows)
+const MoveRow = memo(function MoveRow({ i, x }) {
+  return <tr><td><b>{i.name}</b></td><td>{i.source}</td><td>{i.price} {i.currency}</td><td><span className={`pill ${TONE[i.status] || 'muted'}`}><i />{x.st[i.status] || i.status}</span></td><td className="muted-text" title={i.error || ''}>{i.error || ''}</td></tr>;
+}, (a, b) => a.x === b.x && a.i.status === b.i.status && a.i.error === b.i.error && a.i.name === b.i.name);
 const fill = (s, p = {}) => String(s).replace(/\{(\w+)\}/g, (_, k) => p[k] ?? '');
 
 export default function ListingMove({ t, state, chosen, busy, toast, onDone }) {
@@ -58,6 +63,6 @@ export default function ListingMove({ t, state, chosen, busy, toast, onDone }) {
     <small className="muted-text">{mode === 'manual' ? x.hintManual : mode === 'cards' ? x.hintCards : x.hint}</small>
     {run?.room && <div className="pill warn lm-room"><i />{fill(x.room, { seller: run.room.seller, desc: run.room.description, target: run.target })}</div>}
     {items.length > 0 && <div className="table-panel lm-table"><table><thead><tr><th>{x.player}</th><th>{x.from}</th><th>{x.price}</th><th>{x.status}</th><th>{x.note}</th></tr></thead>
-      <tbody>{items.map(i => <tr key={i.ticketId}><td><b>{i.name}</b></td><td>{i.source}</td><td>{i.price} {i.currency}</td><td><span className={`pill ${TONE[i.status] || 'muted'}`}><i />{x.st[i.status] || i.status}</span></td><td className="muted-text" title={i.error || ''}>{i.error || ''}</td></tr>)}</tbody></table></div>}
+      <tbody>{items.map(i => <MoveRow key={i.ticketId} i={i} x={x} />)}</tbody></table></div>}
   </div>;
 }

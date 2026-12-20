@@ -94,21 +94,26 @@ class ListingMove {
     ids.forEach(id => this.busy.add(id));
     let resume = null;
     let tgt = null;
+    // Auto Play stops on the target for the whole run, on a seller only while its listings are
+    // moved (2026-12-20: a run of ~800 sellers stopped and restarted ~800 Auto Plays at once and
+    // the app froze)
+    const pauseSeller = id => (id === targetId && !manual ? Promise.resolve(null) : this.pauseAccounts?.([id]).catch(() => null) || Promise.resolve(null));
     try {
-      resume = await this.pauseAccounts?.(ids).catch(() => null);
+      if (!manual) resume = await this.pauseAccounts?.([targetId]).catch(() => null);
       if (manual) {
         const bySeller = new Map();
         for (const it of todo) { if (!bySeller.has(it.sourceId)) bySeller.set(it.sourceId, []); bySeller.get(it.sourceId).push(it); }
         for (const [sourceId, list] of bySeller) {
           if (signal.aborted) break;
           let src = null;
+          const back = await pauseSeller(sourceId);
           try {
             src = await this._conn(sourceId, signal);
             for (let i = 0; i < list.length && !signal.aborted; i += TRADE_MAX) await this._manual(list.slice(i, i + TRADE_MAX), src, signal);
           } catch (error) {
             if (error?.name === 'AbortError') break;
             for (const it of list) if (it.status === 'queued') this._item(it, { status: 'failed', error: error.message });
-          } finally { src?.close(); }
+          } finally { src?.close(); this.busy.delete(sourceId); await back?.().catch(() => {}); }
         }
         return;
       }
@@ -118,6 +123,7 @@ class ListingMove {
       for (const [sourceId, list] of bySource) {
         if (signal.aborted) break;
         let src = null;
+        const back = await pauseSeller(sourceId);
         try {
           src = await this._conn(sourceId, signal);
           for (const batch of this._batches(list)) {
@@ -130,7 +136,7 @@ class ListingMove {
         } catch (error) {
           if (error?.name === 'AbortError') break;
           for (const it of list) if (it.status === 'queued') this._item(it, { status: 'failed', error: error.message });
-        } finally { src?.close(); }
+        } finally { src?.close(); if (sourceId !== targetId) this.busy.delete(sourceId); await back?.().catch(() => {}); }
       }
     } catch (error) {
       if (error?.name !== 'AbortError') for (const it of todo) if (it.status === 'queued') this._item(it, { status: 'failed', error: error.message });

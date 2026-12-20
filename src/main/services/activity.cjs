@@ -20,7 +20,7 @@ const TALLY_ONLY = new Set([
   // user 2026-12-02: "test aşaması bitti, aktivite loglarını minimalize et" — every per-match /
   // per-item step; the runs' own summaries, the warnings that matter and every error stay
   'qp.started',                                         // Quick Play matches
-  'pair.partnerTaken', 'lm.moved', 'pvp.matchStarted', 'pvp.matchDone', 'pvp.waitMatch', 'pvp.findFailed', 'pvp.resultDone', 'pvp.resultCut',
+  'pair.partnerTaken', 'lm.moved', 'lm.carded', 'pvp.matchStarted', 'pvp.matchDone', 'pvp.waitMatch', 'pvp.findFailed', 'pvp.resultDone', 'pvp.resultCut',
   'tw.matchStarted', 'tw.won', 'tw.lost', 'tw.waitMatch', 'tw.stopped', 'tw.result', 'tw.accountDone',
   'gu.matchDone', 'gu.waitMatch', 'gu.noReply', 'gu.resultDone', 'gu.resultCut', 'gu.findFailed',
   'bo.matchStarted', 'bo.matchWon', 'bo.matchLost', 'bo.waitMatch',
