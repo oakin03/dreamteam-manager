@@ -1,5 +1,6 @@
 import React, { memo, useState } from 'react';
 import { byAccountOrder } from './AccountGroups';
+import { useWindowRows, PadRow } from './useWindowRows';
 import { filOf } from '../i18n-fil';
 const api = window.dreamteam;
 
@@ -44,6 +45,7 @@ export default function ListingMove({ t, state, chosen, busy, toast, onDone }) {
   const run = lm.run;
   const rep = run || lm.lastReport;
   const items = rep?.items || [];
+  const win = useWindowRows(items.length, 38);
   const done = items.filter(i => !['queued', 'taking', 'trading', 'listing', 'carding', 'waitingTarget', 'waitingConfirm'].includes(i.status)).length;
   const moved = items.filter(i => ['moved', 'given', 'carded'].includes(i.status)).length;
   const accounts = byAccountOrder(state.accounts || []);
@@ -62,7 +64,7 @@ export default function ListingMove({ t, state, chosen, busy, toast, onDone }) {
     </div>
     <small className="muted-text">{mode === 'manual' ? x.hintManual : mode === 'cards' ? x.hintCards : x.hint}</small>
     {run?.room && <div className="pill warn lm-room"><i />{fill(x.room, { seller: run.room.seller, desc: run.room.description, target: run.target })}</div>}
-    {items.length > 0 && <div className="table-panel lm-table"><table><thead><tr><th>{x.player}</th><th>{x.from}</th><th>{x.price}</th><th>{x.status}</th><th>{x.note}</th></tr></thead>
-      <tbody>{items.map(i => <MoveRow key={i.ticketId} i={i} x={x} />)}</tbody></table></div>}
+    {items.length > 0 && <div ref={win.ref} className="table-panel lm-table"><table><thead><tr><th>{x.player}</th><th>{x.from}</th><th>{x.price}</th><th>{x.status}</th><th>{x.note}</th></tr></thead>
+      <tbody><PadRow height={win.top} cols={5} />{items.slice(win.first, win.last).map(i => <MoveRow key={i.ticketId} i={i} x={x} />)}<PadRow height={win.bottom} cols={5} /></tbody></table></div>}
   </div>;
 }

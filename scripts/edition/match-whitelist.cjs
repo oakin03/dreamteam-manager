@@ -56,7 +56,7 @@ const RENDERER = [
   'src/shared/features.json',
   ...['AccountAvatar.jsx', 'AccountGroups.jsx', 'AccountRoles.jsx', 'AccountsOpen.jsx', 'ActivateTab.jsx', 'AutoPlayStopBar.jsx', 'AutoPlayPkTab.jsx',
     'BagInjury.jsx', 'BattlePassTab.jsx', 'CardsPage.jsx', 'PlayersPage.jsx', 'RostersTab.jsx', 'SocialPage.jsx', 'ValuePredictPage.jsx', 'CardsBook.jsx', 'NetRoutes.jsx', 'DailyPage.jsx', 'DailySummary.jsx', 'GuidePage.jsx', 'HomePage.jsx', 'InjuryMark.jsx', 'PvpPage.jsx',
-    'PvpPanel.jsx', 'RatingBadge.jsx', 'ResetProgress.jsx', 'RotationPanel.jsx', 'SettingsExtras.jsx', 'SignupPanel.jsx', 'SortTable.jsx',
+    'PvpPanel.jsx', 'RatingBadge.jsx', 'ResetProgress.jsx', 'RotationPanel.jsx', 'SettingsExtras.jsx', 'SignupPanel.jsx', 'SortTable.jsx', 'useWindowRows.jsx',
     'SynthesisTab.jsx', 'OtsTab.jsx', 'BuyParts.jsx', 'EndTime.jsx', 'EquipmentBulk.jsx', 'EquipmentPage.jsx', 'HunterPage.jsx', 'PricingTab.jsx', 'SkillsTab.jsx', 'TournamentLevelTab.jsx', 'TournamentLiveTab.jsx', 'TowerPage.jsx', 'guide-en.js', 'guide-tr.js', 'roleColors.js', 'ui.jsx', 'useDismiss.js'].map(C)
 ];
 // build tools staged next to the sources (never packaged: electron-builder takes dist + src/main)

@@ -3,6 +3,7 @@ import { filterTradingRows, hasTradingSortData, sortTradingRows } from './tradin
 import { legacyTr } from './legacy-messages.mjs';
 import { takeState, resetState } from './state-patch.mjs';
 import ListingMove from './components/ListingMove'; // @strip(match)
+import { useWindowRows, PadRow } from './components/useWindowRows';
 import NetRoutesCard from './components/NetRoutes';
 import TournamentLevelTab from './components/TournamentLevelTab'; // @strip(basic)
 import TournamentLiveTab from './components/TournamentLiveTab'; // @strip(basic)
@@ -2478,16 +2479,18 @@ function ListingTable({ t, title, status, rows, edits, edit, busy, actionable, p
   const pickable=actionable?view.filter(r=>RELIST_RETRYABLE.has(r.state)):[];
   const allPicked=pickable.length>0&&pickable.every(r=>edits[r.ticketId]?.selected);
   const set=(k,v)=>setFilters(f=>({...f,[k]:v}));
+  // only the rows near the screen are drawn (11,000+ listings took ~4 GB, 2026-12-20); still one table, no pages
+  const win=useWindowRows(view.length,44);const cols=actionable?13:9;
   return <section className="listing-section">
     <h3 className="section-title">{title} <small>{view.length===rows.length?rows.length:`${view.length} / ${rows.length}`}</small></h3>
     <div className="listing-filters"><MultiPick label={t.account} allText={t.all} options={accounts.map(([id,name])=>({value:id,label:name}))} groups={accGroups} value={filters.accountIds} onChange={v=>set('accountIds',v)}/><input className="listing-name" placeholder={t.listingNameHint} title={t.listingNameHint} value={filters.name} onChange={e=>set('name',e.target.value)}/><MultiPick label={t.grade} allText={t.all} options={grades.map(g=>({value:g,label:g}))} value={filters.grades} onChange={v=>set('grades',v)}/>
       <span className="range-filter"><b>{t.price}</b><input type="number" min="0" placeholder="min" value={filters.priceMin} onChange={e=>set('priceMin',e.target.value)}/><i>–</i><input type="number" min="0" placeholder="max" value={filters.priceMax} onChange={e=>set('priceMax',e.target.value)}/></span>
       <span className="range-filter"><b>{t.salary}</b><input type="number" min="0" placeholder="min" value={filters.salaryMin} onChange={e=>set('salaryMin',e.target.value)}/><i>–</i><input type="number" min="0" placeholder="max" value={filters.salaryMax} onChange={e=>set('salaryMax',e.target.value)}/></span><select value={filters.currency} onChange={e=>set('currency',e.target.value)}><option value="">{t.all} · APK/TIX</option><option>APK</option><option>TIX</option></select>{actionable&&<select value={filters.kind} onChange={e=>set('kind',e.target.value)}><option value="">{t.all} · {t.marketKind}</option>{['recent','stock','onSale','owned'].filter(k=>rows.some(r=>listingKindOf(r)===k)).map(k=><option key={k} value={k}>{t[`marketKind_${k}`]}</option>)}</select>}<button className="chip reset-chip" onClick={()=>setFilters(LISTING_FILTERS)}>{t.reset}</button></div>
-    <div className="panel table-panel listing-table"><SortTable><thead><tr>
+    <div ref={win.ref} className="panel table-panel listing-table"><SortTable><thead><tr>
       {actionable&&<th className="select-col"><input type="checkbox" checked={allPicked} disabled={busy||!pickable.length} onChange={e=>{for(const r of pickable)edit(r,{selected:e.target.checked})}} aria-label={t.selectAll}/></th>}
       {th('accountName',t.account)}{th('name',t.players)}{th('grade',t.grade)}{th('value',t.value)}{th('salary',t.salary)}{th('base',t.base)}{th('basePct','Base %')}{actionable&&th('kind',t.marketKind)}{th('price',actionable?t.marketOldPrice:t.price)}
       {actionable&&<><th>{t.marketNewPrice}</th><th>APK / TIX</th><th>{t.status}</th></>}
-    </tr></thead><tbody>{view.map(r=><ListingRow key={r.ticketId} r={r} ed={edits[r.ticketId]} busy={busy} actionable={actionable} edit={edit} t={t}/>)}</tbody></SortTable>{!view.length&&<div className="empty">{rows.length?t.activityNoMatch:t.marketNoRows}</div>}</div>
+    </tr></thead><tbody><PadRow height={win.top} cols={cols}/>{view.slice(win.first,win.last).map(r=><ListingRow key={r.ticketId} r={r} ed={edits[r.ticketId]} busy={busy} actionable={actionable} edit={edit} t={t}/>)}<PadRow height={win.bottom} cols={cols}/></tbody></SortTable>{!view.length&&<div className="empty">{rows.length?t.activityNoMatch:t.marketNoRows}</div>}</div>
   </section>;
 }
 // Live panel (top right) while a Market job runs: overall progress and, per
