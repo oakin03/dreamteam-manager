@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import SortTable from './SortTable';
 import { filOf } from '../i18n-fil';
 import { useGroupedRows, groupRowOf } from './AccountGroups';
-import CardsPage from './CardsPage';
+import CardsBook from './CardsBook';
 
 // Müşteri (user 2026-12-12, Full edition only): accounts with the fixed Müşteri role must not gain
 // XP. Each switch lets one feature through for them; the switches are never saved: every launch
@@ -51,7 +51,8 @@ const TEXT = {
       'Kapalı bir özellik müşteri hesabında oyuna hiç gönderilmez: toplu işler müşteriyi atlar (Aktivite’ye tek satır yazılır), elle seçilse bile oyun isteği engellenir.',
       'Auto Play müşteri hesabında yalnızca kendi Play tuşuyla başlar; toplu başlatmalar onu atlar.',
       'TK / APK / TIX aktarımı, kart sentezi ve aktivasyonu, Auto Trade, Trading Hall, Pazar ve Kart Fabrikası müşteri hesaplarında hiç engellenmez; bunlar XP vermez.',
-      'Kartlar sekmesi, Kartlar sayfasının aynısıdır ama yalnızca müşteri hesaplarıyla ve ayrı verilerle çalışır (roller, kart listesi, sentez ve aktivasyon ayarları ayrı dosyalarda). Senin Kartlar verin değişmez; ikisi aynı anda çalışabilir. Üstteki seçimden hangi müşteri hesabında çalışılacağını seçersin.'
+      'Kartlar sekmesi, Kartlar sayfasının aynısıdır ama yalnızca müşteri hesaplarıyla ve ayrı verilerle çalışır (roller, kart listesi, sentez ve aktivasyon ayarları ayrı dosyalarda). Senin Kartlar verin değişmez; ikisi aynı anda çalışabilir. Üstteki seçimden hangi müşteri hesabında çalışılacağını seçersin.',
+      'Müşteri › Kartlar\'da da Kartlar sayfasındaki gibi altta sayfalar var: + ile yeni sayfa açılır, her sayfa kendi müşteri hesabıyla, kendi kart verisi ve sentez/aktivasyon ayarlarıyla aynı anda çalışır. Sekmede sayfada seçili hesabın adı yazar (hesap seçilmemişse No Team). Bir hesap aynı anda yalnız bir sayfada (senin Kartlar sayfaların dahil) sentez / aktivasyon yapar.'
     ]
   },
   en: {
@@ -93,7 +94,8 @@ const TEXT = {
       'A switched-off feature never reaches the game for a customer account: bulk jobs leave the customer out (one Activity line) and even a hand-picked one is blocked.',
       'Auto Play starts on a customer account only by its own Play button; bulk starts leave it out.',
       'TK / APK / TIX transfer, card synthesis and activation, Auto Trade, Trading Hall, Market and Card Factory are never blocked on customer accounts; they give no XP.',
-      'The Cards tab is the Cards page itself, but only with the customer accounts and its own data (roles, card list, synthesis and activation settings in separate files). Your own Cards data stays as it is; both can run at the same time. Pick the customer account to work on in the selector at the top.'
+      'The Cards tab is the Cards page itself, but only with the customer accounts and its own data (roles, card list, synthesis and activation settings in separate files). Your own Cards data stays as it is; both can run at the same time. Pick the customer account to work on in the selector at the top.',
+      'Customers › Cards has pages at the bottom too, like the Cards page: + opens a new page; every page works with its own customer account, card data and synthesis / activation settings, all at the same time. A tab shows the name of the account chosen on that page (No Team when none). One account runs synthesis / activation on one page at a time (your own Cards pages included).'
     ]
   },
   get fil() { return filOf(this.en); }
@@ -135,7 +137,9 @@ export default function CustomerPage({ state, t, toast, RewardStatus, refresh, m
     return { ...state, cards: cc.cards, synthesis: cc.synthesis, activate: cc.activate, settings: { ...settings, ...(cc.settings || {}) }, accountProfile: { ...(state.accountProfile || {}), mainAccountId: cc.accountId }, accounts: rows };
   }, [state, cc, rows]);
   const seg = <div className="ap-seg customer-tabs"><button className={view === 'cards' ? 'active' : ''} onClick={() => setView('cards')}>{x.tabCards}</button><button className={view === 'main' ? 'active' : ''} onClick={() => setView('main')}>{x.tabMain}</button></div>;
-  if (view === 'cards' && cc) return <CardsPage state={cstate} t={t} refresh={refresh} toast={toast} msgText={msgText} api={capi} mainLabel={x.cardAccount} title={x.cardsTitle} extraActions={seg} />;
+  // more pages like the Kartlar page (user 2026-12-20), each tab named after its customer account
+  const book = useMemo(() => ({ sheets: state.customerCardSheets || null, api: api.customerSheets, firstState: cstate, firstApi: capi, own: CC_KEYS, lsKey: 'customer.cards.sheet', accounts: rows, noAccount: 'No Team', pageProps: { mainLabel: x.cardAccount, title: x.cardsTitle, extraActions: seg } }), [state.customerCardSheets, cstate, capi, rows, x, seg]);
+  if (view === 'cards' && cc) return <CardsBook state={state} t={t} refresh={refresh} toast={toast} msgText={msgText} book={book} />;
   return <div className="page customer-page">
     <div className="page-title"><div><h1>{x.title}</h1><span className="subtitle">{x.subtitle}</span></div>
       <div className="toolbar">

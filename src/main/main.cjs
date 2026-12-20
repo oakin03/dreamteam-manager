@@ -104,7 +104,7 @@ const { TournamentLevelService } = require('./services/tournament-level-service.
 const { DailyRoutineService } = require('./services/daily-routine-service.cjs');
 // Müşteri accounts (user 2026-12-12): switches on the Müşteri page, never saved; inert in the other editions
 const customerGuard = require('./services/customer-guard.cjs');
-const { createCustomerCards } = require('./services/customer-cards.cjs'); // @strip(pro,basic,match)
+const { createCustomerCards, OWN_SETTINGS: CUSTOMER_CARD_SETTINGS } = require('./services/customer-cards.cjs'); // @strip(pro,basic,match)
 const { PvpService } = require('./services/pvp-service.cjs');
 const { GoUpService } = require('./services/goup-service.cjs');
 const { DailyBossService, EliteAscentService, ProfessionalService } = require('./services/proving-service.cjs');
@@ -238,6 +238,8 @@ let dataCleanup;
 let synthesis;
 let cardSheets = null; // Kartlar sayfaları: more Kartlar pages next to the first (user 2026-12-15)
 let lastCardSheetsKey = null;
+let customerSheets = null; // Müşteri › Kartlar pages (user 2026-12-20) // @strip(pro,basic,match)
+let lastCustomerSheetsKey = null; // @strip(pro,basic,match)
 let towerDone = null;
 let autoBuyDone = null; // @strip(basic)
 let pvpDone = null;
@@ -354,6 +356,7 @@ function snapshot({ incremental = false, force = false } = {}) {
   if (!incremental || tradeRowsChanged) state.trading.rows = trading.rowsSnapshot(); // @strip(match)
   if (!incremental || lastCardsKey !== cardKey) state.cards = cards.snapshot();
   if (cardSheets) { const k = cardSheets.key(); if (!incremental || lastCardSheetsKey !== k) { state.cardSheets = cardSheets.snapshot(); lastCardSheetsKey = k; } }
+  if (customerSheets) { const k = customerSheets.key(); if (!incremental || lastCustomerSheetsKey !== k) { state.customerCardSheets = customerSheets.snapshot(); lastCustomerSheetsKey = k; } } // @strip(pro,basic,match)
   if (autoTrade && (!incremental || lastAutoTradeRevision !== autoTrade.revision)) { state.autoTrade2 = autoTrade.snapshot(); lastAutoTradeRevision = autoTrade.revision; } // @strip(match)
   //@only(match) if (tradePricing) state.autoTrade2 = { pricing: tradePricing.pricing };
   { const rev = [...autoTradeExtra.values()].reduce((n, e) => n + (e.revision || 0), 0) + autoTradeExtra.size * 1e9; if (!incremental || lastAutoTradeExtraRev !== rev) { state.autoTradeExtra = extraTradeSnapshots(); lastAutoTradeExtraRev = rev; } } // @strip(match)
@@ -942,6 +945,7 @@ async function pauseAll() {
   try { synthesis?.stop(); } catch {}
   try { cardSheets?.stop(); } catch {}
   try { customerCards?.stop(); } catch {} // @strip(pro,basic,match)
+  try { customerSheets?.stop(); } catch {} // @strip(pro,basic,match)
   try { chat?.stop(); } catch {}
   // Scout Hunter too; its saved "running" stays so Resume (or a restart after Resume) brings it back
   const hunterWasRunning = Boolean(hunter?.snapshot()?.running || hunter?.snapshot()?.draining);
@@ -1618,8 +1622,11 @@ function initServices() {
     const profileMain = firstCardsId(); // the account of Kartlar page 1 (Main unless another is chosen there)
     if (runMain && profileMain && runMain !== profileMain) {
       if (customerGuard.snapshot().ids.includes(runMain) && customerCards) { // @strip(pro,basic)
-        if (customerCards.synthesis.snapshot().running) { add('info', 'at2.synthBusy', {}, 'Synthesis is already running · not started again'); return; } // @strip(pro,basic)
-        try { customerCards.view.choose(runMain); customerCards.synthesis.start({ mode: 'both' }); add('info', 'at2.synthAfterCustomer', { name: accountNameOf(runMain) }, `Auto Trade is over · Synthesis started on ${accountNameOf(runMain)} (Customers › Cards)`); } // @strip(pro,basic)
+        // a Müşteri › Kartlar page that has this account open is used; else the first page
+        const page = [...(customerSheets?.sheets.values() || [])].find(p => p.view.chosen() === runMain); // @strip(pro,basic)
+        const syn = page ? page.synthesis : customerCards.synthesis; // @strip(pro,basic)
+        if (syn.snapshot().running) { add('info', 'at2.synthBusy', {}, 'Synthesis is already running · not started again'); return; } // @strip(pro,basic)
+        try { if (!page) customerCards.view.choose(runMain); syn.start({ mode: 'both' }); add('info', 'at2.synthAfterCustomer', { name: accountNameOf(runMain) }, `Auto Trade is over · Synthesis started on ${accountNameOf(runMain)} (Customers › Cards)`); } // @strip(pro,basic)
         catch (error) { add('warning', 'at2.synthFailed', { error: error.message }, `Synthesis could not start: ${error.message}`); } // @strip(pro,basic)
         return; // @strip(pro,basic)
       } // @strip(pro,basic)
@@ -1636,6 +1643,16 @@ function initServices() {
   activate = new ActivateService({ store: firstCardsStore, activity, sessions: gameSessions, cards, onChanged: emitState });
   cardSheets = new CardSheets({ store, activity, sessions: gameSessions, onChanged: emitState, first: { synthesis, activate, mainId: () => firstCardsId() } });
   customerCards = createCustomerCards({ store, activity, sessions: gameSessions, customerIds: () => customerGuard.snapshot().ids, onChanged: emitState }); // @strip(pro,basic,match)
+  // @strip-begin(pro,basic,match)
+  customerSheets = new CardSheets({
+    store, activity, sessions: gameSessions, onChanged: emitState, listKey: 'customerCardSheets', listFile: 'customer-card-sheets.json', keyPrefix: 'csheet', filePrefix: 'customer-card-sheet',
+    accounts: () => { const ids = new Set(customerGuard.snapshot().ids); return store.getAccounts().filter(a => ids.has(a.id)); },
+    starChoice: true, ownSettings: CUSTOMER_CARD_SETTINGS,
+    first: { synthesis: customerCards.synthesis, activate: customerCards.activate, mainId: () => customerCards.view.chosen() },
+    extraBusy: id => { const o = cardSheets?.busyElsewhere(id); return o ? `Kartlar ${cardSheets._nameOf(o)}` : null; }
+  });
+  cardSheets.extraBusy = id => { const o = customerSheets?.busyElsewhere(id); return o ? `Müşteri ${customerSheets._nameOf(o)}` : null; };
+  // @strip-end
   tower = new TowerService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
   buy = new BuyService({ store, activity, gameHealth, sessions: gameSessions, accountProfile, onChanged: emitState, onAttention: autoTradeAttention, /* Auto Buy no longer updates the Trading Hall (user 2026-12-04); only a buy from the hall's own table removes that listing */ onBought: (ticketId, source) => { if (source === 'hall') trading?.removeTicket(ticketId); }, pauseAccount: pauseAccountForBuy });
   // @strip-begin(basic)
@@ -1944,9 +1961,36 @@ function registerIpc() {
   ipcMain.handle('ccards:set-tracked-teams', async (_event, teams) => cc().cards.setTrackedTeams(teams));
   ipcMain.handle('ccards:refresh', async () => cc().cards.refresh());
   ipcMain.handle('ccards:reset', async () => cc().cards.resetData());
-  ipcMain.handle('ccards:synthesis-start', async (_event, options) => cc().synthesis.start(options || {}));
+  // the customers' first page: the same account must not run on another page (either book)
+  const ccGuard = () => {
+    const acc = cc().view.chosen();
+    const o = customerSheets?.busyElsewhere(acc, 'first');
+    if (o) throw new Error(`This account already runs synthesis / activation on page "${customerSheets._nameOf(o)}".`);
+    const m = cardSheets?.busyElsewhere(acc);
+    if (m) throw new Error(`This account already runs synthesis / activation on page "Kartlar ${cardSheets._nameOf(m)}".`);
+  };
+  ipcMain.handle('ccards:synthesis-start', async (_event, options) => { ccGuard(); return cc().synthesis.start(options || {}); });
   ipcMain.handle('ccards:synthesis-stop', async () => cc().synthesis.stop());
-  ipcMain.handle('ccards:activate-start', async (_event, options) => cc().activate.start(options || {}));
+  ipcMain.handle('ccards:activate-start', async (_event, options) => { ccGuard(); return cc().activate.start(options || {}); });
+  // Müşteri › Kartlar pages (user 2026-12-20): the same calls as the Kartlar pages, on the customers' book
+  const cs = () => customerSheets;
+  ipcMain.handle('ccsheets:add', async () => ccDone(cs().add('')));
+  ipcMain.handle('ccsheets:remove', async (_event, id) => ccDone(cs().remove(id)));
+  ipcMain.handle('ccsheet:choose', async (_event, { id, accountId } = {}) => { cs().get(id).view.choose(accountId); return ccDone(true); });
+  ipcMain.handle('ccsheet:settings', async (_event, { id, patch } = {}) => { cs().get(id).view.updateOwn(patch || {}); return ccDone(true); });
+  ipcMain.handle('ccsheet:add-role', async (_event, { id, name, color } = {}) => cs().get(id).cards.addRole(name, color));
+  ipcMain.handle('ccsheet:update-role', async (_event, { id, roleId, patch } = {}) => cs().get(id).cards.updateRole(roleId, patch || {}));
+  ipcMain.handle('ccsheet:delete-role', async (_event, { id, roleId } = {}) => cs().get(id).cards.deleteRole(roleId));
+  ipcMain.handle('ccsheet:set-player-roles', async (_event, { id, playerKey, roleIds } = {}) => cs().get(id).cards.setPlayerRoles(playerKey, roleIds));
+  ipcMain.handle('ccsheet:set-hidden-roles', async (_event, { id, playerKey, roleIds } = {}) => cs().get(id).cards.setHiddenRoles(playerKey, roleIds));
+  ipcMain.handle('ccsheet:set-tracked-teams', async (_event, { id, teams } = {}) => cs().get(id).cards.setTrackedTeams(teams));
+  ipcMain.handle('ccsheet:refresh', async (_event, id) => cs().get(id).cards.refresh());
+  ipcMain.handle('ccsheet:reset', async (_event, id) => cs().get(id).cards.resetData());
+  ipcMain.handle('ccsheet:synthesis-start', async (_event, { id, options } = {}) => cs().synthesisStart(id, options));
+  ipcMain.handle('ccsheet:synthesis-stop', async (_event, id) => cs().get(id).synthesis.stop());
+  ipcMain.handle('ccsheet:activate-start', async (_event, { id, options } = {}) => cs().activateStart(id, options));
+  ipcMain.handle('ccsheet:activate-stop', async (_event, id) => cs().get(id).activate.stop());
+  ipcMain.handle('ccsheet:activate-levels', async (_event, { id, levels } = {}) => { const sh = cs().get(id); sh.view.updateOwn({ activateLevels: Array.isArray(levels) ? levels : [] }); emitState(); return sh.activate.snapshot(); });
   ipcMain.handle('ccards:activate-stop', async () => cc().activate.stop());
   ipcMain.handle('ccards:activate-levels', async (_event, levels) => { cc().view.updateOwn({ activateLevels: Array.isArray(levels) ? levels : [] }); emitState(); return cc().activate.snapshot(); });
   // @strip-end
@@ -2367,6 +2411,8 @@ function registerIpc() {
     const main = firstCardsId();
     const other = cardSheets?.busyElsewhere(main, 'first');
     if (other) throw new Error(`This account already runs synthesis / activation on page "${cardSheets._nameOf(other)}".`);
+    const ext = cardSheets?.extraBusy?.(main);
+    if (ext) throw new Error(`This account already runs synthesis / activation on page "${ext}".`);
   };
   ipcMain.handle('activate:start', async (_event, options) => { firstPageGuard(); return activate.start(options || {}); });
   ipcMain.handle('activate:stop', async () => activate.stop());
@@ -2681,6 +2727,7 @@ async function shutdownServices() {
     () => activate?.stop(),
     () => cardSheets?.stop(),
     () => customerCards?.stop(), // @strip(pro,basic,match)
+    () => customerSheets?.stop(), // @strip(pro,basic,match)
     () => dailyBoss?.stop(),
     () => eliteAscent?.stop(),
     () => magicTeam?.stop(),

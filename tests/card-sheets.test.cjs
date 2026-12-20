@@ -65,3 +65,21 @@ test('card sheets: one account runs synthesis on one page at a time; a running p
   assert.ok(!fs.readdirSync(dir).some(f => f.includes(p1.id)));
   assert.throws(() => sheets.get(p1.id), /no longer exists/);
 });
+
+test('card sheets (Müşteri book): own list and files, only the customer accounts, the star choice kept per page; a page busy in the other book blocks', () => {
+  const { dir, store, sheets } = setup();
+  const book = new CardSheets({ store, activity: { add() {} }, sessions: null, onChanged() {}, first: {}, listKey: 'customerCardSheets', listFile: 'customer-card-sheets.json', keyPrefix: 'csheet', filePrefix: 'customer-card-sheet', accounts: () => store.getAccounts().filter(a => a.id === 'c'), starChoice: true, ownSettings: ['synthLevels', 'synthMaxedNoTeam', 'synthMaxedStars'], extraBusy: id => (id === 'c' ? 'Kartlar 2' : null) });
+  const id = book.add('')[0].id;
+  assert.strictEqual(sheets.snapshot().length, 0, 'the Kartlar book is apart');
+  assert.throws(() => book.get(id).view.choose('a'), /not found/);
+  book.get(id).view.choose('c');
+  book.get(id).view.updateOwn({ synthMaxedStars: 4 });
+  const snap = book.snapshot()[0];
+  assert.strictEqual(snap.accountName, 'OdunSpor');
+  assert.strictEqual(snap.settings.synthMaxedStars, 4);
+  assert.strictEqual(snap.synthesis.starChoice, true);
+  assert.throws(() => book.synthesisStart(id, {}), /Kartlar 2/);
+  store.flush();
+  assert.ok(fs.existsSync(path.join(dir, 'customer-card-sheets.json')));
+  assert.ok(fs.existsSync(path.join(dir, `customer-card-sheet-${id}-settings.json`)));
+});

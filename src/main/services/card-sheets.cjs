@@ -17,14 +17,17 @@ const OWN_SETTINGS = ['synthLevels', 'synthFast', 'synthMaxedNoTeam', 'activateL
 const MAX_SHEETS = 30;
 const MAX_NAME = 24;
 
-const keysOf = id => ({ cards: `sheet_${id}_cards`, meta: `sheet_${id}_meta`, synth: `sheet_${id}_synth`, settings: `sheet_${id}_settings` });
-const fileOf = (id, part) => `card-sheet-${id}-${part}.json`;
+// Müşteri › Kartlar has its own book of pages (user 2026-12-20): the same class with other keys and
+// files, only the customer accounts, and the customer's "5★+ as No Team" star choice.
+const keysOf = (id, kp = 'sheet') => ({ cards: `${kp}_${id}_cards`, meta: `${kp}_${id}_meta`, synth: `${kp}_${id}_synth`, settings: `${kp}_${id}_settings` });
+const fileOf = (id, part, fp = 'card-sheet') => `${fp}-${id}-${part}.json`;
 
-function sheetView(store, id) {
-  const K = keysOf(id);
+function sheetView(store, id, { keyPrefix = 'sheet', accounts: accountsOf = null, ownSettings = OWN_SETTINGS } = {}) {
+  const OWN = ownSettings;
+  const K = keysOf(id, keyPrefix);
   const own = () => store._get(K.settings, {});
   const saveOwn = v => store._save(K.settings, v);
-  const accounts = () => store.getAccounts();
+  const accounts = () => (accountsOf ? accountsOf() : store.getAccounts());
   const chosen = () => { const list = accounts(); const a = own().accountId; return list.some(x => x.id === a) ? a : null; };
   return {
     revision: key => key === 'cardRoles' ? store.revision('cardRoles')
@@ -52,46 +55,50 @@ function sheetView(store, id) {
     getAccountProfile: () => ({ ...store.getAccountProfile(), mainAccountId: chosen() }),
     getSettings: () => {
       const base = { ...(store.getSettings() || {}) };
-      for (const k of OWN_SETTINGS) delete base[k];
+      for (const k of OWN) delete base[k];
       const o = own();
-      for (const k of OWN_SETTINGS) if (k in o) base[k] = o[k];
+      for (const k of OWN) if (k in o) base[k] = o[k];
       return base;
     },
     // only the services' own keys are kept here; the user's settings are never written from a page
     saveSettings: next => {
       const o = { ...own() };
-      for (const k of OWN_SETTINGS) if (next && k in next) o[k] = next[k];
+      for (const k of OWN) if (next && k in next) o[k] = next[k];
       saveOwn(o);
     },
     chosen,
     choose: accountId => { if (accountId && !accounts().some(a => a.id === accountId)) throw new Error('Account not found.'); saveOwn({ ...own(), accountId: accountId || null }); },
-    updateOwn: patch => { const o = { ...own() }; for (const k of OWN_SETTINGS) if (patch && k in patch) o[k] = patch[k]; saveOwn(o); },
-    settingsOnly: () => { const s = own(); const o = {}; for (const k of OWN_SETTINGS) if (k in s) o[k] = s[k]; return o; }
+    updateOwn: patch => { const o = { ...own() }; for (const k of OWN) if (patch && k in patch) o[k] = patch[k]; saveOwn(o); },
+    settingsOnly: () => { const s = own(); const o = {}; for (const k of OWN) if (k in s) o[k] = s[k]; return o; }
   };
 }
 
 class CardSheets {
   // first: { synthesis, activate, mainId() } of the first page (the user's own Kartlar services)
-  constructor({ store, activity, sessions, onChanged, first, createSocket }) {
-    Object.assign(this, { store, activity, sessions, createSocket, first });
+  // book options (customer book): listKey / listFile, keyPrefix / filePrefix of the pages' files,
+  // accounts() the pages may choose, starChoice for synthesis, ownSettings kept per page,
+  // extraBusy(accountId) → the name of a page of the OTHER book running on that account
+  constructor({ store, activity, sessions, onChanged, first, createSocket, listKey = 'cardSheets', listFile = 'card-sheets.json', keyPrefix = 'sheet', filePrefix = 'card-sheet', accounts = null, starChoice = false, ownSettings = OWN_SETTINGS, extraBusy = null }) {
+    Object.assign(this, { store, activity, sessions, createSocket, first, listKey, keyPrefix, filePrefix, accountsOf: accounts, starChoice, ownSettings, extraBusy });
     this.onChanged = onChanged || (() => {});
     this.sheets = new Map();
     this._rev = 0;
-    store.files.cardSheets ||= path.join(store.baseDir, 'card-sheets.json');
+    store.files[listKey] ||= path.join(store.baseDir, listFile);
     for (const s of this._list()) this._open(s.id);
   }
-  _list() { const v = this.store._get('cardSheets', { sheets: [] }); return Array.isArray(v?.sheets) ? v.sheets : []; }
-  _saveList(list) { this.store._save('cardSheets', { sheets: list }); this._rev++; }
+  _list() { const v = this.store._get(this.listKey, { sheets: [] }); return Array.isArray(v?.sheets) ? v.sheets : []; }
+  _saveList(list) { this.store._save(this.listKey, { sheets: list }); this._rev++; }
+  _keys(id) { return keysOf(id, this.keyPrefix); }
   _register(id) {
-    for (const [part, key] of Object.entries(keysOf(id))) this.store.files[key] ||= path.join(this.store.baseDir, fileOf(id, part));
+    for (const [part, key] of Object.entries(this._keys(id))) this.store.files[key] ||= path.join(this.store.baseDir, fileOf(id, part, this.filePrefix));
   }
   _open(id) {
     if (this.sheets.has(id)) return this.sheets.get(id);
     this._register(id);
-    const view = sheetView(this.store, id);
+    const view = sheetView(this.store, id, { keyPrefix: this.keyPrefix, accounts: this.accountsOf, ownSettings: this.ownSettings });
     const profile = { snapshot: () => ({ mainAccountId: view.chosen() }) };
     const cards = new CardsService({ store: view, activity: this.activity, accountProfile: profile, sessions: this.sessions, createSocket: this.createSocket, onChanged: this.onChanged, sharedRoles: true });
-    const synthesis = new SynthesisService({ store: view, activity: this.activity, sessions: this.sessions, cards, createSocket: this.createSocket, onChanged: this.onChanged, onDone: () => cards.refresh() });
+    const synthesis = new SynthesisService({ store: view, activity: this.activity, sessions: this.sessions, cards, createSocket: this.createSocket, onChanged: this.onChanged, starChoice: this.starChoice, onDone: () => cards.refresh() });
     const activate = new ActivateService({ store: view, activity: this.activity, sessions: this.sessions, cards, createSocket: this.createSocket, onChanged: this.onChanged });
     const sheet = { id, view, cards, synthesis, activate };
     this.sheets.set(id, sheet);
@@ -125,6 +132,8 @@ class CardSheets {
     if (!acc) throw new Error('Choose the main account first.');
     const other = this.busyElsewhere(acc, sheet.id);
     if (other) throw new Error(`This account already runs synthesis / activation on page "${this._nameOf(other)}".`);
+    const ext = this.extraBusy?.(acc);
+    if (ext) throw new Error(`This account already runs synthesis / activation on page "${ext}".`);
   }
   synthesisStart(id, options) { const s = this.get(id); this._guard(s); return s.synthesis.start(options || {}); }
   activateStart(id, options) {
@@ -158,9 +167,9 @@ class CardSheets {
     if (s.synthesis.snapshot().running || s.activate.snapshot().running) throw new Error('Stop the synthesis / activation of this page first.');
     this._saveList(this._list().filter(x => x.id !== id));
     this.sheets.delete(id);
-    for (const [part, key] of Object.entries(keysOf(id))) {
+    for (const [part, key] of Object.entries(this._keys(id))) {
       this.store.cache?.delete(key); this.store.dirty?.delete(key); this.store.dueAt?.delete(key);
-      try { fs.rmSync(path.join(this.store.baseDir, fileOf(id, part)), { force: true }); } catch {}
+      try { fs.rmSync(path.join(this.store.baseDir, fileOf(id, part, this.filePrefix)), { force: true }); } catch {}
       delete this.store.files[key];
     }
     this.onChanged();
@@ -172,9 +181,9 @@ class CardSheets {
   // changes when the list, a page's files or a page's live runs change (the cards of 600 players are
   // sent only then)
   key() {
-    const parts = [this._rev, this.store.revision('cardSheets'), this.store.revision('cardRoles'), this.store.revision('cardMetadata')];
+    const parts = [this._rev, this.store.revision(this.listKey), this.store.revision('cardRoles'), this.store.revision('cardMetadata')];
     for (const s of this.sheets.values()) {
-      const K = keysOf(s.id);
+      const K = this._keys(s.id);
       parts.push(s.id, this.store.revision(K.cards), this.store.revision(K.meta), this.store.revision(K.synth), this.store.revision(K.settings), JSON.stringify(s.cards.runtime), JSON.stringify(s.synthesis.run), JSON.stringify(s.activate.run), s.synthesis.snapshot().running, s.activate.snapshot().running);
     }
     return parts.join(':');
@@ -182,7 +191,8 @@ class CardSheets {
   snapshot() {
     return this._list().filter(x => this.sheets.has(x.id)).map(x => {
       const s = this.sheets.get(x.id);
-      return { id: x.id, name: x.name, accountId: s.view.chosen(), cards: s.cards.snapshot(), synthesis: s.synthesis.snapshot(), activate: s.activate.snapshot(), settings: s.view.settingsOnly() };
+      const accountId = s.view.chosen();
+      return { id: x.id, name: x.name, accountId, accountName: accountId ? (this.store.getAccounts().find(a => a.id === accountId)?.name || null) : null, cards: s.cards.snapshot(), synthesis: s.synthesis.snapshot(), activate: s.activate.snapshot(), settings: s.view.settingsOnly() };
     });
   }
   // light list for pages that only need the names and what runs
