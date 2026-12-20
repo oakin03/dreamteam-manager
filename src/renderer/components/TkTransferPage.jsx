@@ -6,6 +6,8 @@ import { GroupedPicks, useGroupedRows, groupRowOf, asAccounts } from './AccountG
 import ApkTransferTab from './ApkTransferTab';
 
 const api = window.dreamteam;
+// why a side had no usable listing: "3 under the minimum price · 2 of a player main already has (X)"
+const whyText = (x, w) => (!w.listed ? x.why.none : ['low', 'apk', 'owned'].filter(k => w[k]).map(k => x.why[k].replace('{n}', w[k]).replace('{names}', (w.names || []).join(', '))).join(' · '));
 const TEXT = {
   tr: {
     title: 'TK Aktarımı', subtitle: 'Yan hesaplardaki TK\'yı pazar + trade ile ana hesaba taşır · TK harcanmaz, APK harcanır',
@@ -19,6 +21,7 @@ const TEXT = {
     account: 'Hesap', role: 'Rol', roleMain: 'Ana', roleSide: 'Yan', tk: 'TK', apk: 'APK', bought: 'Alınan', relisted: 'Tekrar listelenen', tkMoved: 'Aktardığı TK', status: 'Durum',
     st: { queued: 'Sırada', login: 'Bağlanıyor', ready: 'Hazır', buying: 'Satın alınıyor', trading: 'Trade', listing: 'Pazara koyuluyor', idle: 'Uygun ilan yok', error: 'Hata' },
     note: { noListings: 'uygun ilan yok', noTk: 'TK yetmiyor', roomFull: 'kadroda yer yok' },
+    why: { none: 'pazarda APK ilanı yok', low: '{n} ilan minimum fiyatın altında', apk: '{n} ilan APK fiyatı yüksek', owned: '{n} ilanın oyuncusu ana hesapta var ({names})' },
     step: { starting: 'Başlıyor', order: 'Hesaplar TK\'ya göre sıralanıyor', reading: '{side} ilanları okunuyor', buying: '{side} · {name} alınıyor ({n}/{of})', trading: '{side} ile trade · {n} oyuncu', listing: '{side} · {name} pazara koyuluyor' },
     reason: { target: 'Hedef aşıldı', apk: 'APK bitti', noListings: 'Uygun ilan kalmadı', stopped: 'Durduruldu', limit: 'Durduruldu', error: 'Hata' },
     players: 'Oyuncular', noPlayers: 'Henüz uygun oyuncu bulunmadı.', round: 'Tur', player: 'Oyuncu', side: 'Yan hesap', salary: 'Fiyat (TK)', price: 'APK',
@@ -44,6 +47,7 @@ const TEXT = {
     account: 'Account', role: 'Role', roleMain: 'Main', roleSide: 'Side', tk: 'TK', apk: 'APK', bought: 'Bought', relisted: 'Listed again', tkMoved: 'TK moved', status: 'Status',
     st: { queued: 'Queued', login: 'Connecting', ready: 'Ready', buying: 'Buying', trading: 'Trading', listing: 'Listing', idle: 'No usable listing', error: 'Error' },
     note: { noListings: 'no usable listing', noTk: 'not enough TK', roomFull: 'no roster room' },
+    why: { none: 'no APK listing on the market', low: '{n} listing(s) under the minimum price', apk: '{n} listing(s) over the APK price', owned: '{n} listing(s) of a player main already has ({names})' },
     step: { starting: 'Starting', order: 'Sorting the accounts by TK', reading: 'Reading the listings of {side}', buying: '{side} · buying {name} ({n}/{of})', trading: 'Trade with {side} · {n} player(s)', listing: '{side} · listing {name}' },
     reason: { target: 'Target passed', apk: 'APK ran out', noListings: 'No usable listing left', stopped: 'Stopped', limit: 'Stopped', error: 'Error' },
     players: 'Players', noPlayers: 'No usable player found yet.', round: 'Round', player: 'Player', side: 'Side account', salary: 'Price (TK)', price: 'APK',
@@ -161,7 +165,7 @@ function TkRun({ shown, running, x, many }) {
             <td className="num">{num(r.funds)}</td><td className="num">{num(r.apk)}</td>
             <td className="num">{r.bought || '—'}</td><td className="num">{r.apkSpent || '—'}</td>
             <td className="num good-text">{r.main ? '' : (r.tk ? `+${num(r.tk)}` : '—')}</td><td className="num">{r.main ? '' : (r.relisted || '—')}</td>
-            <td className={r.status === 'error' ? 'bad-text' : ''}>{x.st[r.status] || r.status}{r.note && x.note[r.note] ? ` · ${x.note[r.note]}` : r.note && r.status === 'error' ? `: ${r.note}` : ''}</td>
+            <td className={r.status === 'error' ? 'bad-text' : ''}>{x.st[r.status] || r.status}{r.note && x.note[r.note] && !r.why ? ` · ${x.note[r.note]}` : r.note && r.status === 'error' ? `: ${r.note}` : ''}{r.why ? ` · ${whyText(x, r.why)}` : ''}</td>
           </tr>, groupRowOf(9, g => <><td /><td className="num">{num(g.reduce((n, r) => n + (Number(r.funds) || 0), 0))}</td><td className="num">{num(g.reduce((n, r) => n + (Number(r.apk) || 0), 0))}</td><td className="num">{g.reduce((n, r) => n + (r.bought || 0), 0) || '—'}</td><td className="num">{g.reduce((n, r) => n + (r.apkSpent || 0), 0) || '—'}</td><td className="num good-text">{g.reduce((n, r) => n + (r.main ? 0 : (r.tk || 0)), 0) ? `+${num(g.reduce((n, r) => n + (r.main ? 0 : (r.tk || 0)), 0))}` : '—'}</td><td className="num">{g.reduce((n, r) => n + (r.main ? 0 : (r.relisted || 0)), 0) || '—'}</td><td /></>))}</tbody></SortTable>
         <div className="tk-sub">{x.players}</div>
         {!(shown.items || []).length ? <div className="empty">{x.noPlayers}</div> :

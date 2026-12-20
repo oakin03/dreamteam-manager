@@ -550,7 +550,7 @@ export const GUIDE_EN = {
         "Enter the minimum salary (0–2500), the maximum APK (at least 20) and the TK to move.",
         "Press “Start” and follow the moved TK in the report."
       ],
-      buttons: [["Start", "Stops by itself when the target is passed, APK runs out or no usable listing is left."], ["Stop", "Stops halfway; the TK moved so far is in the report."]],
+      buttons: [["Start", "Stops by itself when the target is passed, APK runs out or no usable listing is left. When no usable listing is left, it writes why, in numbers: under the minimum price, over the APK price, or a player main already has (with the player's name). A second copy of a player main has is never bought."], ["Stop", "Stops halfway; the TK moved so far is in the report."]],
       rules: [
         "Sides go from the most TK down; at most 5 players are bought from one side at a time.",
         "The sides' TK and listings are read in bulk without signing in; only the side being used signs in. Auto Play stops only on that account, until the run is done with it (not on every side).",

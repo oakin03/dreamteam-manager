@@ -550,7 +550,7 @@ export const GUIDE_TR = {
         "Minimum maaş (0–2500), maksimum APK (en az 20) ve aktarılacak TK'yı gir.",
         "“Başlat”a bas; rapordan aktarılan TK'yı izle."
       ],
-      buttons: [["Başlat", "Hedef geçilince, APK bitince ya da uygun ilan kalmayınca kendisi durur."], ["Durdur", "Yarıda keser; o ana kadar aktarılan TK raporda görünür."]],
+      buttons: [["Başlat", "Hedef geçilince, APK bitince ya da uygun ilan kalmayınca kendisi durur. Uygun ilan kalmayınca neden alınmadıkları sayılarıyla yazılır: minimum fiyatın altında, APK fiyatı yüksek ya da oyuncusu ana hesapta zaten var (oyuncunun adıyla). Ana hesapta olan bir oyuncunun ikinci kopyası alınmaz."], ["Durdur", "Yarıda keser; o ana kadar aktarılan TK raporda görünür."]],
       rules: [
         "Yan hesaplar en yüksek TK'lıdan başlar; bir seferde bir yan hesaptan en fazla 5 oyuncu alınır.",
         "Yan hesapların TK'sı ve ilanları giriş yapılmadan, toplu okunur; yalnız o an aktarım yapılan yan hesap oyuna girer. Auto Play yalnız o hesapta, işi bitene kadar durur (bütün yan hesaplarda değil).",

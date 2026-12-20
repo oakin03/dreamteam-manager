@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createWorld, player } = require('./fake-trade-game.cjs');
-const { TkTransferService, pickListings } = require('../src/main/services/tk-transfer-service.cjs');
+const { TkTransferService, pickListings, whyNot } = require('../src/main/services/tk-transfer-service.cjs');
 
 function setup(users) {
   const { world, createSocket } = createWorld(users);
@@ -113,4 +113,11 @@ test('sides are read without signing in; only the side that is used signs in and
   assert.deepEqual(paused.filter(id => id !== 'main'), ['rich'], 'the sides with nothing to move never sign in');
   await new Promise(r => setTimeout(r, 10));
   assert.ok(resumed.includes('rich'));
+});
+
+test('whyNot counts why no listing is usable: under the minimum, over the APK, a player main has', () => {
+  const L = (playerId, value, price, extra = {}) => ({ ticketId: playerId + price, playerId, name: 'P' + playerId, value, price, currency: 'APK', status: 'LISTED', ...extra });
+  const w = whyNot([L('a', 2410, 20), L('b', 2500, 20), L('b', 2500, 20), L('c', 2500, 50), L('d', 2500, 20, { status: 'EXPIRED' })],
+    { minSalary: 2471, maxApk: 21, mainOwned: new Set(['b']) });
+  assert.deepEqual(w, { listed: 4, apk: 1, low: 1, top: 2410, owned: 2, names: ['Pb'] });
 });

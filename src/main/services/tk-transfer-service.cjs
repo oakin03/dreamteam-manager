@@ -70,6 +70,21 @@ function pickListings(listings, { minSalary, maxApk, mainOwned, sideOwned = new 
   return out;
 }
 
+// Why none of a side's listings can be bought (2026-12-20: "there are listings but it says none
+// found" - every 2500 TK listing was a player main already had). Shown on the side's row and summed
+// in the stop line.
+function whyNot(listings, { minSalary, maxApk, mainOwned, sideOwned = new Set() }) {
+  const w = { listed: 0, apk: 0, low: 0, top: 0, owned: 0, names: [] };
+  for (const t of listings || []) {
+    if (t.status !== 'LISTED' || t.currency !== 'APK' || !t.playerId) continue;
+    w.listed++;
+    if (t.price > maxApk) w.apk++;
+    else if (t.value < minSalary) { w.low++; w.top = Math.max(w.top, t.value); }
+    else if (mainOwned.has(t.playerId) || sideOwned.has(t.playerId)) { w.owned++; if (!w.names.includes(t.name)) w.names.push(t.name); }
+  }
+  return w;
+}
+
 function ticketRow(t) {
   const p = t?.player || {};
   return {
@@ -154,6 +169,14 @@ class TkTransferService {
     this.activity.add({ level, accountId: id || null, accountName: id ? this._name(id) : '', taskName: 'TK Transfer', code: `tk.${code}`, params, message });
   }
   _row(id, patch) { Object.assign(this.run.accounts[id], patch); this.onChanged(); }
+  // a side left out with no usable listing: the reasons on its row and in the run's sum
+  _whyNone(id, w) {
+    const s = this.run.why;
+    for (const k of ['listed', 'apk', 'low', 'owned']) s[k] += w[k];
+    s.top = Math.max(s.top, w.top);
+    for (const n of w.names) if (!s.names.includes(n)) s.names.push(n);
+    this._row(id, { status: 'idle', note: 'noListings', why: { listed: w.listed, apk: w.apk, low: w.low, owned: w.owned, names: w.names.slice(0, 3) } });
+  }
   _step(step, params = {}) { this.run.step = step; this.run.stepParams = params; this.onChanged(); }
 
   saveConfig(raw) {
@@ -188,7 +211,7 @@ class TkTransferService {
     this.controller = controller;
     const accounts = {};
     for (const id of [config.mainId, ...config.sideIds]) accounts[id] = { accountId: id, name: this._name(id), main: id === config.mainId, funds: null, apk: null, bought: 0, apkSpent: 0, tk: 0, rounds: 0, relisted: 0, status: 'queued', note: null };
-    this.run = { startedAt: new Date(this.now()).toISOString(), config, accounts, transferred: 0, apkSpent: 0, rounds: 0, step: 'starting', stepParams: {}, result: null, items: [] };
+    this.run = { startedAt: new Date(this.now()).toISOString(), config, accounts, transferred: 0, apkSpent: 0, rounds: 0, step: 'starting', stepParams: {}, result: null, items: [], why: { listed: 0, apk: 0, low: 0, top: 0, owned: 0, names: [] } };
     this._log(null, 'info', 'start', { main: this._name(config.mainId), sides: config.sideIds.length, target: config.targetTk }, `TK transfer started · main ${this._name(config.mainId)} · ${config.sideIds.length} side account(s) · target ${config.targetTk} TK`);
     this.onChanged();
     const conns = new Map();
@@ -295,7 +318,8 @@ class TkTransferService {
           const can = pickListings(pre.listings || [], { minSalary: config.minSalary, maxApk: config.maxApk, mainOwned: mainRoster.ids, sideOwned: preRoster.ids, count: room0, sideFunds: side.tk });
           if (!can.length) {
             const any = (pre.listings || []).some(t => t.status === 'LISTED' && t.currency === 'APK' && t.price <= config.maxApk && t.value >= config.minSalary && !mainRoster.ids.has(t.playerId) && !preRoster.ids.has(t.playerId));
-            this._row(side.id, { status: 'idle', note: any ? (room0 <= 0 ? 'roomFull' : 'noTk') : 'noListings' });
+            if (any) this._row(side.id, { status: 'idle', note: room0 <= 0 ? 'roomFull' : 'noTk' });
+            else this._whyNone(side.id, whyNot(pre.listings, { minSalary: config.minSalary, maxApk: config.maxApk, mainOwned: mainRoster.ids, sideOwned: preRoster.ids }));
             blocked.add(side.id);
             continue;
           }
@@ -316,7 +340,8 @@ class TkTransferService {
         let picks = pickListings(listings, { minSalary: config.minSalary, maxApk: config.maxApk, mainOwned: mainRoster.ids, sideOwned: sideRoster.ids, count: room, sideFunds: side.tk });
         if (!picks.length) {
           const any = listings.some(t => t.status === 'LISTED' && t.currency === 'APK' && t.price <= config.maxApk && t.value >= config.minSalary && !mainRoster.ids.has(t.playerId) && !sideRoster.ids.has(t.playerId));
-          this._row(side.id, { status: 'idle', note: any ? (room <= 0 ? 'roomFull' : 'noTk') : 'noListings' });
+          if (any) this._row(side.id, { status: 'idle', note: room <= 0 ? 'roomFull' : 'noTk' });
+          else this._whyNone(side.id, whyNot(listings, { minSalary: config.minSalary, maxApk: config.maxApk, mainOwned: mainRoster.ids, sideOwned: sideRoster.ids }));
           blocked.add(side.id);
           try { side.c.close(); } catch {}
           conns.delete(side.id);
@@ -469,6 +494,14 @@ class TkTransferService {
       error: ['error', 'summaryError', `TK transfer stopped with an error · ${r.transferred} TK transferred · ${r.apkSpent} APK spent`]
     }[report.reason] || ['info', 'stopped', ''];
     this._log(null, lines[0], lines[1], params, lines[2]);
+    // nothing usable: why, in numbers (listings under the minimum price, over the APK, of a player
+    // main already has - named, so the user sees which player blocks the run)
+    const w = r.why;
+    if (report.reason === 'noListings' && w?.listed) {
+      const names = w.names.slice(0, 5).join(', ') || '—';
+      this._log(null, 'warning', 'whyNone', { listed: w.listed, low: w.low, min: r.config.minSalary, top: w.top, apk: w.apk, maxApk: r.config.maxApk, owned: w.owned, names },
+        `${w.listed} listing(s) on the side accounts, none usable · ${w.low} under the minimum player price ${r.config.minSalary} TK (highest ${w.top}) · ${w.apk} over ${r.config.maxApk} APK · ${w.owned} of a player main already has (${names})`);
+    }
   }
 }
 
@@ -535,4 +568,4 @@ TkTransferService.prototype._runMany = async function _runMany(config, signal) {
   return this.snapshot();
 };
 
-module.exports = { TkTransferService, pickListings, normalizeConfig };
+module.exports = { whyNot, TkTransferService, pickListings, normalizeConfig };
