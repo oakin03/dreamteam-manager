@@ -94,3 +94,25 @@ test('listing move by hand: the seller opens a room; somebody else joins → ope
   assert.deepEqual(given, [['p1']]);
   assert.ok(!src.calls.some(c => c[0] === 'sell'), 'the user lists it, not the app');
 });
+
+test('listing move "Karta çevir": taken back, traded, the target makes the card (a "please wait" is waited out); a refused Make stays on the target', async () => {
+  const { lm, logs } = setup();
+  lm.run.mode = 'cards';
+  const src = acc('uS'), tgt = acc('uT');
+  let makes = 0;
+  tgt.makeCards = async ids => { tgt.calls.push(['make', ids]); makes++; return makes === 1 ? { success: false, message: 'Please wait 0 seconds' } : { success: true }; };
+  lm._trade = async () => { tgt.rosterIds.push('p1'); return { ok: true }; };
+  const it = item();
+  await lm._one(it, src, tgt);
+  assert.equal(it.status, 'carded');
+  assert.equal(makes, 2);
+  assert.ok(!tgt.calls.some(c => c[0] === 'sell'), 'not listed');
+  assert.ok(logs.some(l => l.code === 'lm.carded'));
+  const tgt2 = acc('uT2');
+  tgt2.makeCards = async () => ({ success: false, message: 'refused' });
+  lm._trade = async () => ({ ok: true });
+  const it2 = item();
+  await lm._one(it2, acc('uS2'), tgt2);
+  assert.equal(it2.status, 'failed');
+  assert.match(it2.error, /target's roster/);
+});

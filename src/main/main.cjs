@@ -2048,7 +2048,7 @@ function registerIpc() {
   ipcMain.handle('market:claim', async (_event, accountIds, options) => market.claim(accountIds, options || {}));
   ipcMain.handle('market:load-relist', async (_event, accountIds) => market.loadRelist(accountIds));
   ipcMain.handle('market:relist', async (_event, items, options) => market.relistPlayers(items, options || {}));
-  ipcMain.handle('market:move', async (_event, { ticketIds, targetId, mode } = {}) => { if (market.job) throw new Error('Another Market operation is running. Wait for it or press Stop.'); return listingMove.start({ ticketIds, targetId, mode }); }); // @strip(match)
+  ipcMain.handle('market:move', async (_event, { ticketIds, targetId, mode } = {}) => { if (market.job) throw new Error('Another Market operation is running. Wait for it or press Stop.'); return listingMove.start({ ticketIds, targetId, mode: ['auto', 'manual', 'cards'].includes(mode) ? mode : 'auto' }); }); // @strip(match)
   ipcMain.handle('market:move-stop', async () => { listingMove.stop(); return true; }); // @strip(match)
   ipcMain.handle('market:clear-relist', async () => { market.clearRelist(); return true; });
   ipcMain.handle('market:remove', async (_event, ticketIds, options) => market.removePlayers(ticketIds, options || {}));

@@ -23,7 +23,12 @@ const { OwnedSwap } = require('./owned-swap.cjs');
 // them by hand. Somebody else joins: the room is closed and opened again. The game closes a room
 // after 10 minutes: it is opened again until MANUAL_WAIT_MS; nobody came → the players are listed
 // again on the seller at the old price.
+//
+// "Karta çevir" mode (user 2026-12-20): as the automatic one, but the target makes the player a
+// Star Card (starcard:makeStarCards) instead of listing it. A Make refused after the trade leaves
+// the player in the target's roster (said so on the row); it is not listed back on the seller.
 const ROOM = 'Pazar';
+const MAKE_TRIES = 3;
 const MANUAL_WAIT_MS = 30 * 60 * 1000;
 const ROOM_LIFE_MS = 9 * 60 * 1000;
 const CONFIRM_WAIT_MS = 5 * 60 * 1000;
@@ -69,8 +74,10 @@ class ListingMove {
     const items = rows.map(r => ({ ticketId: r.ticketId, playerId: r.playerId, name: r.name, sourceId: r.accountId, source: this._name(r.accountId), price: r.price, currency: r.currency, salary: Number(r.base) || Number(r.salary) || 0, status: r.accountId === targetId ? 'same' : 'queued', error: null }));
     this.controller = new AbortController();
     const manual = mode === 'manual';
-    this.run = { startedAt: new Date(this.now()).toISOString(), targetId, target: target.name, mode: manual ? 'manual' : 'auto', room: null, items };
-    this._log('info', 'start', { n: items.length, target: target.name }, `Listing move started · ${items.length} player(s) → ${target.name}`, targetId);
+    const cards = mode === 'cards';
+    this.run = { startedAt: new Date(this.now()).toISOString(), targetId, target: target.name, mode: manual ? 'manual' : cards ? 'cards' : 'auto', room: null, items };
+    if (cards) this._log('info', 'startCards', { n: items.length, target: target.name }, `Listing move started · ${items.length} player(s) → ${target.name} · made into cards there`, targetId);
+    else this._log('info', 'start', { n: items.length, target: target.name }, `Listing move started · ${items.length} player(s) → ${target.name}`, targetId);
     this.onChanged();
     this._go(this.controller.signal).catch(() => {});
     return this.snapshot();
@@ -130,7 +137,7 @@ class ListingMove {
       for (const it of todo) if (it.status === 'queued') it.status = 'stopped';
       await resume?.().catch(() => {});
       ids.forEach(id => this.busy.delete(id));
-      const moved = items.filter(i => i.status === 'moved' || i.status === 'given').length;
+      const moved = items.filter(i => ['moved', 'given', 'carded'].includes(i.status)).length;
       const failed = items.filter(i => ['failed', 'restored'].includes(i.status));
       this.lastReport = { ...this.run, finishedAt: new Date(this.now()).toISOString() };
       this._log(failed.length ? 'warning' : 'success', 'done', { moved, total: items.length, failed: failed.length ? ` · ${failed.length} failed` : '', target: this.run.target },
@@ -175,6 +182,7 @@ class ListingMove {
       for (let n = 2; !traded.ok && n <= TRADE_TRIES; n++) { await sleep(3000, signal); traded = await this._trade(src, tgt, playerId, signal); }
       if (!traded.ok) throw new Error(`trade failed: ${traded.message}`);
       taken = false; // the player is on the target now
+      if (this.run.mode === 'cards') { await this._make(it, tgt, playerId, signal); return; }
       this._item(it, { status: 'listing' });
       const listed = await tgt.sell(playerId, it.price, it.currency);
       if (!listed?.success) {
@@ -195,6 +203,24 @@ class ListingMove {
       if (tgtSwap) await tgtSwap.os.restore(tgtSwap.record).catch(e => this._log('error', 'restoreFailed', { name: it.name, error: e.message }, `${it.name}: the target's own copy could not be brought back · ${e.message}`, this.run?.targetId));
       if (srcSwap) await srcSwap.os.restore(srcSwap.record).catch(e => this._log('error', 'restoreFailed', { name: it.name, error: e.message }, `${it.name}: the seller's own copy could not be brought back · ${e.message}`, it.sourceId));
     }
+  }
+
+  // "Karta çevir": the target makes the moved player a Star Card (a "please wait" answer is waited out)
+  async _make(it, tgt, playerId, signal) {
+    this._item(it, { status: 'carding' });
+    let r = null;
+    for (let n = 1; n <= MAKE_TRIES; n++) {
+      r = await tgt.makeCards([playerId]).catch(error => { if (error?.name === 'AbortError') throw error; return { success: false, message: error.message }; });
+      if (r?.success) break;
+      const wait = Number(r?.retryAfter ?? String(r?.message || '').match(/wait (\d+)/i)?.[1]);
+      if (n < MAKE_TRIES) await sleep(Number.isFinite(wait) ? wait * 1000 + 300 : 3000, signal);
+    }
+    if (!r?.success) {
+      this._item(it, { status: 'failed', error: `moved, but could not be made a card on the target: ${r?.message || r?.error || 'no answer'} · it is in the target's roster` });
+      return;
+    }
+    this._item(it, { status: 'carded', error: null });
+    this._log('success', 'carded', { name: it.name, from: it.source }, `${it.name} · ${it.source} → ${this.run.target} · made a card`, this.run.targetId);
   }
 
   // by hand: the seller takes the listings back, opens a room and gives them to the target when it joins

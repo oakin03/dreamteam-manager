@@ -5098,5 +5098,11 @@
  "From the cards of the last Cards scan, roughly. Worked out in the order of Do both (No Team first, then team players); success 1★→2★ 100%, 2★→3★ 75%, 3★→4★ 50%, 4★→5★ 25%; a failure gives one card back. The random card of a No Team synthesis counts as any of the game's players. X players are left out.": "Batay sa mga card ng huling Cards scan, tinatayang bilang. Kinakalkula sa ayos ng Gawin pareho (No Team muna, saka team players); tagumpay 1★→2★ 100%, 2★→3★ 75%, 3★→4★ 50%, 4★→5★ 25%; sa pagkabigo, isang card ang ibinabalik. Ang random card ng No Team synthesis ay binibilang na alinman sa mga manlalaro ng laro. Hindi kasama ang X players.",
  "Run a Cards scan first for the estimate.": "Mag-Cards scan muna para sa tantiya.",
  "{names}: not signed at the 5% cut · fired (Auto Trade price list: fire when not cut)": "{names}: hindi nakuha sa 5% bawas · tinanggal (listahan ng presyo ng Auto Trade: tanggalin kapag walang bawas)",
- "{name}: no price to list at · left on the list": "{name}: walang presyong ilalista · iniwan sa listahan"
+ "{name}: no price to list at · left on the list": "{name}: walang presyong ilalista · iniwan sa listahan",
+ "{name} · {from} → target · made a card": "{name} · {from} → target · ginawang card",
+ "Listing move started · {n} player(s) → {target} · made into cards there": "Nagsimula ang paglipat ng listing · {n} manlalaro → {target} · gagawing card doon",
+ "Make cards on the target": "Gawing card sa target",
+ "The picked listings are taken off the market, given to the target account by trade and made into cards there (Make). If the target has the same player, the \"already own\" way is used and its own copy comes back. The target pays the player's price in TK (trade rule). A failed trade lists the player again on the seller at the old price; a player that cannot be made a card after the trade stays in the target's roster.": "Ang mga napiling listing ay inaalis sa market, ibinibigay sa target account sa pamamagitan ng trade at doon ginagawang card (Make). Kung may parehong manlalaro ang target, ginagamit ang paraang \"already own\" at bumabalik ang sarili nitong kopya. Babayaran ng target ang presyo ng manlalaro sa TK (patakaran ng trade). Kapag nabigo ang trade, ililista muli ang manlalaro sa nagbebenta sa dating presyo; ang manlalarong hindi magawang card pagkatapos ng trade ay mananatili sa roster ng target.",
+ "Making the card": "Ginagawang card",
+ "Made a card": "Ginawang card"
 }
