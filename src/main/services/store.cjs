@@ -65,6 +65,7 @@ class AppStore {
       playersData: path.join(baseDir, 'players-data.json'),
       draftData: path.join(baseDir, 'draft.json'),
       pvpReport: path.join(baseDir, 'pvp-report.json'),
+      listingMoveReport: path.join(baseDir, 'listing-move.json'),
       goUpReport: path.join(baseDir, 'goup-report.json'),
       quizBank: path.join(baseDir, 'quiz-bank.json'),
       quizReport: path.join(baseDir, 'quiz-report.json'),
@@ -261,6 +262,8 @@ class AppStore {
   saveBuyData(v) { this._saveDeferred('buyData', v); }
   getPvpReport() { return this._get('pvpReport', null); }
   savePvpReport(v) { this._save('pvpReport', v); }
+  getListingMoveReport() { return this._get('listingMoveReport', null); }
+  saveListingMoveReport(v) { this._save('listingMoveReport', v); }
   getGoUpReport() { return this._get('goUpReport', null); }
   saveGoUpReport(v) { this._save('goUpReport', v); }
   getQuizBank() { return this._get('quizBank', null); }

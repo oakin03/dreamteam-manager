@@ -1580,7 +1580,7 @@ function initServices() {
   { const works = autoTrade.worksWith?.bind(autoTrade); if (works) autoTrade.worksWith = id => works(id) || [...autoTradeExtra.values()].some(e => e.worksWith?.(id) && e.isRunning?.()); }
   market = new MarketService({ store, activity, accountProfile, sessions: gameSessions, onChanged: emitState, isBusy: id => Boolean(hunter?.usesAccount?.(id)) || Boolean(listingMove?.usesAccount?.(id)) });
   // Pazar · move picked listings to an account and list them there at the same price (user 2026-12-17)
-  listingMove = new ListingMove({ store, activity, sessions: gameSessions, onChanged: emitState, rowsOf: ids => ids.map(id => market.relist?.rows?.[id]).filter(Boolean), afterRun: ids => { market.loadRelist?.(ids)?.catch?.(() => {}); }, pauseAccounts: ids => pauseTasksFor(ids, 'Listing move', 'lm') }); // @strip(match)
+  listingMove = new ListingMove({ store, activity, sessions: gameSessions, onChanged: emitState, rowsOf: ids => ids.map(id => market.relist?.rows?.[id]).filter(Boolean), allRows: () => Object.values(market.relist?.rows || {}), afterRun: ids => { market.loadRelist?.(ids)?.catch?.(() => {}); }, pauseAccounts: ids => pauseTasksFor(ids, 'Listing move', 'lm') }); // @strip(match)
   // its own accounts never in Auto Trade at the same time (and the other way round)
   cardFactory = new CardFactoryMulti({ store, activity, sessions: gameSessions, createSocket: undefined, friendNet, gameHealth, onChanged: emitState,
     roomDetails: () => autoTrade?.roomDetails?.() || null,
@@ -2101,6 +2101,9 @@ function registerIpc() {
   ipcMain.handle('market:relist', async (_event, items, options) => market.relistPlayers(items, options || {}));
   ipcMain.handle('market:move', async (_event, { ticketIds, targetId, mode } = {}) => { if (market.job) throw new Error('Another Market operation is running. Wait for it or press Stop.'); return listingMove.start({ ticketIds, targetId, mode: ['auto', 'manual', 'cards'].includes(mode) ? mode : 'auto' }); }); // @strip(match)
   ipcMain.handle('market:move-stop', async () => { listingMove.stop(); return true; }); // @strip(match)
+  ipcMain.handle('market:move-pause', async () => listingMove.pause()); // @strip(match)
+  ipcMain.handle('market:move-resume', async () => listingMove.resume()); // @strip(match)
+  ipcMain.handle('market:move-retry', async () => { if (market.job) throw new Error('Another Market operation is running. Wait for it or press Stop.'); return listingMove.retry(); }); // @strip(match)
   ipcMain.handle('market:clear-relist', async () => { market.clearRelist(); return true; });
   ipcMain.handle('market:remove', async (_event, ticketIds, options) => market.removePlayers(ticketIds, options || {}));
   ipcMain.handle('market:stop', async () => market.stop());

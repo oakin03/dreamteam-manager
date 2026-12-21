@@ -37,20 +37,83 @@ const TRADE_MAX = 5;
 const ROSTER_MAX = 11;
 const TRADE_TRIES = 2;
 const WAIT_TRIES = 4; // "Please wait N seconds" answers waited out per call
+const DONE = new Set(['moved', 'given', 'carded', 'same']);
+// a batch whose every player failed with one of these lost its connection before anything was
+// taken off the market (2026-12-21: the target borrowed another service's socket, that service
+// stopped and closed it, every later batch failed with "No reply to getTeamOptimized")
+const CONN_ERR = /^(No reply to |Game socket disconnected|Signed in elsewhere)/;
+const CONN_PAUSE = 3; // batches in a row lost that way → the run pauses
+const alive = c => { const g = c?.conn; return Boolean(g && !g.closed && !g.kicked && g.socket?.connected !== false); };
+const salaryOf = r => Number(r?.base) || Number(r?.salary) || 0;
 
 class ListingMove {
-  constructor({ store, activity, sessions, createSocket, onChanged, rowsOf, afterRun = null, pauseAccounts = null, now = () => Date.now() }) {
-    Object.assign(this, { store, activity, sessions, createSocket, rowsOf, afterRun, pauseAccounts, now });
+  constructor({ store, activity, sessions, createSocket, onChanged, rowsOf, allRows = null, afterRun = null, pauseAccounts = null, now = () => Date.now() }) {
+    Object.assign(this, { store, activity, sessions, createSocket, rowsOf, allRows, afterRun, pauseAccounts, now });
     this.onChanged = onChanged || (() => {});
     this.run = null;
     this.controller = null;
-    this.lastReport = null;
+    // the last run is kept on disk, so "continue" works after a restart too
+    this.lastReport = store.getListingMoveReport?.() || null;
     this.busy = new Set();
+    this.paused = false;
+    this._wake = null;
   }
 
-  snapshot() { return { running: Boolean(this.controller), run: this.run, lastReport: this.lastReport }; }
+  snapshot() { return { running: Boolean(this.controller), paused: this.paused, run: this.run, lastReport: this.lastReport, left: this.controller ? 0 : this._left().length }; }
   usesAccount(id) { return this.busy.has(id); }
-  stop() { this.controller?.abort(); }
+  stop() { this.controller?.abort(); this._wakeUp(); }
+
+  // Pause / resume (user 2026-12-21): the trade being made is finished, then the run waits
+  pause(reason = 'user') {
+    if (!this.controller || this.paused) return this.snapshot();
+    this.paused = true;
+    if (reason === 'user') this._log('info', 'paused', {}, 'Listing move paused', this.run?.targetId);
+    this.onChanged();
+    return this.snapshot();
+  }
+  resume() {
+    if (!this.paused) return this.snapshot();
+    this.paused = false;
+    this._log('info', 'resumed', {}, 'Listing move resumed', this.run?.targetId);
+    this._wakeUp();
+    this.onChanged();
+    return this.snapshot();
+  }
+  _wakeUp() { const w = this._wake; this._wake = null; w?.(); }
+  async _hold(signal) {
+    while (this.paused && !signal.aborted) await new Promise(resolve => { this._wake = resolve; });
+  }
+
+  // what the last run did not finish (stopped, failed, listed again on the seller)
+  _left() { return (this.lastReport?.items || []).filter(i => !DONE.has(i.status)); }
+
+  // Continue the last run with the SAME listings (user 2026-12-21: "the same players, the same
+  // salary version"): a listing still on the market by its ticket, same seller, player and salary;
+  // a player listed again on the seller (new ticket) by seller + player + salary + price, each
+  // listing once. One that is in a roster now (not on the market) is left out and counted.
+  async retry() {
+    if (this.controller) throw new Error('A listing move is already running.');
+    const rep = this.lastReport;
+    const left = this._left();
+    if (!rep || !left.length) throw new Error('Nothing left to continue.');
+    const ok = r => r && ['LISTED', 'EXPIRED'].includes(r.status);
+    const byTicket = new Map((this.rowsOf(left.map(i => i.ticketId)) || []).filter(Boolean).map(r => [r.ticketId, r]));
+    const all = (this.allRows?.() || []).filter(ok);
+    const used = new Set();
+    const ids = [];
+    let gone = 0;
+    for (const it of left) {
+      const same = r => ok(r) && r.accountId === it.sourceId && r.playerId === it.playerId && salaryOf(r) === it.salary && !used.has(r.ticketId);
+      let row = byTicket.get(it.ticketId);
+      if (!same(row)) row = all.find(r => same(r) && r.price === it.price && r.currency === it.currency) || null;
+      if (!row) { gone++; continue; }
+      used.add(row.ticketId);
+      ids.push(row.ticketId);
+    }
+    if (!ids.length) throw new Error('None of the players left is on the market any more.');
+    this._log('info', 'retry', { n: ids.length, gone }, `Continuing the last listing move · ${ids.length} player(s)${gone ? ` · ${gone} not on the market any more (in a roster)` : ''}`, rep.targetId);
+    return this.start({ ticketIds: ids, targetId: rep.targetId, mode: rep.mode });
+  }
   _name(id) { return this.store.getAccounts().find(a => a.id === id)?.name || id; }
   _account(id) { return this.store.getAccounts().find(a => a.id === id); }
   _log(level, code, params, message, accountId = null) {
@@ -75,6 +138,7 @@ class ListingMove {
     if (!rows.length) throw new Error('Pick at least one listing.');
     const items = rows.map(r => ({ ticketId: r.ticketId, playerId: r.playerId, name: r.name, sourceId: r.accountId, source: this._name(r.accountId), price: r.price, currency: r.currency, salary: Number(r.base) || Number(r.salary) || 0, status: r.accountId === targetId ? 'same' : 'queued', error: null }));
     this.controller = new AbortController();
+    this.paused = false;
     const manual = mode === 'manual';
     const cards = mode === 'cards';
     this.run = { startedAt: new Date(this.now()).toISOString(), targetId, target: target.name, mode: manual ? 'manual' : cards ? 'cards' : 'auto', room: null, items };
@@ -104,6 +168,7 @@ class ListingMove {
         const bySeller = new Map();
         for (const it of todo) { if (!bySeller.has(it.sourceId)) bySeller.set(it.sourceId, []); bySeller.get(it.sourceId).push(it); }
         for (const [sourceId, list] of bySeller) {
+          await this._hold(signal);
           if (signal.aborted) break;
           let src = null;
           const back = await pauseSeller(sourceId);
@@ -120,18 +185,47 @@ class ListingMove {
       tgt = await this._conn(targetId, signal);
       const bySource = new Map();
       for (const it of todo) { if (!bySource.has(it.sourceId)) bySource.set(it.sourceId, []); bySource.get(it.sourceId).push(it); }
+      let lost = 0; // batches in a row that lost their connection
       for (const [sourceId, list] of bySource) {
+        await this._hold(signal);
         if (signal.aborted) break;
         let src = null;
         const back = await pauseSeller(sourceId);
         try {
           src = await this._conn(sourceId, signal);
           for (const batch of this._batches(list)) {
+            await this._hold(signal);
             if (signal.aborted) break;
-            await this._batch(batch, src, tgt, signal).catch(error => {
-              if (error?.name === 'AbortError') throw error;
-              for (const it of batch) if (['queued', 'taking', 'trading'].includes(it.status)) this._item(it, { status: 'failed', error: error.message });
-            });
+            for (let attempt = 1; ; attempt++) {
+              // a dead connection (closed by the service it was borrowed from, kicked) is opened again
+              if (!alive(tgt)) { try { tgt.close(); } catch {} tgt = await this._conn(targetId, signal); }
+              if (!alive(src)) { try { src.close(); } catch {} src = await this._conn(sourceId, signal); }
+              await this._batch(batch, src, tgt, signal).catch(error => {
+                if (error?.name === 'AbortError') throw error;
+                for (const it of batch) if (['queued', 'taking', 'trading'].includes(it.status)) this._item(it, { status: 'failed', error: error.message });
+              });
+              const cut = batch.every(it => it.status === 'failed' && CONN_ERR.test(String(it.error || '')));
+              if (!cut) { lost = 0; break; }
+              // nothing was taken off the market: the players go back in the queue, both sides
+              // connect again, the batch is tried once more
+              batch.forEach(it => this._item(it, { status: 'queued', error: null }));
+              try { tgt.close(); } catch {}
+              try { src.close(); } catch {}
+              tgt = await this._conn(targetId, signal);
+              src = await this._conn(sourceId, signal);
+              if (attempt < 2) continue;
+              if (++lost >= CONN_PAUSE) {
+                lost = 0;
+                this._log('warning', 'connPaused', { n: CONN_PAUSE }, `The game did not answer ${CONN_PAUSE} times in a row · listing move paused · press Continue`, targetId);
+                this.pause('conn');
+                await this._hold(signal);
+                if (signal.aborted) break;
+                attempt = 0;
+                continue;
+              }
+              batch.forEach(it => this._item(it, { status: 'failed', error: 'The game did not answer (connection lost) · left on the market' }));
+              break;
+            }
           }
         } catch (error) {
           if (error?.name === 'AbortError') break;
@@ -142,12 +236,15 @@ class ListingMove {
       if (error?.name !== 'AbortError') for (const it of todo) if (it.status === 'queued') this._item(it, { status: 'failed', error: error.message });
     } finally {
       tgt?.close();
+      this.paused = false;
+      this._wake = null;
       for (const it of todo) if (it.status === 'queued') it.status = 'stopped';
       await resume?.().catch(() => {});
       ids.forEach(id => this.busy.delete(id));
       const moved = items.filter(i => ['moved', 'given', 'carded'].includes(i.status)).length;
       const failed = items.filter(i => ['failed', 'restored'].includes(i.status));
       this.lastReport = { ...this.run, finishedAt: new Date(this.now()).toISOString() };
+      try { this.store.saveListingMoveReport?.(this.lastReport); } catch {}
       this._log(failed.length ? 'warning' : 'success', 'done', { moved, total: items.length, failed: failed.length ? ` · ${failed.length} failed` : '', target: this.run.target },
         `Listing move finished · ${moved}/${items.length} moved to ${this.run.target}${failed.length ? ` · ${failed.length} failed (${failed.slice(0, 5).map(i => `${i.name}: ${i.error}`).join(' · ')})` : ''}`, targetId);
       this.run = null;

@@ -158,3 +158,50 @@ test('listing move: "Please wait N seconds" when taking a listing back is waited
   assert.equal(it2.status, 'failed');
   assert.equal(m, 1);
 });
+
+test('listing move: "continue the rest" takes exactly the same listings (seller, player, salary); a player no longer listed is skipped', async () => {
+  const { lm, logs } = setup();
+  lm.run = null;
+  const it = (t, p, salary, status) => ({ ...item(), ticketId: t, playerId: p, salary, status });
+  lm.lastReport = { targetId: 'T', target: 'Target', mode: 'cards', items: [it('t1', 'p1', 2350, 'carded'), it('t2', 'p2', 1000, 'stopped'), it('t3', 'p3', 1200, 'failed'), it('t4', 'p4', 900, 'restored'), it('t5', 'p5', 800, 'failed')] };
+  const row = (ticketId, playerId, salary, extra = {}) => ({ ticketId, playerId, accountId: 'S', base: salary, salary, price: 700, currency: 'TIX', status: 'LISTED', ...extra });
+  const market = [row('t2', 'p2', 1000), row('t3', 'p3', 1200), row('n4', 'p4', 950), row('n4b', 'p4', 900), row('x5', 'p5', 800, { accountId: 'Other' })];
+  lm.rowsOf = ids => market.filter(r => ids.includes(r.ticketId));
+  lm.allRows = () => market;
+  let started = null;
+  lm.start = async a => { started = a; return {}; };
+  assert.equal(lm._left().length, 4);
+  await lm.retry();
+  assert.deepEqual(started, { ticketIds: ['t2', 't3', 'n4b'], targetId: 'T', mode: 'cards' });
+  assert.ok(logs.some(l => l.code === 'lm.retry' && l.params.gone === 1));
+});
+
+test('listing move: pause holds the run between trades, continue lets it go on', async () => {
+  const { lm } = setup();
+  lm.controller = new AbortController();
+  lm.pause();
+  let through = false;
+  const held = lm._hold(lm.controller.signal).then(() => { through = true; });
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(through, false);
+  assert.equal(lm.snapshot().paused, true);
+  lm.resume();
+  await held;
+  assert.equal(through, true);
+});
+
+test('listing move: a batch that lost the target connection goes back in the queue and is tried again on a new connection', async () => {
+  const { lm } = setup();
+  lm.store.getAccountProfile = () => ({ accounts: {} });
+  lm.pauseAccounts = null;
+  const deadT = { userId: 'uT', conn: { closed: true }, close() {} };
+  const conns = [];
+  lm._conn = async id => { const c = id === 'T' && !conns.some(x => x === 'T') ? deadT : { userId: 'u' + id, conn: { closed: false }, close() {} }; conns.push(id); return c; };
+  let n = 0;
+  lm._batch = async list => { n++; if (n === 1) { list.forEach(i => { i.status = 'failed'; i.error = 'No reply to getTeamOptimized.'; }); return; } list.forEach(i => { i.status = 'carded'; i.error = null; }); };
+  lm.run = { targetId: 'T', target: 'Target', mode: 'cards', items: [item()] };
+  lm.controller = new AbortController();
+  await lm._go(lm.controller.signal);
+  assert.equal(n, 2);
+  assert.equal(lm.lastReport.items[0].status, 'carded');
+});
