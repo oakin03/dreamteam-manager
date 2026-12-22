@@ -37,16 +37,27 @@ async function httpLogin(email, password, { fetchImpl = (...a) => fetch(...a), s
   keep(r);
   const csrfToken = (await r.json())?.csrfToken;
   if (!csrfToken) throw new Error('sign in: no csrf token');
-  const token = await turnstileToken(limit(tokenWaitMs), tokenRoute);
-  sig = limit(timeoutMs);
-  r = await fetchImpl(`${GAME}/api/auth/callback/credentials`, {
+  // The game took Cloudflare off its login page (update 2026-12-22: the page sends only email +
+  // password). So the sign in goes without a token first; only when the game says "Security check
+  // failed" (Cloudflare back) is a token fetched and the sign in sent again with it.
+  const post = token => fetchImpl(`${GAME}/api/auth/callback/credentials`, {
     method: 'POST', redirect: 'manual', signal: sig,
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', cookie: cookie() },
-    body: new URLSearchParams({ email, password, redirect: 'false', callbackUrl: '/main', csrfToken, json: 'true', turnstileToken: token || '' }).toString()
+    body: new URLSearchParams({ email, password, redirect: 'false', callbackUrl: '/main', csrfToken, json: 'true', ...(token ? { turnstileToken: token } : {}) }).toString()
   });
+  let token = '';
+  r = await post('');
   busy(r, 'callback');
   keep(r);
-  const answer = await r.json?.().catch(() => null);
+  let answer = await r.json?.().catch(() => null);
+  if (securityRefused(answer) && tokenSource) {
+    token = await turnstileToken(limit(tokenWaitMs), tokenRoute);
+    sig = limit(timeoutMs);
+    r = await post(token);
+    busy(r, 'callback');
+    keep(r);
+    answer = await r.json?.().catch(() => null);
+  }
   if (securityRefused(answer)) {
     // an old / used token is not a refusal of the account: with a token source the caller tries
     // again over HTTP with a new token; without one the browser login is the only way

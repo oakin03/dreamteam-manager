@@ -1,5 +1,5 @@
 const { GameSocket } = require('./game-socket.cjs');
-const { turnstileToken } = require('./http-login.cjs');
+const { turnstileToken, securityRefused } = require('./http-login.cjs');
 const { lineupFix, rosterRows } = require('./injury-guard.cjs');
 
 // Bulk account creation (user 2026-10-31): "Hesap oluştur" asks a prefix, a count and one
@@ -181,13 +181,19 @@ class SignupService {
     keep(r);
     const csrfToken = (await r.json())?.csrfToken;
     if (!csrfToken) throw new Error('sign in: no csrf token');
-    const turnstile = await turnstileToken(signal); // Cloudflare check on the login (2026-12-14)
-    r = await this.fetch(`${GAME}/api/auth/callback/credentials`, {
+    // Cloudflare was taken off the login (2026-12-22): without a token first, with one only when
+    // the game says "Security check failed"
+    const post = turnstile => this.fetch(`${GAME}/api/auth/callback/credentials`, {
       method: 'POST', redirect: 'manual', signal,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', cookie: cookie() },
-      body: new URLSearchParams({ email, password, redirect: 'false', callbackUrl: '/main', csrfToken, json: 'true', turnstileToken: turnstile || '' }).toString()
+      body: new URLSearchParams({ email, password, redirect: 'false', callbackUrl: '/main', csrfToken, json: 'true', ...(turnstile ? { turnstileToken: turnstile } : {}) }).toString()
     });
+    r = await post('');
     keep(r);
+    if (securityRefused(await (r.clone ? r.clone().json() : Promise.resolve(null)).catch(() => null))) {
+      r = await post(await turnstileToken(signal));
+      keep(r);
+    }
     r = await this.fetch(`${GAME}/api/auth/session`, { headers: { cookie: cookie() }, signal });
     const session = await r.json().catch(() => null);
     const userId = session?.user?.id;

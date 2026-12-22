@@ -19,7 +19,29 @@ const AUTH = /auth|user id is required|not authenticated|unauthor|register/i;
 // useInventoryItem; the answer carries the new player ({success, message, player}).
 // + the Base Salary player cards (user 2026-11-19): live name 'Base A Salary Card'; the client also
 // says 'Base Salary S Player Card'. They open with the same useInventoryItem and give a player.
-const isCard = name => { const n = String(name || ''); return /card/i.test(n) && (/random/i.test(n) || /base\s*[as]\+?\s*salary|base\s*salary\s*[as]\b/i.test(n)); };
+// Gift boxes (game update 2026-12-22): card packs ("Random X Card Pack - 1 Star", item ids
+// cardpack_{any|s|x}_{1..5}: 5 random Star Cards of that level) and the Xmas ranking boxes
+// (giftbox_xmas2026_*: a +12 equipment set). The bag's Use opens them with the same
+// useInventoryItem; the answer carries giftRewards [{type ITEM|TICKET|AUTOPK_TICKET|FUNDS, amount,
+// quantity, level, item{name}, pool STAR_CARD_X|S|ANY}]. giftBox:list {} -> giftBox:listResult
+// {success, gifts{itemId: rewards}} tells what is inside (no sign-in). They are not Random player
+// cards, so they never go to the Random Card tab.
+const isGift = (name, itemId = '') => /^(cardpack_|giftbox_)/i.test(String(itemId || '')) || /card\s*pack|gift\s*box/i.test(String(name || ''));
+const isCard = name => { const n = String(name || ''); return !isGift(n) && /card/i.test(n) && (/random/i.test(n) || /base\s*[as]\+?\s*salary|base\s*salary\s*[as]\b/i.test(n)); };
+const POOL = { STAR_CARD_X: 'Random X Star Card', STAR_CARD_S: 'Random S-tier Star Card', STAR_CARD_ANY: 'Random Star Card' };
+const GEAR = ['HEADBAND', 'JERSEY', 'SLEEVES', 'PANTS', 'SHOES'];
+// one reward as "name" + count, as the game's own box shows it
+function giftReward(r) {
+  const amount = r?.type === 'ITEM' ? Number(r.quantity) || 1 : Number(r?.amount) || 0;
+  let name;
+  if (r?.type === 'TICKET') name = 'Tickets';
+  else if (r?.type === 'AUTOPK_TICKET') name = 'Auto-PK Tickets';
+  else if (r?.type === 'FUNDS') name = 'TK';
+  else if (r?.pool) name = `${POOL[r.pool] || 'Random Star Card'}${r.level ? ` ${r.level}★` : ''}`;
+  else name = `${r?.item?.name || 'Item'}${GEAR.includes(r?.item?.type) && r.level > 0 ? ` +${r.level}` : ''}`;
+  return { name, amount };
+}
+const giftText = rewards => (rewards || []).map(r => { const g = giftReward(r); return `${g.name} ×${g.amount}${r?.chance != null && r.chance < 100 ? ` (%${r.chance})` : ''}`; }).join(', ');
 // The game allows one use about every 2 s ("Please wait 2 seconds before trying again.", user
 // 2026-11-20): keep the gap above it and, when it still says wait, wait that long and send again.
 const OPEN_GAP_MS = 2300;
@@ -65,6 +87,8 @@ class BagService {
     Object.assign(this, { store, activity, sessions, createSocket, gameHealth, now, parallel, onCardPlayers });
     this.opening = {}; // accountId -> { running, done, total, error }
     this.exchanging = {}; // accountId -> { running, done, total, error, gained } (Funds Exchange)
+    this.gifting = {}; // accountId -> { running, done, total, error, got: { reward name: count } } (gift boxes)
+    this.giftInside = {}; // gift box itemId -> what is inside, as text (giftBox:list)
     this.onChanged = onChanged || (() => {});
     this.bags = {};      // accountId -> { items: [{ inventoryId, itemId, name, days, quantity }], readAt, error }
     this.busy = new Set();
@@ -87,7 +111,7 @@ class BagService {
     const now = this.now();
     const boosts = {};
     for (const [id, b] of Object.entries(this._boosts())) if (b?.endsAt && Date.parse(b.endsAt) > now) boosts[id] = b;
-    return { bags: JSON.parse(JSON.stringify(this.bags)), boosts, busy: [...this.busy], reading: this.reading, opening: JSON.parse(JSON.stringify(this.opening)), exchanging: JSON.parse(JSON.stringify(this.exchanging)) };
+    return { bags: JSON.parse(JSON.stringify(this.bags)), boosts, busy: [...this.busy], reading: this.reading, opening: JSON.parse(JSON.stringify(this.opening)), exchanging: JSON.parse(JSON.stringify(this.exchanging)), gifting: JSON.parse(JSON.stringify(this.gifting)), giftInside: { ...this.giftInside } };
   }
 
   // Every account's X2 EXP props, a few connections at a time, no sign-in.
@@ -97,6 +121,7 @@ class BagService {
     this.reading = true;
     this.onChanged();
     try {
+      this._readGiftInside().catch(() => {});
       await eachWithSocket(ids, () => GameSocket.open({ createSocket: this.createSocket }), (gs, id) => this._readOne(gs, id), {
         limit: this.parallel,
         onError: (id, error) => { this.bags[id] = { ...(this.bags[id] || {}), error: error.message, readAt: new Date(this.now()).toISOString() }; }
@@ -117,7 +142,22 @@ class BagService {
       .map(x => ({ inventoryId: x.id, itemId: x.itemId || x.item?.id, name: x.item.name, quantity: Number(x.quantity) || 0 }));
     const funds = list.filter(x => isFunds(x?.item?.name) && Number(x.quantity) > 0)
       .map(x => ({ inventoryId: x.id, itemId: x.itemId || x.item?.id, name: x.item.name, quantity: Number(x.quantity) || 0 }));
-    this.bags[id] = { items, cards, funds, readAt: new Date(this.now()).toISOString(), error: null };
+    const gifts = list.filter(x => isGift(x?.item?.name, x?.itemId || x?.item?.id) && Number(x.quantity) > 0)
+      .map(x => ({ inventoryId: x.id, itemId: x.itemId || x.item?.id, name: x.item?.name || x.itemId, quantity: Number(x.quantity) || 0 }));
+    this.bags[id] = { items, cards, funds, gifts, readAt: new Date(this.now()).toISOString(), error: null };
+  }
+
+  // What every gift box holds (one anonymous call, shown on the Gift boxes tab).
+  async _readGiftInside() {
+    const gs = await GameSocket.open({ createSocket: this.createSocket });
+    try {
+      const d = await gs.call('giftBox:list', {}, 'giftBox:listResult', { timeoutMs: READ_TIMEOUT_MS });
+      if (!d?.success || !d.gifts) return;
+      const out = {};
+      for (const [itemId, rewards] of Object.entries(d.gifts)) out[itemId] = giftText(rewards);
+      this.giftInside = out;
+      this.onChanged();
+    } finally { try { gs.close(); } catch {} }
   }
 
   // A connection that may write: another service's registered one when live, else the cookie;
@@ -337,13 +377,42 @@ class BagService {
   // Uses the Funds Exchange items on every chosen account at once (user 2026-12-11). itemIds: the
   // kinds to use (all when empty); count: at most this many per account (all when empty). One
   // summary line at the end (items, accounts, TK); a refused account stops, the others go on.
+  // Opens the gift boxes (card packs, Xmas boxes) on every chosen account at once (game update
+  // 2026-12-22), like Funds Exchange: kinds to open (all when empty), at most `count` per account.
+  // One summary line at the end with what came out (summed over the accounts).
+  async useGifts({ accountIds, itemIds = [], count = null } = {}) {
+    const out = {};
+    const ids = [...new Set(accountIds || [])].filter(id => this._account(id));
+    if (!ids.length) return { results: out, ...this.snapshot() };
+    const max = Number(count) > 0 ? Number(count) : Infinity;
+    await eachAtOnce(ids, async id => {
+      try { out[id] = await this._kindOne(id, 'gifts', itemIds || [], max); }
+      catch (error) {
+        out[id] = { ok: false, error: error.message, used: 0 };
+        this.gifting[id] = { ...(this.gifting[id] || {}), running: false, error: error.message };
+        this._log(id, 'error', 'giftsFailed', { error: error.message }, `Gift box could not be opened: ${error.message}`);
+        this.onChanged();
+      }
+    }, this.parallel);
+    const res = Object.values(out);
+    const used = res.reduce((n, r) => n + (r.used || 0), 0);
+    const got = {};
+    for (const r of res) for (const [k, v] of Object.entries(r.got || {})) got[k] = (got[k] || 0) + v;
+    const gotText = Object.entries(got).map(([k, v]) => `${k} ×${v}`).join(', ');
+    const accs = res.filter(r => r.used > 0).length;
+    const stopped = res.filter(r => r.error).length;
+    this._log(null, stopped && !used ? 'warning' : 'success', stopped ? 'giftsDoneStopped' : 'giftsDone', { used, accounts: accs, got: gotText || '—', stopped },
+      `Gift boxes: ${used} opened on ${accs} account(s) · ${gotText || '—'}${stopped ? ` · ${stopped} account(s) stopped` : ''}`);
+    return { results: out, used, got, ...this.snapshot() };
+  }
+
   async useFunds({ accountIds, itemIds = [], count = null } = {}) {
     const out = {};
     const ids = [...new Set(accountIds || [])].filter(id => this._account(id));
     if (!ids.length) return { results: out, ...this.snapshot() };
     const max = Number(count) > 0 ? Number(count) : Infinity;
     await eachAtOnce(ids, async id => {
-      try { out[id] = await this._fundsOne(id, itemIds || [], max); }
+      try { out[id] = await this._kindOne(id, 'funds', itemIds || [], max); }
       catch (error) {
         out[id] = { ok: false, error: error.message, used: 0 };
         this.exchanging[id] = { ...(this.exchanging[id] || {}), running: false, error: error.message };
@@ -361,8 +430,12 @@ class BagService {
     return { results: out, used, gained, ...this.snapshot() };
   }
 
-  async _fundsOne(id, kinds, max) {
+  // Uses the items of one bag list ('funds' = Funds Exchange: the TK gained is read before / after;
+  // 'gifts' = gift boxes: what each one gave is counted from the answer's giftRewards).
+  async _kindOne(id, key, kinds, max) {
     const account = this._account(id);
+    const gifts = key === 'gifts';
+    const state = gifts ? this.gifting : this.exchanging;
     if (this.busy.has(id)) throw new Error('This account is busy, try again in a moment.');
     this.busy.add(id); this.onChanged();
     let c = null;
@@ -370,34 +443,39 @@ class BagService {
     try {
       const anon = await GameSocket.open({ createSocket: this.createSocket });
       try { await this._readOne(anon, id); } finally { try { anon.close(); } catch {} }
-      const items = (this.bags[id]?.funds || []).filter(x => !kinds.length || kinds.includes(x.itemId));
+      const items = (this.bags[id]?.[key] || []).filter(x => !kinds.length || kinds.includes(x.itemId));
       const queue = [];
       for (const it of items) for (let i = 0; i < it.quantity && queue.length < max; i++) queue.push(it);
-      if (!queue.length) return { ok: true, used: 0, total: 0, gained: 0, error: null };
-      this.exchanging[id] = { running: true, done: 0, total: queue.length, error: null, gained: 0, at: new Date(this.now()).toISOString() };
+      if (!queue.length) return { ok: true, used: 0, total: 0, gained: 0, got: {}, error: null };
+      state[id] = { running: true, done: 0, total: queue.length, error: null, gained: 0, got: {}, at: new Date(this.now()).toISOString() };
       this.onChanged();
       const userId = this._userId(id);
-      const before = await this._funds(userId).catch(() => null);
+      const before = gifts ? null : await this._funds(userId).catch(() => null);
       c = await this._conn(account);
       let error = null;
+      const got = {};
       for (const item of queue) {
         const r = await this._useItem(c, item);
         if (!r?.success) { error = r?.message || r?.error || 'The game refused it.'; break; }
         used++;
-        this.exchanging[id] = { ...this.exchanging[id], done: used };
+        if (gifts) for (const g of (Array.isArray(r.giftRewards) ? r.giftRewards : []).map(giftReward)) got[g.name] = (got[g.name] || 0) + g.amount;
+        state[id] = { ...state[id], done: used, got: { ...got } };
         this.onChanged();
         if (used < queue.length) await new Promise(res => setTimeout(res, OPEN_GAP_MS));
       }
-      const after = used ? await this._funds(userId).catch(() => null) : before;
+      const after = !gifts && used ? await this._funds(userId).catch(() => null) : before;
       const gained = before != null && after != null ? Math.max(0, after - before) : 0;
-      this.exchanging[id] = { ...this.exchanging[id], running: false, done: used, error, gained };
-      if (error) this._log(id, 'error', 'fundsStopped', { done: used, total: queue.length, error }, `Funds Exchange stopped at ${used}/${queue.length}: ${error}`);
+      state[id] = { ...state[id], running: false, done: used, error, gained, got };
+      if (error) {
+        if (gifts) this._log(id, 'error', 'giftsStopped', { done: used, total: queue.length, error }, `Gift boxes stopped at ${used}/${queue.length}: ${error}`);
+        else this._log(id, 'error', 'fundsStopped', { done: used, total: queue.length, error }, `Funds Exchange stopped at ${used}/${queue.length}: ${error}`);
+      }
       const anon2 = await GameSocket.open({ createSocket: this.createSocket });
       try { await this._readOne(anon2, id); } finally { try { anon2.close(); } catch {} }
-      return { ok: !error || used > 0, used, total: queue.length, gained, error };
+      return { ok: !error || used > 0, used, total: queue.length, gained, got, error };
     } finally {
       if (c?.own) { try { c.gs.close(); } catch {} }
-      if (this.exchanging[id]) this.exchanging[id].running = false;
+      if (state[id]) state[id].running = false;
       this.busy.delete(id); this.onChanged();
     }
   }
@@ -413,4 +491,4 @@ function rosterRow(p, item, now) {
   };
 }
 
-module.exports = { BagService, isXp, isCard, isFunds, daysOf, remainingMs, rosterRow, matchOpened, waitMsOf };
+module.exports = { BagService, isXp, isCard, isFunds, isGift, giftReward, giftText, daysOf, remainingMs, rosterRow, matchOpened, waitMsOf };

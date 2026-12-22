@@ -428,6 +428,7 @@ class BrowserService {
     await button.waitFor({ state: 'visible', timeout: 30000 });
     // Cloudflare Turnstile on the login page (2026-12-14): the game refuses the sign in without its
     // token ("Security check failed"), so the click waits until the widget has filled its hidden field
+    // (taken off the login 2026-12-22: with no widget on the page the wait ends at once)
     const tsOk = await page.waitForFunction(turnstileFilled, null, { timeout: 60000, polling: 500 }).then(h => h.jsonValue()).catch(() => null);
     if (!tsOk) log('warning', 'Cloudflare security check did not finish in 60 s · trying to sign in anyway');
     log('info', 'Signing in…');

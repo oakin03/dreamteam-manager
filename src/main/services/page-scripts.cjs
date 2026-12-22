@@ -141,7 +141,8 @@ async function readSession() {
 
 // the Cloudflare Turnstile widget's token (empty until it has passed)
 function turnstileValue() { return (document.querySelector('input[name="cf-turnstile-response"]') || {}).value || ''; }
-function turnstileFilled() { const field = document.querySelector('input[name="cf-turnstile-response"]'); return Boolean(field && field.value); }
+// no Turnstile on the page (taken off the login 2026-12-22): nothing to wait for
+function turnstileFilled() { const field = document.querySelector('input[name="cf-turnstile-response"]'); if (!field && !window.turnstile && !document.querySelector('script[src*="challenges.cloudflare.com"], iframe[src*="challenges.cloudflare.com"]')) return true; return Boolean(field && field.value); }
 function turnstileReset() { if (window.turnstile) window.turnstile.reset(); }
 function clickElement(el) { el.click(); return true; }
 

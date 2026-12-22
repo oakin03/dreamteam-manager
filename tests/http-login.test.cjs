@@ -83,7 +83,7 @@ test('HTTP sign ins run a limited number at a time and the user\'s jobs go befor
   assert.equal(most, HTTP_CONCURRENCY);
 });
 
-test('Cloudflare: the token is sent; a refused token is tried again with a new one; no source = no token', async () => {
+test('Cloudflare: first without a token; refused -> with a token; a refused token is tried again with a new one; no source = no token', async () => {
   const { setTokenSource, httpLogin: login } = require('../src/main/services/http-login.cjs');
   const seen = [];
   const fetchImpl = async (url, init = {}) => {
@@ -102,7 +102,7 @@ test('Cloudflare: the token is sent; a refused token is tried again with a new o
     setTokenSource(async () => tokens.shift());
     await assert.rejects(login('a', 'pw', { fetchImpl }), e => e.security && e.transient, 'a used token is worth another try');
     assert.equal((await login('a', 'pw', { fetchImpl })).userId, 'u1');
-    assert.deepEqual(seen, ['', 'old', 'good']);
+    assert.deepEqual(seen, [null, null, 'old', null, 'good'], 'first without a token field, then with one');
   } finally { setTokenSource(null); }
 });
 
@@ -206,7 +206,7 @@ test('Cloudflare: the wait for a token does not count toward the sign in time li
   const fetchImpl = async (url, init = {}) => {
     if (init.signal?.aborted) throw new Error('The operation was aborted due to timeout');
     if (url.endsWith('/api/auth/csrf')) return res({ csrfToken: 'tok' });
-    if (url.endsWith('/api/auth/callback/credentials')) return res({ url: '/main' }, ['__Secure-next-auth.session-token=s1; Path=/']);
+    if (url.endsWith('/api/auth/callback/credentials')) return new URLSearchParams(init.body).get('turnstileToken') ? res({ url: '/main' }, ['__Secure-next-auth.session-token=s1; Path=/']) : res({ url: 'https://x/api/auth/error?error=Security%20check%20failed' });
     if (url.endsWith('/api/auth/session')) return res({ user: { id: 'u1' } });
     throw new Error(url);
   };
@@ -215,6 +215,23 @@ test('Cloudflare: the wait for a token does not count toward the sign in time li
     assert.equal((await login('a', 'pw', { fetchImpl, timeoutMs: 50 })).userId, 'u1', 'a token after 150 ms with a 50 ms limit still signs in');
     setTokenSource(signal => new Promise((r, j) => signal.addEventListener('abort', () => j(new Error('token wait over')))));
     await assert.rejects(login('a', 'pw', { fetchImpl, timeoutMs: 50, tokenWaitMs: 80 }), /token wait over/);
+  } finally { setTokenSource(null); }
+});
+
+test('Cloudflare off (2026-12-22): a game that takes the sign in without a token never waits for one', async () => {
+  const { setTokenSource, httpLogin: login } = require('../src/main/services/http-login.cjs');
+  const res = (data, cookies = []) => ({ status: 200, ok: true, headers: { getSetCookie: () => cookies }, json: async () => data });
+  let asked = 0;
+  const fetchImpl = async url => {
+    if (url.endsWith('/api/auth/csrf')) return res({ csrfToken: 'tok' });
+    if (url.endsWith('/api/auth/callback/credentials')) return res({ url: '/main' }, ['__Secure-next-auth.session-token=s1; Path=/']);
+    if (url.endsWith('/api/auth/session')) return res({ user: { id: 'u1' } });
+    throw new Error(url);
+  };
+  try {
+    setTokenSource(() => { asked++; return new Promise(() => {}); });
+    assert.equal((await login('a', 'pw', { fetchImpl })).userId, 'u1');
+    assert.equal(asked, 0, 'no token asked, no Chrome window opened');
   } finally { setTokenSource(null); }
 });
 

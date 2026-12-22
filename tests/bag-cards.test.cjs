@@ -5,7 +5,7 @@ const { isLabor } = require('../src/main/services/labor-service.cjs');
 
 test('Random cards: every A / S kind is a card, X2 EXP and contracts are not', () => {
   for (const n of ['Random A Card', 'Random S Player Card (3D)', 'Random S+ Player Card', 'Random S card', 'Base A Salary Card', 'Base S Salary Card', 'Base Salary S Player Card']) assert.ok(isCard(n), n);
-  for (const n of ['X2 EXP(1DAY)', 'Laborer Contract (Normal)', 'Change X Card', 'Strategy Master Card', 'Change Coach Card', 'Dylan Cardwell', 'Gold Base Salary', 'Call back']) assert.ok(!isCard(n), n);
+  for (const n of ['Random X Card Pack - 1 Star', 'Random S Card Pack - 5 Star', 'X2 EXP(1DAY)', 'Laborer Contract (Normal)', 'Change X Card', 'Strategy Master Card', 'Change Coach Card', 'Dylan Cardwell', 'Gold Base Salary', 'Call back']) assert.ok(!isCard(n), n);
   assert.ok(isXp('X2 EXP(1DAY)'));
 });
 

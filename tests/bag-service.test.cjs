@@ -76,3 +76,39 @@ test('bag / Funds Exchange: every "… Funds Exchange" is counted; Use on select
   assert.equal(sum[0].params.gained, 2000);
   assert.equal(logs.filter(l => /^bg\.funds/.test(l.code)).length, 1, 'no line per item');
 });
+
+test('bag / gift boxes (2026-12-22): card packs are not Random cards; Open on selected opens them, counts what came out, one summary line', async () => {
+  const f = fake();
+  f.st.inv['u-a'].push({ id: 'inv5', itemId: 'cardpack_x_1', quantity: 2, item: { id: 'cardpack_x_1', name: 'Random X Card Pack - 1 Star' } });
+  const base = f.createSocket;
+  f.createSocket = (u, o) => {
+    const s = base(u, o);
+    const em = s.emit;
+    const local = EventEmitter.prototype.emit.bind(s);
+    s.emit = (event, p) => {
+      if (event === 'giftBox:list') { setTimeout(() => local('giftBox:listResult', { success: true, gifts: { cardpack_x_1: [{ type: 'ITEM', quantity: 5, level: 1, chance: 100, pool: 'STAR_CARD_X' }] } }), 1); return true; }
+      if (event === 'useInventoryItem' && p.itemId === 'cardpack_x_1') {
+        const it = f.st.inv[p.userId].find(x => x.id === p.inventoryId);
+        it.quantity -= 1; f.st.used.push(p);
+        setTimeout(() => local('useInventoryItemResult', { success: true, giftRewards: [{ type: 'ITEM', quantity: 5, level: 1, pool: 'STAR_CARD_X' }] }), 1);
+        return true;
+      }
+      return em(event, p);
+    };
+    return s;
+  };
+  const { svc, logs } = service(f);
+  await svc.read();
+  await new Promise(r => setTimeout(r, 20));
+  const snap = svc.snapshot();
+  assert.deepEqual(snap.bags.a.gifts.map(i => [i.itemId, i.quantity]), [['cardpack_x_1', 2]]);
+  assert.equal(snap.bags.a.cards.length, 0, 'a card pack is not a Random player card');
+  assert.match(snap.giftInside.cardpack_x_1, /Random X Star Card 1★ ×5/);
+  const r = await svc.useGifts({ accountIds: ['a'] });
+  assert.equal(r.used, 2);
+  assert.deepEqual(r.got, { 'Random X Star Card 1★': 10 });
+  assert.deepEqual(f.st.used.map(u => u.inventoryId), ['inv5', 'inv5'], 'only the gift boxes');
+  const sum = logs.filter(l => l.code === 'bg.giftsDone');
+  assert.equal(sum.length, 1);
+  assert.equal(sum[0].params.got, 'Random X Star Card 1★ ×10');
+});

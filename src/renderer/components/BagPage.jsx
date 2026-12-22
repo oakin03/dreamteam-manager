@@ -15,7 +15,7 @@ const fill = (s, p = {}) => String(s).replace(/\{(\w+)\}/g, (_, k) => p[k] ?? ''
 
 const TEXT = {
   tr: {
-    title: 'Çanta', subtitle: 'Eşya kullanma · X2 EXP, Random kartlar, Funds Exchange, Laborer Contract, Anestezi', read: 'Çantaları oku', reading: 'Okunuyor…',
+    title: 'Çanta', subtitle: 'Eşya kullanma · X2 EXP, Random kartlar, Funds Exchange, Hediye kutuları, Laborer Contract, Anestezi', read: 'Çantaları oku', reading: 'Okunuyor…',
     tabXp: 'X2 EXP', tabCards: 'Random Card', tabLabor: 'Laborer Contract', tabInjury: 'Anestezi',
     account: 'Hesap', active: 'X2 EXP durumu', none: '—', use: 'Kullan', using: 'Kullanılıyor…', status: 'Süreyi oku',
     useSel: 'Seçilenlere kullan ({n})', selectAll: 'Tümünü seç', clear: 'Seçimi kaldır', notRead: 'Okunmadı',
@@ -47,6 +47,15 @@ const TEXT = {
       'Soldan hesapları seç (grup satırı ya da Tümünü seç ile toplu), "Seçilenlerde kullan" seçili hesapların hepsinde aynı anda kullanır. "Hesap başına en fazla" boşsa seçili çeşitlerin hepsi kullanılır. Bir hesapta eşyalar arasında 2,3 sn beklenir (oyunun kuralı).',
       'Kullanmadan önce ve sonra hesabın TK\'si okunur; "Gelen TK" sütunu farkı gösterir. Oyun reddederse o hesap durur, diğerleri devam eder.',
       'İş bitince Aktivite\'ye tek bir özet satırı düşer (kaç hesapta kaç eşya, toplam TK); hatalar hesap başına yazılır.'
+    ],
+    tabGifts: 'Hediye kutuları', giftsSel: 'Seçilenlerde aç ({n} hesap · {c} kutu)', giftsUsing: 'Açılıyor {done}/{total}', giftsGot: 'Çıkanlar',
+    giftsAsk: '{n} hesapta {c} hediye kutusu açılacak; içindekiler (Star Card, ekipman, bilet, TK) hesaplara geçer. Devam edilsin mi?', giftsYes: 'Evet, aç',
+    giftsOk: '{n} kutu açıldı', giftsFail: '{n} hesapta açılamadı', noGifts: 'Okunan çantalarda hediye kutusu yok.', inside: 'İçinde',
+    howGifts: [
+      'Hediye kutuları 22.12.2026 güncellemesiyle geldi: kart paketleri ("Random X / S / Star Card Pack - 1…5 Star": seçilen seviyede 5 rastgele Star Card) ve Xmas sıralama kutuları (+12 ekipman seti). Dükkânda satılmıyorlar; etkinlik ve ödüllerden gelir.',
+      'Her çeşit ayrı sütunda görünür; sütun başlığının üstüne gelince içinden ne çıktığı yazar. Üstteki kutularla hangi çeşitlerin açılacağını seçersin.',
+      'Soldan hesapları seç, "Seçilenlerde aç" seçili hesapların hepsinde aynı anda açar. "Hesap başına en fazla" boşsa hepsi açılır. Bir hesapta kutular arasında 2,3 sn beklenir. Oyun reddederse o hesap durur, diğerleri devam eder.',
+      '"Çıkanlar" sütunu kutulardan ne geldiğini gösterir; iş bitince Aktivite\'ye tek bir özet satırı düşer.'
     ]
   },
   en: {
@@ -82,6 +91,15 @@ const TEXT = {
       'Tick accounts on the left (in bulk with a group row or Select all); "Use on selected" uses them on all of them at the same time. With "At most per account" empty every item of the chosen kinds is used. On one account the items go 2.3 s apart (the game\'s rule).',
       'The account\'s TK is read before and after; the "TK gained" column shows the difference. When the game refuses, that account stops and the others go on.',
       'When the job ends one summary line goes to Activity (items, accounts, total TK); errors are written per account.'
+    ],
+    tabGifts: 'Gift boxes', giftsSel: 'Open on selected ({n} accounts · {c} boxes)', giftsUsing: 'Opening {done}/{total}', giftsGot: 'Came out',
+    giftsAsk: '{c} gift box(es) will be opened on {n} account(s); what is inside (Star Cards, equipment, tickets, TK) goes to the accounts. Go on?', giftsYes: 'Yes, open',
+    giftsOk: '{n} box(es) opened', giftsFail: 'Could not be opened on {n} account(s)', noGifts: 'No gift box in the bags read.', inside: 'Inside',
+    howGifts: [
+      'Gift boxes came with the 2026-12-22 update: card packs ("Random X / S / Star Card Pack - 1…5 Star": 5 random Star Cards of that level) and the Xmas ranking boxes (a +12 equipment set). They are not sold in the shop; they come from events and rewards.',
+      'Every kind has its own column; hover the column title to see what is inside. The boxes on top choose which kinds are opened.',
+      'Tick accounts on the left; "Open on selected" opens on all of them at the same time. With "At most per account" empty every box is opened. On one account the boxes go 2.3 s apart. When the game refuses, that account stops and the others go on.',
+      'The "Came out" column shows what the boxes gave; when the job ends one summary line goes to Activity.'
     ]
   },
   get fil() { return filOf(this.en); }
@@ -100,14 +118,15 @@ export default function BagPage({ state, t, toast, tab: openTab = null }) {
   const [tab, setTab] = useState(() => { if (openTab) return openTab; try { return localStorage.getItem('bag.tab') || 'xp'; } catch { return 'xp'; } });
   const pickTab = id => { setTab(id); try { localStorage.setItem('bag.tab', id); } catch {} };
   useEffect(() => { if (api.bag && !Object.keys(b.bags || {}).length) api.bag.read().catch(() => {}); }, []);
-  const tabs = [['xp', x.tabXp], ['cards', x.tabCards], ['funds', x.tabFunds], ['labor', x.tabLabor], ['injury', x.tabInjury]];
+  const tabs = [['xp', x.tabXp], ['cards', x.tabCards], ['funds', x.tabFunds], ['gifts', x.tabGifts], ['labor', x.tabLabor], ['injury', x.tabInjury]];
   return <div className="page bag-page">
     <div className="page-title"><div><h1>{x.title}</h1><span className="subtitle">{x.subtitle}</span></div>
       <div className="toolbar"><button className="btn ghost" disabled={b.reading} onClick={() => api.bag.read().catch(e => toast(e.message, 'error'))}>{b.reading ? x.reading : x.read}</button></div></div>
     <div className="market-tabs">{tabs.map(([id, label]) => <button key={id} className={tab === id ? 'active' : ''} onClick={() => pickTab(id)}>{label}</button>)}</div>
     {tab === 'xp' && <XpTab state={state} t={t} toast={toast} x={x} b={b} />}
     {tab === 'cards' && <CardsTab state={state} t={t} toast={toast} x={x} b={b} />}
-    {tab === 'funds' && <FundsTab t={t} state={state} toast={toast} x={x} b={b} />}
+    {tab === 'funds' && <FundsTab key="funds" t={t} state={state} toast={toast} x={x} b={b} />}
+    {tab === 'gifts' && <FundsTab key="gifts" mode="gifts" t={t} state={state} toast={toast} x={x} b={b} />}
     {tab === 'labor' && <LaborTab state={state} t={t} toast={toast} />}
     {tab === 'injury' && <InjuryTab state={state} t={t} toast={toast} />}
   </div>;
@@ -262,23 +281,29 @@ function CardsTab({ state, t, toast, x, b }) {
 
 // Funds Exchange tab (user 2026-12-11): every "… Funds Exchange" kind per account, used on the ticked
 // accounts at once; the TK each account got shows after the use.
-function FundsTab({ state, t, toast, x, b }) {
+// mode 'gifts' (2026-12-22): the same tab for the gift boxes (card packs, Xmas boxes); the last column
+// shows what came out of them.
+function FundsTab({ state, t, toast, x, b, mode = 'funds' }) {
+  const gifts = mode === 'gifts';
+  const key = gifts ? 'gifts' : 'funds';
   const accounts = state.accounts || [];
   const busy = new Set(b.busy || []);
-  const ex = b.exchanging || {};
-  const grp = useGroupedRows('bag-funds');
+  const ex = (gifts ? b.gifting : b.exchanging) || {};
+  const inside = b.giftInside || {};
+  const grp = useGroupedRows(gifts ? 'bag-gifts' : 'bag-funds');
   const [sel, setSel] = useState(() => new Set());
   const [off, setOff] = useState(() => new Set());
   const [max, setMax] = useState('');
   const [ask, setAsk] = useState(null);
   const kinds = useMemo(() => {
     const m = new Map();
-    for (const bag of Object.values(b.bags || {})) for (const it of bag.funds || []) if (!m.has(it.itemId)) m.set(it.itemId, { id: it.itemId, name: it.name });
+    for (const bag of Object.values(b.bags || {})) for (const it of bag[key] || []) if (!m.has(it.itemId)) m.set(it.itemId, { id: it.itemId, name: it.name });
     return [...m.values()].sort((p, q) => p.name.localeCompare(q.name));
-  }, [b.bags]);
+  }, [b.bags, key]);
   const on = kinds.filter(k => !off.has(k.id)).map(k => k.id);
-  const count = (id, kind) => (b.bags?.[id]?.funds || []).filter(i => i.itemId === kind).reduce((n, i) => n + i.quantity, 0);
-  const all = id => (b.bags?.[id]?.funds || []).reduce((n, i) => n + i.quantity, 0);
+  const count = (id, kind) => (b.bags?.[id]?.[key] || []).filter(i => i.itemId === kind).reduce((n, i) => n + i.quantity, 0);
+  const all = id => (b.bags?.[id]?.[key] || []).reduce((n, i) => n + i.quantity, 0);
+  const gotText = o => Object.entries(o?.got || {}).map(([k, v]) => `${k} ×${v}`).join(', ');
   const willUse = id => { const n = on.reduce((s, k) => s + count(id, k), 0); return Number(max) > 0 ? Math.min(n, Number(max)) : n; };
   const allOn = accounts.length > 0 && accounts.every(a => sel.has(a.id));
   const toggle = id => setSel(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -288,27 +313,27 @@ function FundsTab({ state, t, toast, x, b }) {
   const go = async ids => {
     setAsk(null);
     try {
-      const r = await api.bag.useFunds(ids, on, Number(max) > 0 ? Number(max) : null);
+      const r = await (gifts ? api.bag.useGifts : api.bag.useFunds)(ids, on, Number(max) > 0 ? Number(max) : null);
       const bad = Object.values(r?.results || {}).filter(v => !v.ok);
-      if (r?.used) toast(fill(x.fundsOk, { n: r.used, tk: fmt(r.gained) }), 'success');
-      if (bad.length) toast(fill(x.fundsFail, { n: bad.length }) + (bad[0]?.error ? ` · ${bad[0].error}` : ''), 'error');
+      if (r?.used) toast(gifts ? fill(x.giftsOk, { n: r.used }) : fill(x.fundsOk, { n: r.used, tk: fmt(r.gained) }), 'success');
+      if (bad.length) toast(fill(gifts ? x.giftsFail : x.fundsFail, { n: bad.length }) + (bad[0]?.error ? ` · ${bad[0].error}` : ''), 'error');
     } catch (e) { toast(e.message, 'error'); }
   };
   return <>
     {ask && <div className="modal-backdrop" onClick={() => setAsk(null)}><div className="modal" style={{ maxWidth: 480 }} onClick={e => e.stopPropagation()}>
-      <p>{fill(x.fundsAsk, { n: ask.length, c: itemsN(ask) })}</p>
-      <div className="modal-actions"><button className="btn ghost" onClick={() => setAsk(null)}>{x.cancel}</button><button className="btn primary" autoFocus onClick={() => go(ask)}>{x.fundsYes}</button></div>
+      <p>{fill(gifts ? x.giftsAsk : x.fundsAsk, { n: ask.length, c: itemsN(ask) })}</p>
+      <div className="modal-actions"><button className="btn ghost" onClick={() => setAsk(null)}>{x.cancel}</button><button className="btn primary" autoFocus onClick={() => go(ask)}>{gifts ? x.giftsYes : x.fundsYes}</button></div>
     </div></div>}
     <div className="panel pg-bar bag-cards-bar">
       <button className="chip" onClick={() => setSel(allOn ? new Set() : new Set(accounts.map(a => a.id)))}>{allOn ? x.clear : x.selectAll}</button>
       <span className="muted-text">{x.kinds}:</span>
-      {kinds.length ? kinds.map(k => <label key={k.id} className="check-row"><input type="checkbox" checked={!off.has(k.id)} onChange={() => setOff(s => { const n = new Set(s); n.has(k.id) ? n.delete(k.id) : n.add(k.id); return n; })} />{k.name}</label>) : <span className="muted-text">{x.noFunds}</span>}
+      {kinds.length ? kinds.map(k => <label key={k.id} className="check-row" title={inside[k.id] ? `${x.inside}: ${inside[k.id]}` : undefined}><input type="checkbox" checked={!off.has(k.id)} onChange={() => setOff(s => { const n = new Set(s); n.has(k.id) ? n.delete(k.id) : n.add(k.id); return n; })} />{k.name}</label>) : <span className="muted-text">{gifts ? x.noGifts : x.noFunds}</span>}
       <label className="check-row" title={x.perAccHint}>{x.perAcc} <input className="eq-small" type="number" min="1" placeholder={x.all} value={max} onChange={e => setMax(e.target.value)} /></label>
       <span className="sp" />
-      <button className="btn primary" disabled={!picked.length || !on.length} onClick={() => setAsk(picked)}>{fill(x.fundsSel, { n: picked.length, c: itemsN(picked) })}</button>
+      <button className="btn primary" disabled={!picked.length || !on.length} onClick={() => setAsk(picked)}>{fill(gifts ? x.giftsSel : x.fundsSel, { n: picked.length, c: itemsN(picked) })}</button>
     </div>
     <div className="panel table-panel dp-table"><SortTable>
-      <thead><tr><th className="select-col"><input type="checkbox" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(accounts.map(a => a.id)))} aria-label={x.selectAll} /></th><th>{x.account}</th>{kinds.map(k => <th key={k.id}>{k.name}</th>)}<th>{x.total}</th><th>{x.gained}</th><th /></tr></thead>
+      <thead><tr><th className="select-col"><input type="checkbox" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(accounts.map(a => a.id)))} aria-label={x.selectAll} /></th><th>{x.account}</th>{kinds.map(k => <th key={k.id} title={inside[k.id] ? `${x.inside}: ${inside[k.id]}` : undefined}>{k.name}</th>)}<th>{x.total}</th><th>{gifts ? x.giftsGot : x.gained}</th><th /></tr></thead>
       <tbody>{grp(accounts, a => {
         const bag = b.bags?.[a.id];
         const o = ex[a.id];
@@ -317,9 +342,9 @@ function FundsTab({ state, t, toast, x, b }) {
           <td><b>{a.name}</b>{o?.error && !o.running && <small className="bad-text"> · {fill(x.stoppedAt, { error: o.error })}</small>}</td>
           {kinds.map(k => <td key={k.id} className="num">{bag ? count(a.id, k.id) : '—'}</td>)}
           <td className="num">{bag ? all(a.id) : '—'}</td>
-          <td className="num">{o?.gained ? '+' + fmt(o.gained) : '—'}</td>
-          <td className="actions">{o?.running ? <span className="pill warn"><i />{fill(x.fundsUsing, { done: o.done, total: o.total })}</span>
-            : <button className="btn primary small" disabled={busy.has(a.id) || !willUse(a.id) || !on.length} onClick={() => setAsk([a.id])}>{x.use}</button>}</td>
+          {gifts ? <td><small>{gotText(o) || '—'}</small></td> : <td className="num">{o?.gained ? '+' + fmt(o.gained) : '—'}</td>}
+          <td className="actions">{o?.running ? <span className="pill warn"><i />{fill(gifts ? x.giftsUsing : x.fundsUsing, { done: o.done, total: o.total })}</span>
+            : <button className="btn primary small" disabled={busy.has(a.id) || !willUse(a.id) || !on.length} onClick={() => setAsk([a.id])}>{gifts ? x.open : x.use}</button>}</td>
         </tr>;
       }, (g, { open, toggle: tg }) => {
         const gi = g.accounts.map(a => a.id);
@@ -329,10 +354,10 @@ function FundsTab({ state, t, toast, x, b }) {
           <td className="grp-name" onClick={tg}><i className="grp-arrow">{open ? '▾' : '▸'}</i><b>{g.label}</b> <small className="muted-text">{n}/{gi.length}</small></td>
           {kinds.map(k => <td key={k.id} className="num">{gi.reduce((s, id) => s + count(id, k.id), 0)}</td>)}
           <td className="num">{gi.reduce((s, id) => s + all(id), 0)}</td>
-          <td className="num">{(() => { const v = gi.reduce((s, id) => s + (ex[id]?.gained || 0), 0); return v ? '+' + fmt(v) : '—'; })()}</td><td />
+          {gifts ? <td /> : <td className="num">{(() => { const v = gi.reduce((s, id) => s + (ex[id]?.gained || 0), 0); return v ? '+' + fmt(v) : '—'; })()}</td>}<td />
         </tr>;
       })}</tbody>
     </SortTable></div>
-    <details className="panel pvp-how"><summary>{t.lang === 'tr' ? 'Nasıl çalışır?' : 'How does it work?'}</summary><ul>{x.howFunds.map(l => <li key={l}>{l}</li>)}</ul></details>
+    <details className="panel pvp-how"><summary>{t.lang === 'tr' ? 'Nasıl çalışır?' : 'How does it work?'}</summary><ul>{(gifts ? x.howGifts : x.howFunds).map(l => <li key={l}>{l}</li>)}</ul></details>
   </>;
 }

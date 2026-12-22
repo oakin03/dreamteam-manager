@@ -372,7 +372,8 @@ contextBridge.exposeInMainWorld('dreamteam', {
     use: (accountIds, itemId) => ipcRenderer.invoke('bag:use', { accountIds, itemId }),
     status: (accountId) => ipcRenderer.invoke('bag:status', { accountId }),
     openCards: (accountIds, itemIds, count) => ipcRenderer.invoke('bag:open-cards', { accountIds, itemIds, count }),
-    useFunds: (accountIds, itemIds, count) => ipcRenderer.invoke('bag:use-funds', { accountIds, itemIds, count })
+    useFunds: (accountIds, itemIds, count) => ipcRenderer.invoke('bag:use-funds', { accountIds, itemIds, count }),
+    useGifts: (accountIds, itemIds, count) => ipcRenderer.invoke('bag:use-gifts', { accountIds, itemIds, count })
   },
   // @strip-end
   players: {
