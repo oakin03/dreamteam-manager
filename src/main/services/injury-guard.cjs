@@ -452,7 +452,9 @@ class InjuryGuard {
   // starter is replaced, a bench player just leaves).
   async replace(accountIds, action = this.settings().injuredAction, decisions = null) {
     const results = {};
-    if (!this._replacing) this._claimed = new Set();
+    // user 2026-12-22: every Scout is read ONCE at the start of a run and its players are shared
+    // out (claimed) between the accounts; a board / friendship that failed is not tried again
+    if (!this._replacing) { this._claimed = new Set(); this._noFriend = new Set(); this._boardCache = null; }
     this._replacing = (this._replacing || 0) + 1;
     try {
     await eachAtOnce(accountIds || [], async id => {
@@ -539,7 +541,7 @@ class InjuryGuard {
   // connection (acks), and kept for BOARD_TTL_MS for every account of the run.
   async _ourBoards(gs) {
     const c = this._boardCache;
-    if (c && this.now() - c.at < BOARD_TTL_MS) return c.boards;
+    if (c && (this._replacing || this.now() - c.at < BOARD_TTL_MS)) return c.boards;
     if (this._boardLoading) return this._boardLoading;
     this._boardLoading = (async () => {
       const boards = new Map();
@@ -573,7 +575,9 @@ class InjuryGuard {
       const got = await Promise.all(others.slice(k, k + 4).map(u => this.friendNet.board(id, u).then(b => [u, b]).catch(() => [u, null])));
       for (const [u, b2] of got) if (b2) out.push({ owner: u, ownerId: null, agents: b2.freeAgents || [], friend: true, opensAt: b2.opensIn > 0 ? this.now() + b2.opensIn * 1000 : 0 });
     }
-    for (const [u, b2] of ours) if (u !== me) out.push({ owner: u, ownerId: b2.accId, agents: b2.agents, friend: friendIds.has(u), opensAt: b2.cooldownEnds > this.now() + FRIEND_WINDOW_MS ? b2.cooldownEnds - FRIEND_WINDOW_MS : 0 });
+    // a reset time that is unknown or past: the window cannot be known, so the board is not used
+    // (2026-12-22: 214 "only in the last 10 minutes" refusals, each after a friend request)
+    for (const [u, b2] of ours) if (u !== me) out.push({ owner: u, ownerId: b2.accId, agents: b2.agents, friend: friendIds.has(u), opensAt: !(b2.cooldownEnds > this.now()) ? Infinity : b2.cooldownEnds > this.now() + FRIEND_WINDOW_MS ? b2.cooldownEnds - FRIEND_WINDOW_MS : 0 });
     return out;
   }
 
@@ -602,8 +606,9 @@ class InjuryGuard {
         if (names.has(key(a)) || names.has(String(a.name || '').toLowerCase())) continue;
         if (this._claimed.has(`${b.owner || this._userId(id)}:${a.id}`)) continue;
         if (price <= 0 || price > room || (Number.isFinite(funds) && price > funds)) continue;
+        if (b.owner && this._noFriend?.has(`${id}:${b.owner}`)) continue;
         const opens = Math.max(b.opensAt || 0, b.owner ? (this._shut?.get(b.owner) || 0) : 0);
-        if (opens > this.now()) { soonest = soonest ? Math.min(soonest, opens) : opens; continue; }
+        if (opens > this.now()) { if (Number.isFinite(opens)) soonest = soonest ? Math.min(soonest, opens) : opens; continue; }
         if (b.opensAt > this.now()) { soonest = soonest ? Math.min(soonest, b.opensAt) : b.opensAt; continue; }
         cands.push({ a, price, b });
       }
@@ -640,11 +645,25 @@ class InjuryGuard {
       const sign = async pk => {
         const a = pk.a;
         if (!pk.b.owner) return this._write(t, 'signFreeAgent', { userId: t.userId, playerId: a.id });
-        if (!pk.b.friend && this.friendNet) { await this.friendNet._befriend(id, pk.b.ownerId); this._log(id, 'info', 'befriended', { name: this._name(pk.b.ownerId) }, `${this._name(pk.b.ownerId)} added as a friend to reach its Scout`); }
-        const fr = await this.friendNet.signFrom(id, pk.b.owner, a.id);
-        const closed = !fr?.success && windowRefusal(fr);
-        if (closed) return { success: false, shut: closed, message: `${fr.message || fr.error} (friend's Scout window: opens in about ${Math.ceil(closed.opensInMs / 60000)} min)` };
-        return fr;
+        // our other account: friends only for this signing, removed again right after (user 2026-12-22:
+        // Dummy accounts kept sending Main requests); a failed request is not sent again this run
+        const owner = this._name(pk.b.ownerId);
+        let made = false;
+        if (!pk.b.friend && this.friendNet) {
+          try { await this.friendNet._befriend(id, pk.b.ownerId); made = true; }
+          catch (e) { this._noFriend.add(`${id}:${pk.b.owner}`); return { success: false, skip: true, message: `${owner} could not be added as a friend: ${e.message}` }; }
+          this._log(id, 'info', 'befriended', { name: owner }, `${owner} added as a friend to reach its Scout`);
+        }
+        try {
+          const fr = await this.friendNet.signFrom(id, pk.b.owner, a.id);
+          const closed = !fr?.success && windowRefusal(fr);
+          if (closed) return { success: false, shut: closed, message: `${fr.message || fr.error} (friend's Scout window: opens in about ${Math.ceil(closed.opensInMs / 60000)} min)` };
+          return fr;
+        } finally {
+          if (made) await this.friendNet._unfriend(id, pk.b.owner)
+            .then(() => this._log(id, 'info', 'unfriended', { name: owner }, `${owner} removed from friends again`))
+            .catch(e => this._log(id, 'warning', 'unfriendFailed', { name: owner, error: e.message }, `${owner} could not be removed from friends: ${e.message}`));
+        }
       };
       // `inId` into `slot`; whoever stood there goes to the bench
       const lineup = async inId => {
@@ -688,8 +707,8 @@ class InjuryGuard {
       // 2026-12-22: friends' Scouts refused "only in the last 10 minutes" (their reset time was not
       // known) and nothing was changed: that board is left until it opens, the next best player is signed
       let r = await sign(pick);
-      for (let k = 0; k < 4 && !r?.success && r?.shut; k++) {
-        (this._shut ||= new Map()).set(pick.b.owner, this.now() + r.shut.opensInMs + 5000);
+      for (let k = 0; k < 4 && !r?.success && (r?.shut || r?.skip); k++) {
+        if (r.shut) (this._shut ||= new Map()).set(pick.b.owner, this.now() + r.shut.opensInMs + 5000);
         this._claimed.delete(`${pick.b.owner}:${pick.a.id}`);
         const next = await this._findReplacement(id, injured, slot);
         if (!next) break;

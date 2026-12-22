@@ -552,7 +552,7 @@ export const GUIDE_EN = {
       ],
       buttons: [["Start", "Stops by itself when the target is passed, APK runs out or no usable listing is left. When no usable listing is left, it writes why, in numbers: under the minimum price, over the APK price, or a player main already has (with the player's name). A second copy of a player main has is never bought."], ["Stop", "Stops halfway; the TK moved so far is in the report."]],
       rules: [
-        "Sides go from the most TK down; at most 5 players are bought from one side at a time.",
+        "Sides that have 17\u201359 APK left sell first (the one closest to 60 first); once a side passes 60 APK the next 17\u201359 side follows. When none is left, the side in use is kept until its TK or listings run out, then the next side with the most TK. The last listing a side's TK cannot trade back for is bought too: the player is traded to the chosen side with no usable listing and the most TK (with room, without that player, enough TK) and listed there at the same price. At most 5 players are bought from one side at a time.",
         "The sides' TK and listings are read in bulk without signing in; only the side being used signs in. Auto Play stops only on that account, until the run is done with it (not on every side).",
         "A trade the game refuses with a temporary error is tried 6 times with growing waits; when the players have left main the trade counts as done.",
         "Only the players it bought are listed again, at the same price.",

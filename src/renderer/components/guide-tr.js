@@ -552,7 +552,7 @@ export const GUIDE_TR = {
       ],
       buttons: [["Başlat", "Hedef geçilince, APK bitince ya da uygun ilan kalmayınca kendisi durur. Uygun ilan kalmayınca neden alınmadıkları sayılarıyla yazılır: minimum fiyatın altında, APK fiyatı yüksek ya da oyuncusu ana hesapta zaten var (oyuncunun adıyla). Ana hesapta olan bir oyuncunun ikinci kopyası alınmaz."], ["Durdur", "Yarıda keser; o ana kadar aktarılan TK raporda görünür."]],
       rules: [
-        "Yan hesaplar en yüksek TK'lıdan başlar; bir seferde bir yan hesaptan en fazla 5 oyuncu alınır.",
+        "Önce elinde 17–59 APK kalmış yan hesaplar satar (60'a en yakın olan önce); hesap 60 APK'yı geçince sıradaki 17–59'luk hesaba geçilir. Böyle hesap kalmayınca başlanan yan hesaptan TK'sı ya da ilanı bitene kadar alınır, sonra en yüksek TK'lı sıradaki hesaba geçilir. Yan hesabın TK'sının geri takasa yetmediği son ilan da alınır: oyuncu, uygun ilanı olmayan, TK'sı en yüksek (yeri olan, oyuncu kendisinde olmayan, TK'sı yeten) seçili yan hesaba takasla verilir ve o hesap aynı fiyatla ilana koyar. Bir seferde bir yan hesaptan en fazla 5 oyuncu alınır.",
         "Yan hesapların TK'sı ve ilanları giriş yapılmadan, toplu okunur; yalnız o an aktarım yapılan yan hesap oyuna girer. Auto Play yalnız o hesapta, işi bitene kadar durur (bütün yan hesaplarda değil).",
         "Takas oyunun geçici bir hatasıyla reddedilirse artan aralarla 6 kez denenir; oyuncular main'den gitmişse takas olmuş sayılır.",
         "Sistem yalnızca kendi aldığı oyuncuları aynı fiyatla tekrar listeler.",

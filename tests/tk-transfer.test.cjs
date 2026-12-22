@@ -134,3 +134,31 @@ test('a listing the game refuses to sell ("Server error while buying player") is
   assert.equal(r.reason, 'target');
   assert.equal(r.transferred, 700);
 });
+
+test('the last listing the side cannot trade back for is bought too; the player goes to the richest side with no usable listing, listed there at the same price (user 2026-12-22)', async () => {
+  const { world, svc, settings } = setup({
+    main: { name: 'Main', funds: 100, apk: 1000 },
+    seller: { name: 'Seller', funds: 600, market: [listing('a1', 500, 20), listing('a2', 700, 20)] },
+    empty: { name: 'Empty', funds: 3000 },
+    poor: { name: 'Poor', funds: 100 }
+  });
+  await svc.runAndWait({ mainId: 'main', sideIds: ['seller', 'empty', 'poor'], minSalary: 200, maxApk: 50, targetTk: 1200 });
+  const r = settings().tkTransferReport;
+  assert.equal(r.transferred, 1200);
+  assert.equal(world.users.empty.funds, 2300, 'the receiver paid for a2');
+  const listed = world.tickets.filter(t => t.status === 'LISTED').map(t => [t.sellerId, t.playerId, t.price]).sort();
+  assert.deepEqual(listed, [['empty', 'a2', 20], ['seller', 'a1', 20]]);
+  assert.equal(world.users.main.bench.length, 0);
+});
+
+test('sides with 17-59 APK sell first, closest to 60 first (user 2026-12-22)', async () => {
+  const { svc, settings } = setup({
+    main: { name: 'Main', funds: 100, apk: 1000 },
+    rich: { name: 'Rich', funds: 9000, apk: 0, market: [listing('r1', 600, 20)] },
+    m34: { name: 'M34', funds: 1000, apk: 34, market: [listing('m1', 600, 20)] },
+    m51: { name: 'M51', funds: 1000, apk: 51, market: [listing('n1', 600, 20)] }
+  });
+  await svc.runAndWait({ mainId: 'main', sideIds: ['rich', 'm34', 'm51'], minSalary: 200, maxApk: 50, targetTk: 1800 });
+  const r = settings().tkTransferReport;
+  assert.deepEqual(r.items.map(i => i.side).reverse(), ['M51', 'M34', 'Rich']);
+});

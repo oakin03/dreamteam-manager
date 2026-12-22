@@ -59,7 +59,7 @@ test('guard: nothing to swap → the account waits, the same refusal is not logg
 const { EventEmitter } = require('node:events');
 function replaceWorld() {
   const calls = [];
-  const cool = {}; // userId -> cooldownEnds of that Scout board
+  const cool = { u2: Date.now() + 5 * 60 * 1000 }; // userId -> cooldownEnds of that Scout board (u2: inside its 10-minute window)
   const sal = (id, pos, slot, salary, extra = {}) => ({ id, visualName: id, position: pos, signedSalary: salary, baseSalary: salary, ...extra });
   const starters = [sal('pg', 'PG', 'PG', 1000), sal('sg', 'SG', 'SG', 1000), sal('hurt', 'SF', 'SF', 900, { isInjured: true }), sal('pf', 'PF', 'PF', 1000), sal('c', 'C', 'C', 1000)];
   const bench = [sal('b1', 'C', null, 300)];
@@ -91,8 +91,8 @@ function replaceWorld() {
     setTimeout(() => local('connect'), 1);
     return s;
   };
-  const friends = { befriended: [], signed: [] };
-  const friendNet = { friendsOf: async () => ({ ids: new Set() }), board: async () => null, _befriend: async (a, b) => friends.befriended.push([a, b]), signFrom: async (a, u, pid) => { friends.signed.push([a, u, pid]); return { success: true }; } };
+  const friends = { befriended: [], signed: [], removed: [] };
+  const friendNet = { friendsOf: async () => ({ ids: new Set() }), board: async () => null, _befriend: async (a, b) => friends.befriended.push([a, b]), _unfriend: async (a, u) => friends.removed.push([a, u]), signFrom: async (a, u, pid) => { friends.signed.push([a, u, pid]); return { success: true }; } };
   const settings = {};
   const logs = [];
   const svc = new InjuryGuard({
@@ -109,6 +109,7 @@ test('replace: the most expensive healthy player of that position within the cap
   // room = 6000 − (5200 − 900) = 1700: Other SF (1500) beats Own SF (1200); Too Dear, the PG and the injured one are left out
   assert.deepStrictEqual(friends.befriended, [['A', 'B']]);
   assert.deepStrictEqual(friends.signed, [['A', 'u2', 'other-sf']]);
+  assert.deepStrictEqual(friends.removed, [['A', 'u2']], 'the friendship made for the signing is removed again (user 2026-12-22)');
   const sell = calls.find(c => c.event === 'market:sellPlayer');
   assert.deepStrictEqual([sell.payload.playerId, sell.payload.price, sell.payload.paymentMode], ['hurt', 999999, 'TICKET']);
   const lineup = calls.filter(c => c.event === 'updatePlayerPositions').pop();

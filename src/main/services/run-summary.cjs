@@ -9,7 +9,7 @@
 const LABELS_EN = {
   bought: '{n} bought', signed: '{n} signed', listed: '{n} listed', converted: '{n} converted to cards',
   toSide: '{n} sent to a side account', fired: '{n} fired', refreshed: '{n} Scout refreshes', itemUsed: '{n} callback items used', secret: '{n} of them secret',
-  befriended: '{n} friend pairs made', waiting: '{n} waiting for a window', relisted: '{n} relisted', claimed: '{n} sales claimed',
+  befriended: '{n} friend pairs made', unfriended: '{n} friendships removed again', waiting: '{n} waiting for a window', relisted: '{n} relisted', claimed: '{n} sales claimed',
   replaced: '{n} injured replaced', injuredFired: '{n} injured fired', friendsAdded: '{n} friends added',
   joined: '{n} rooms joined', picked: '{n} players picked', carded: '{n} made into cards', toMain: '{n} sent to Main',
   synthesized: '{n} synthesized', rooms: '{n} rooms done', pooled: '{n} pools filled',
@@ -48,7 +48,7 @@ const BATCH_MAP = {
   'df.joinFailed': FAIL, 'df.pickFailed': failP, 'df.listFailed': failP, 'df.fireFailed': failP, 'df.cardFailed': FAIL,
   'ad.joined': 'joined', 'ad.pool': 'pooled', 'ad.roomDone': 'rooms', 'ad.joinFailed': FAIL, 'ad.pickFailed': FAIL, 'ad.handRetry': FAIL, 'ad.noPick': true,
   // Sakatlık (injury guard) and the already-owned helper
-  'inj.blocked': 'injBlocked', 'inj.cleared': 'healedLineups', 'inj.replaced': 'replaced', 'inj.injuredFired': 'injuredFired', 'inj.befriended': 'befriended',
+  'inj.blocked': 'injBlocked', 'inj.cleared': 'healedLineups', 'inj.replaced': 'replaced', 'inj.injuredFired': 'injuredFired', 'inj.befriended': 'befriended', 'inj.unfriended': 'unfriended', 'inj.unfriendFailed': FAIL,
   'inj.healed': 'healed', 'inj.swapped': 'swapped', 'inj.restored': 'restoredLineup', 'inj.slotFilled': 'swapped', 'inj.injuredListed': 'injuredListed', 'inj.injuredParked': 'injuredListed',
   'inj.needsHelp': { fail: () => 'no healthy bench player', who: () => '' }, 'inj.replaceFailed': FAIL, 'inj.swapFailed': FAIL, 'inj.leaveFailed': failP,
   'inj.healFailed': failP, 'inj.slotFillFailed': FAIL, 'inj.lineupFailed': FAIL, 'inj.slotNoBench': { fail: () => 'no healthy bench player', who: () => '' },

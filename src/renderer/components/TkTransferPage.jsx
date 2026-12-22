@@ -31,7 +31,8 @@ const TEXT = {
       'Ana hesap, seçili yan hesapların pazarda APK ile listelediği oyuncuları alır: fiyatı en fazla "Maksimum APK", oyuncu fiyatı (TK) en az "Minimum oyuncu fiyatı" olanlar. Ana hesapta zaten olan oyuncu ve aynı oyuncudan ikinci kopya alınmaz. İlk ilanları sen açarsın; sistem ilan açmaz.',
       'Bir yan hesaptan bir seferde en fazla 5 oyuncu alınır (yer, APK ve yan hesabın TK\'sı yettiği kadar). Sonra yan hesap trade odası açar, ana hesap oyuncuları geri verir; yan hesap oyuncuların fiyat (TK) toplamı kadar TK öder (trade\'de maaş değil fiyat geçer).',
       'Trade\'den sonra yan hesap aynı oyuncuları aynı APK fiyatıyla tekrar pazara koyar, satışın APK\'sı toplanır. Böylece ana hesap aynı oyuncuları tekrar alabilir.',
-      'Yan hesaplar en yüksek TK\'lıdan başlar; her turdan sonra sıra yeniden hesaplanır. Aktarılan TK hedefi geçince, ana hesabın APK\'sı bitince ya da uygun ilan kalmayınca durur.',
+      "Önce elinde 17–59 APK kalmış yan hesaplar satar (60'a en yakın olan önce); hesap 60 APK'yı geçince sıradaki 17–59'luk hesaba geçilir. Böyle hesap kalmayınca başlanan yan hesaptan TK'sı ya da ilanı bitene kadar alınır, sonra en yüksek TK'lı sıradaki hesaba geçilir. Yan hesabın TK'sının geri takasa yetmediği son ilan da alınır: oyuncu, uygun ilanı olmayan, TK'sı en yüksek (yeri olan, oyuncu kendisinde olmayan, TK'sı yeten) seçili yan hesaba takasla verilir ve o hesap aynı fiyatla ilana koyar.",
+      'Aktarılan TK hedefi geçince, ana hesabın APK\'sı bitince ya da uygun ilan kalmayınca durur.',
       'Hesaplara giriş yapılır (oyunda açıksa oradan çıkış yapılır). Bu hesaplardaki Auto Play durdurulur, bitince yeniden başlatılır.'
     ]
   },
@@ -57,7 +58,8 @@ const TEXT = {
       'The main account buys the players the selected side accounts list on the market for APK: price at most "Maximum APK", player price (TK) at least "Minimum player price". A player main already owns and a second copy of one player are never bought. You open the first listings; the system does not.',
       'At most 5 players are bought from one side at a time (as far as roster room, APK and the side\'s TK allow). Then the side opens a trade room and main gives the players back; the side pays their price sum in TK (a trade moves the price, not the salary).',
       'After the trade the side lists the same players again at the same APK price and the APK of the sale is claimed, so main can buy them again.',
-      'Sides go from the highest TK down; the order is recomputed after every round. It stops when the transferred TK passes the target, when main runs out of APK or when no usable listing is left.',
+      "Sides that have 17\u201359 APK left sell first (the one closest to 60 first); once a side passes 60 APK the next 17\u201359 side follows. When none is left, the side in use is kept until its TK or listings run out, then the next side with the most TK. The last listing a side's TK cannot trade back for is bought too: the player is traded to the chosen side with no usable listing and the most TK (with room, without that player, enough TK) and listed there at the same price.",
+      'It stops when the transferred TK passes the target, when main runs out of APK or when no usable listing is left.',
       'The accounts are signed in (an open game tab of them is signed out). Auto Play on these accounts is stopped and started again afterwards.'
     ]
   },
