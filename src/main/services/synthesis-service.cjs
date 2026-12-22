@@ -147,7 +147,10 @@ class SynthesisService {
 
   _totals() {
     const c = this.run.counts;
-    return { ok: Object.values(c).reduce((n, x) => n + x.ok, 0), fail: Object.values(c).reduce((n, x) => n + x.fail, 0) };
+    // per level (2026-12-22, to measure the game's real rates against the 100/75/50/25 % it shows):
+    // "2: 30/10" = 2★→3★ 30 succeeded, 10 failed; kept in the day's log with the summary
+    const byLevel = Object.entries(c).filter(([, x]) => x.ok + x.fail).map(([l, x]) => `${l}: ${x.ok}/${x.fail}`).join(' · ');
+    return { ok: Object.values(c).reduce((n, x) => n + x.ok, 0), fail: Object.values(c).reduce((n, x) => n + x.fail, 0), ...(byLevel ? { byLevel, mode: this.run.mode } : {}) };
   }
 
   // Last run per account and mode: success/fail per level for the summary table.

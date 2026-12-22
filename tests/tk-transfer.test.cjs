@@ -121,3 +121,16 @@ test('whyNot counts why no listing is usable: under the minimum, over the APK, a
     { minSalary: 2471, maxApk: 21, mainOwned: new Set(['b']) });
   assert.deepEqual(w, { listed: 4, apk: 1, low: 1, top: 2410, owned: 2, names: ['Pb'] });
 });
+
+test('a listing the game refuses to sell ("Server error while buying player") is left out and the run goes on (2026-12-22: stopped at ~300k)', async () => {
+  const { world, svc, settings } = setup({
+    main: { name: 'Main', funds: 100, apk: 1000 },
+    rich: { name: 'Rich', funds: 5000, market: [listing('bad', 800, 30)] },
+    other: { name: 'Other', funds: 3000, market: [listing('o1', 700, 30)] }
+  });
+  world.buyError = 'bad';
+  await svc.runAndWait({ mainId: 'main', sideIds: ['rich', 'other'], minSalary: 200, maxApk: 50, targetTk: 700 });
+  const r = settings().tkTransferReport;
+  assert.equal(r.reason, 'target');
+  assert.equal(r.transferred, 700);
+});

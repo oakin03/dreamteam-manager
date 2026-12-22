@@ -18,6 +18,8 @@ const { windowRefusal } = require('./friend-network.cjs');
 const ANESTHESIA_ID = 'cmh8wufxu0000ok34akqv2yih';
 const INJURY_RE = /injured and not healed/i;
 const AUTH = /auth|user id is required|not authenticated|unauthor|register/i;
+const BUSY_ITEM = /being processed by another operation/i;
+const wait = ms => new Promise(res => setTimeout(res, ms));
 const READ_TIMEOUT_MS = 12000;
 const RECHECK_MS = 3 * 60 * 1000;
 const FIX_GAP_MS = 5 * 60 * 1000;
@@ -263,20 +265,37 @@ class InjuryGuard {
     const once = () => c.gs.call('market:sellPlayer', payload, 'market:sellResult', { timeoutMs: 20000 }).catch(e => ({ success: false, message: e.message }));
     let r = await once();
     if (!r?.success && c.own && !c.registered && AUTH.test(String(r?.message || r?.error || ''))) { await c.gs.register(c.userId, { owner: 'Sakatlık' }); c.registered = true; r = await once(); }
+    // 2026-12-22: "Player must unequip all items before selling" (9 injured players stayed on the
+    // bench) and "Item is currently being processed by another operation" (right after the unequip)
+    for (let k = 0; k < 3 && !r?.success; k++) {
+      const m = String(r?.message || r?.error || '');
+      if (BUSY_ITEM.test(m)) await wait(1500 * (k + 1));
+      else if (/unequip|equip|item/i.test(m)) await this._unequip(c, playerId);
+      else if (/skill/i.test(m)) await this._unskill(c, playerId);
+      else break;
+      r = await once();
+    }
     return r;
+  }
+  async _unequip(c, playerId) {
+    const call = () => c.gs.call('equipment:unequipSelected', { userId: c.userId, playerId }, 'equipment:unequipSelectedResult', { timeoutMs: 20000 }).catch(e => ({ success: false, message: e.message }));
+    const off = await call();
+    if (!off?.success && !c.registered && c.own) { await c.gs.register(c.userId, { owner: 'Sakatlık' }).catch(() => {}); c.registered = true; await call(); }
+    await wait(400);
+  }
+  async _unskill(c, playerId) {
+    await c.gs.call('skills:unassignContainer', { userId: c.userId, playerId }, 'skills:containerUnassigned', { timeoutMs: 20000 }).catch(() => null);
+    await wait(400);
   }
   // FIRE: the game refuses a player with items on ("Please unequip all items before firing this player",
   // 2026-12-17: injured players stayed on the bench) — the items (and a skill) come off first, then fire
   async _fire(c, playerId) {
     let r = await this._write(c, 'firePlayer', { userId: c.userId, playerId });
     if (r?.success || !/unequip|equip|item|skill/i.test(String(r?.message || r?.error || ''))) return r;
-    const off = await c.gs.call('equipment:unequipSelected', { userId: c.userId, playerId }, 'equipment:unequipSelectedResult', { timeoutMs: 20000 }).catch(e => ({ success: false, message: e.message }));
-    if (!off?.success && !c.registered && c.own) { await c.gs.register(c.userId, { owner: 'Sakatlık' }).catch(() => {}); c.registered = true; await c.gs.call('equipment:unequipSelected', { userId: c.userId, playerId }, 'equipment:unequipSelectedResult', { timeoutMs: 20000 }).catch(() => null); }
-    await new Promise(res => setTimeout(res, 400));
+    await this._unequip(c, playerId);
     r = await this._write(c, 'firePlayer', { userId: c.userId, playerId });
     if (r?.success || !/skill/i.test(String(r?.message || r?.error || ''))) return r;
-    await c.gs.call('skills:unassignContainer', { userId: c.userId, playerId }, 'skills:containerUnassigned', { timeoutMs: 20000 }).catch(() => null);
-    await new Promise(res => setTimeout(res, 400));
+    await this._unskill(c, playerId);
     return this._write(c, 'firePlayer', { userId: c.userId, playerId });
   }
   async _write(c, event, payload) {
@@ -284,6 +303,10 @@ class InjuryGuard {
     if (!r?.success && c.own && !c.registered && AUTH.test(String(r?.message || r?.error || ''))) {
       await c.gs.register(c.userId, { owner: 'Sakatlık' });
       c.registered = true;
+      r = await c.gs.ack(event, payload, { timeoutMs: 20000 }).catch(e => ({ success: false, message: e.message }));
+    }
+    for (let k = 0; k < 2 && !r?.success && BUSY_ITEM.test(String(r?.message || r?.error || '')); k++) {
+      await wait(1500 * (k + 1));
       r = await c.gs.ack(event, payload, { timeoutMs: 20000 }).catch(e => ({ success: false, message: e.message }));
     }
     return r;
@@ -566,14 +589,21 @@ class InjuryGuard {
       const total = roster.reduce((n, p) => n + salaryOf(p), 0);
       const room = cap - (total - salaryOf(injured));
       const have = new Set(roster.map(pid));
+      // 2026-12-22 "The same player cannot be in the starting five twice: Paul George": no other
+      // version (another salary / card) of a player the team already has
+      const key = p => String(p?.groupId || p?.name || '').toLowerCase();
+      const names = new Set(roster.flatMap(p => [key(p), String(p.name || '').toLowerCase()]).filter(Boolean));
       const boards = await this._boards(id, gs);
       const cands = [];
       let soonest = 0; // a friend board that would fit but is outside its window: when it opens
       for (const b of boards) for (const a of b.agents) {
         const price = Number(a.baseSalary) || 0;
         if (a.isSigned || a.isSecret || a.isInjured || have.has(a.id) || !plays(a, slot)) continue;
+        if (names.has(key(a)) || names.has(String(a.name || '').toLowerCase())) continue;
         if (this._claimed.has(`${b.owner || this._userId(id)}:${a.id}`)) continue;
         if (price <= 0 || price > room || (Number.isFinite(funds) && price > funds)) continue;
+        const opens = Math.max(b.opensAt || 0, b.owner ? (this._shut?.get(b.owner) || 0) : 0);
+        if (opens > this.now()) { soonest = soonest ? Math.min(soonest, opens) : opens; continue; }
         if (b.opensAt > this.now()) { soonest = soonest ? Math.min(soonest, b.opensAt) : b.opensAt; continue; }
         cands.push({ a, price, b });
       }
@@ -593,7 +623,7 @@ class InjuryGuard {
     const name = injured.visualName || injured.name;
     let t = null;
     try {
-      const pick = await this._findReplacement(id, injured, slot);
+      let pick = await this._findReplacement(id, injured, slot);
       if (!pick) return false;
       // nothing is changed during a match (the injury came in the middle of one): next time
       const sim = await GameSocket.open({ createSocket: this.createSocket, path: '/simulation-socket/' }).catch(() => null);
@@ -607,13 +637,13 @@ class InjuryGuard {
       // players", "Player not found in team" for starters). So: the new one is signed first and
       // takes the slot, the injured one goes to the bench and leaves from there. A full roster
       // (11): a healthy bench player stands in first, the injured one leaves, then the signing.
-      const a = pick.a;
-      const sign = async () => {
-        if (!pick.b.owner) return this._write(t, 'signFreeAgent', { userId: t.userId, playerId: a.id });
-        if (!pick.b.friend && this.friendNet) { await this.friendNet._befriend(id, pick.b.ownerId); this._log(id, 'info', 'befriended', { name: this._name(pick.b.ownerId) }, `${this._name(pick.b.ownerId)} added as a friend to reach its Scout`); }
-        const fr = await this.friendNet.signFrom(id, pick.b.owner, a.id);
+      const sign = async pk => {
+        const a = pk.a;
+        if (!pk.b.owner) return this._write(t, 'signFreeAgent', { userId: t.userId, playerId: a.id });
+        if (!pk.b.friend && this.friendNet) { await this.friendNet._befriend(id, pk.b.ownerId); this._log(id, 'info', 'befriended', { name: this._name(pk.b.ownerId) }, `${this._name(pk.b.ownerId)} added as a friend to reach its Scout`); }
+        const fr = await this.friendNet.signFrom(id, pk.b.owner, a.id);
         const closed = !fr?.success && windowRefusal(fr);
-        if (closed) return { success: false, message: `${fr.message || fr.error} (friend's Scout window: opens in about ${Math.ceil(closed.opensInMs / 60000)} min)` };
+        if (closed) return { success: false, shut: closed, message: `${fr.message || fr.error} (friend's Scout window: opens in about ${Math.ceil(closed.opensInMs / 60000)} min)` };
         return fr;
       };
       // `inId` into `slot`; whoever stood there goes to the bench
@@ -655,7 +685,18 @@ class InjuryGuard {
         if (leaveError) throw new Error(leaveError);
         left = true;
       }
-      const r = await sign();
+      // 2026-12-22: friends' Scouts refused "only in the last 10 minutes" (their reset time was not
+      // known) and nothing was changed: that board is left until it opens, the next best player is signed
+      let r = await sign(pick);
+      for (let k = 0; k < 4 && !r?.success && r?.shut; k++) {
+        (this._shut ||= new Map()).set(pick.b.owner, this.now() + r.shut.opensInMs + 5000);
+        this._claimed.delete(`${pick.b.owner}:${pick.a.id}`);
+        const next = await this._findReplacement(id, injured, slot);
+        if (!next) break;
+        pick = next;
+        r = await sign(pick);
+      }
+      const a = pick.a;
       if (!r?.success) throw new Error(`${a.name} could not be signed: ${r?.message || r?.error || 'refused'}`);
       const up = await lineup(a.id);
       if (!up?.success) this._log(id, 'warning', 'lineupFailed', { error: up?.message || up?.error || '' }, `Lineup could not be set: ${up?.message || up?.error || ''}`);

@@ -439,7 +439,9 @@ class BrowserService {
       log('warning', 'ENTER THE GAME is covered · clicking it directly');
       const ok = await button.click({ force: true, timeout: 5000 }).then(() => true).catch(() => false)
         || await button.evaluate(clickElement).catch(() => false);
-      if (!ok) await page.locator('input[type="password"]').first().press('Enter');
+      // the page may already be on its way to /main (2026-12-22: 'Timeout 30000ms ... waiting for
+      // input[type="password"]' after the click went through): waitForMain decides
+      if (!ok) await page.locator('input[type="password"]').first().press('Enter', { timeout: 5000 }).catch(() => {});
     }
     await this.waitForMain(page, { timeoutMs: 180000, log });
     await this._notifyStadium(session);

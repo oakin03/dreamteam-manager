@@ -179,6 +179,7 @@ class MarketService {
   }
 
   set(accountId, patch) {
+    this._kicks?.get(accountId)?.();
     Object.assign(this.state(accountId), patch);
     this.onChanged?.();
   }
@@ -252,7 +253,14 @@ class MarketService {
           const relay = () => own.abort();
           controller.signal.addEventListener('abort', relay, { once: true });
           let timer = null;
-          const timedOut = !(kind === 'scan' || kind === 'claim') ? new Promise(() => {}) : new Promise((_, reject) => { timer = setTimeout(() => { const st = this.state(account.id); const e = new Error(`no answer for ${Math.round(this.accountTimeoutMs / 1000)} s (step: ${st?.step || '?'})`); e.timeout = true; own.abort(); reject(e); }, this.accountTimeoutMs); });
+          // 2026-12-22: the limit is for NO PROGRESS, not for the whole account: an account with ~100 sold
+          // listings claimed ~30 in 120 s and was cut off three times. Every step / claimed sale
+          // (this.set on the account) starts the 120 s again.
+          const timedOut = !(kind === 'scan' || kind === 'claim') ? new Promise(() => {}) : new Promise((_, reject) => {
+            const arm = () => { clearTimeout(timer); timer = setTimeout(() => { (this._kicks ||= new Map()).delete(account.id); const st = this.state(account.id); const e = new Error(`no answer for ${Math.round(this.accountTimeoutMs / 1000)} s (step: ${st?.step || '?'})`); e.timeout = true; own.abort(); reject(e); }, this.accountTimeoutMs); };
+            (this._kicks ||= new Map()).set(account.id, arm);
+            arm();
+          });
           try {
             results.set(account.id, await Promise.race([perAccount(account, own.signal, socket), timedOut]));
           } catch (error) {
@@ -262,6 +270,7 @@ class MarketService {
             results.set(account.id, { error: error.message, stopped });
           } finally {
             clearTimeout(timer);
+            this._kicks?.delete(account.id);
             controller.signal.removeEventListener('abort', relay);
             socket.current?.close();
             this.job?.writing?.delete(account.id);

@@ -171,11 +171,29 @@ test('fire: a player with items on is unequipped first, then fired (2026-12-17: 
     ack: async (event, p) => { calls.push(event); if (event === 'firePlayer') return equipped ? { success: false, error: 'Please unequip all items before firing this player' } : { success: true }; return { success: true }; },
     call: async (event) => { calls.push(event); if (event === 'equipment:unequipSelected') equipped = false; return { success: true }; }
   } };
-  const r = await InjuryGuard.prototype._fire.call({ _write: InjuryGuard.prototype._write }, c, 'p1');
+  const r = await InjuryGuard.prototype._fire.call({ _write: InjuryGuard.prototype._write, _unequip: InjuryGuard.prototype._unequip, _unskill: InjuryGuard.prototype._unskill }, c, 'p1');
   assert.equal(r.success, true);
   assert.deepEqual(calls, ['firePlayer', 'equipment:unequipSelected', 'firePlayer']);
   // a refusal that is not about items is not retried
   const c2 = { userId: 'u1', own: false, gs: { ack: async () => ({ success: false, error: 'Player not found' }), call: async () => { throw new Error('should not unequip'); } } };
-  const r2 = await InjuryGuard.prototype._fire.call({ _write: InjuryGuard.prototype._write }, c2, 'p1');
+  const r2 = await InjuryGuard.prototype._fire.call({ _write: InjuryGuard.prototype._write, _unequip: InjuryGuard.prototype._unequip, _unskill: InjuryGuard.prototype._unskill }, c2, 'p1');
   assert.equal(r2.success, false);
+});
+
+test('list: items come off before selling, a busy item is tried again (2026-12-22: injured stayed on the bench)', async () => {
+  const { InjuryGuard } = require('../src/main/services/injury-guard.cjs');
+  const calls = [];
+  let equipped = true, busy = 1;
+  const c = { userId: 'u1', own: false, gs: {
+    call: async (event) => {
+      calls.push(event);
+      if (event === 'equipment:unequipSelected') { equipped = false; return { success: true }; }
+      if (equipped) return { success: false, message: 'Player must unequip all items before selling.' };
+      if (busy-- > 0) return { success: false, message: 'Item is currently being processed by another operation.' };
+      return { success: true };
+    }
+  } };
+  const r = await InjuryGuard.prototype._sell.call({ _unequip: InjuryGuard.prototype._unequip, _unskill: InjuryGuard.prototype._unskill }, c, 'p1', 100, 'TIX');
+  assert.equal(r.success, true);
+  assert.deepEqual(calls, ['market:sellPlayer', 'equipment:unequipSelected', 'market:sellPlayer', 'market:sellPlayer']);
 });

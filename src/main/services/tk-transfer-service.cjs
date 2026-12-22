@@ -275,6 +275,10 @@ class TkTransferService {
   async _go(config, conns, signal) {
     const main = await this._conn(conns, config.mainId, signal);
     const blocked = new Set();          // sides with nothing usable right now
+    // listings the game refused to sell (2026-12-22: "Server error while buying player" on one
+    // Wembanyama ended the whole run at ~300k with "no usable listing left"): left out from then on
+    const bad = new Set();
+    const usable = list => (list || []).filter(t => !bad.has(t.ticketId));
     const balances = new Map();         // side → TK; only the side used in a round is read again
     const info = new Map();             // side → anonymous listings + roster (read with the TK)
     let lastSide = null;
@@ -315,7 +319,7 @@ class TkTransferService {
         if (pre) {
           const preRoster = R.rosterOf(pre.roster);
           const room0 = Math.min(ROUND_MAX, mainFree, R.ROSTER_MAX - preRoster.total);
-          const can = pickListings(pre.listings || [], { minSalary: config.minSalary, maxApk: config.maxApk, mainOwned: mainRoster.ids, sideOwned: preRoster.ids, count: room0, sideFunds: side.tk });
+          const can = pickListings(usable(pre.listings), { minSalary: config.minSalary, maxApk: config.maxApk, mainOwned: mainRoster.ids, sideOwned: preRoster.ids, count: room0, sideFunds: side.tk });
           if (!can.length) {
             const any = (pre.listings || []).some(t => t.status === 'LISTED' && t.currency === 'APK' && t.price <= config.maxApk && t.value >= config.minSalary && !mainRoster.ids.has(t.playerId) && !preRoster.ids.has(t.playerId));
             if (any) this._row(side.id, { status: 'idle', note: room0 <= 0 ? 'roomFull' : 'noTk' });
@@ -334,7 +338,7 @@ class TkTransferService {
           });
           if (!side.c) { blocked.add(side.id); continue; }
         }
-        const listings = await this._listings(side.c);
+        const listings = usable(await this._listings(side.c));
         const sideRoster = R.rosterOf(await side.c.roster());
         const room = Math.min(ROUND_MAX, mainFree, R.ROSTER_MAX - sideRoster.total);
         let picks = pickListings(listings, { minSalary: config.minSalary, maxApk: config.maxApk, mainOwned: mainRoster.ids, sideOwned: sideRoster.ids, count: room, sideFunds: side.tk });
@@ -354,7 +358,9 @@ class TkTransferService {
         if (!picks.length) { apkShort = true; continue; }
         lastSide = side.id;
         const r = await this._round(config, main, side, picks, signal);
+        for (const tk of r.failed || []) bad.add(tk);
         if (r.bought > 0) did = true;
+        else if (!r.apkOut && r.failed?.length) { did = true; break; } // read again, without the refused listing
         if (r.apkOut && !r.bought) { apkShort = true; continue; }
         if (this.run.transferred >= config.targetTk) return { reason: 'target' };
         break; // re-read balances and the TK order after every round
@@ -377,6 +383,7 @@ class TkTransferService {
     const itemOf = t => items[picks.indexOf(t)];
     this.onChanged();
     const bought = [];
+    const failed = [];
     let apkOut = false;
     for (const t of picks) {
       if (apkOut) { mark([itemOf(t)], 'skipped'); continue; }
@@ -393,11 +400,12 @@ class TkTransferService {
         const msg = String(r?.message || r?.error || 'refused');
         mark([itemOf(t)], 'buyFailed', msg);
         this._log(mid, 'warning', 'buyFailed', { name: t.name, price: t.price, error: msg }, `${t.name} could not be bought (${t.price} APK): ${msg}`);
-        if (/apk|ticket|insufficient|not enough|balance/i.test(msg)) { apkOut = true; continue; }
+        if (/apk|insufficient|not enough|balance/i.test(msg) && !/server error/i.test(msg)) { apkOut = true; continue; }
+        failed.push(t.ticketId);
       }
       await sleep(this.timing.buyGapMs, signal);
     }
-    if (!bought.length) { this._row(sid, { status: 'idle' }); return { bought: 0, apkOut }; }
+    if (!bought.length) { this._row(sid, { status: 'idle' }); return { bought: 0, apkOut, failed }; }
     // the side's sales: claim the APK
     for (const t of bought) {
       const r = await this._write(side.c, 'market:settleTicket', { ticketId: t.ticketId }, 'market:settleResult').catch(() => null);
@@ -440,7 +448,7 @@ class TkTransferService {
       else this._log(sid, 'warning', 'relistFailed', { name: t.name, price: t.price, error: String(r?.message || 'refused') }, `${t.name} could not be listed again at ${t.price} APK: ${r?.message || 'refused'}`);
     }
     this._row(sid, { status: 'ready' });
-    return { bought: bought.length, apkOut };
+    return { bought: bought.length, apkOut, failed };
   }
 
   // The side hosts, main (guest) gives `players`, the side gives nothing.

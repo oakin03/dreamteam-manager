@@ -136,6 +136,7 @@ function createWorld(users) {
         const me = world.users[s.userId];
         const t = world.tickets.find(x => x.id === p.ticketId);
         if (!t || t.status !== 'LISTED') return push('market:buyResult', { success: false, message: 'Listing not available' });
+        if (world.buyError && world.buyError === t.playerId) return push('market:buyResult', { success: false, message: 'Server error while buying player.' });
         if (me.apk < t.price) return push('market:buyResult', { success: false, message: 'Not enough APK tickets' });
         if ([...me.starters, ...me.bench].some(x => x.id === t.playerId)) return push('market:buyResult', { success: false, message: 'You already own this player.' });
         if (total(me) >= 11) return push('market:buyResult', { success: false, message: 'Roster is full' });
