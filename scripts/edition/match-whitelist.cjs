@@ -30,7 +30,7 @@ const MAIN = [
   ...['account-profile-service', 'account-records', 'activate-service', 'activity', 'ascent-days', 'autoplay-stop', 'batch-summary',
     'browser-service', 'cards-service', 'chat-service', 'cheer-service', 'credentials', 'daily-batch', 'daily-reward-service',
     'daily-routine-service', 'daily-slot-service', 'daily-summary', 'data-cleanup', 'friend-network', 'game-events', 'game-health',
-    'game-sessions', 'game-socket', 'customer-guard', 'goup-service', 'http-login', 'injury-guard', 'injury-service', 'license', 'market-pages', 'market-service', 'match-control',
+    'game-sessions', 'game-socket', 'customer-guard', 'goup-service', 'http-login', 'injury-guard', 'injury-service', 'license', 'market-pages', 'market-service', 'match-control', 'rotation-plan',
     'match-start-gate', 'office-service', 'ots-service', 'owned-swap', 'buy-service', 'end-time', 'equipment-service',
     'page-scripts', 'card-sheets', 'state-diff', 'pair-play', 'net-routes', 'pk-gate', 'players-service', 'scout-hunter', 'scout-service', 'skills-service', 'trade-game-client', 'trade-pricing', 'trade-rules', 'prop-service', 'proving-service', 'rosters-service', 'social-service', 'value-predict-service', 'pvp-service', 'quiz-service', 'run-summary', 'scheduler',
     'secret-arena-service', 'signup-service', 'sio', 'store', 'synthesis-estimate', 'synthesis-rules', 'synthesis-service', 'task-engine', 'task-registry',
@@ -69,24 +69,24 @@ const FORBIDDEN = [
   // left-out services (as required: services/<name>) and their classes (as made: new <Class>( )
   ...['alliance-service', 'apk-transfer-service', 'auto-draft', 'auto-trade-engine', 'bag-service', 'big3-auto',
     'card-factory-service', 'draft-service', 'labor-service', 'license-admin', 'mcp-sync',
-    'split-roles', 'tk-transfer-service',
+    'shop-service', 'split-roles', 'tk-transfer-service',
     'trading-hall-service', 'watch-alerts'].map(n => `services/${n}`),
   ...['AllianceService', 'ApkTransferService', 'AutoDraftService', 'AutoTradeEngine', 'BagService', 'Big3Auto', 'CardFactoryService',
-    'CardFactoryMulti', 'DraftService', 'LaborService',
+    'CardFactoryMulti', 'DraftService', 'LaborService', 'ShopService',
     'TkTransferService', 'TradingHallService'].map(n => `new ${n}(`),
   // left-out pages / tabs
-  ...['AllianceTab', 'ApkTransferTab', 'AutoBuyPage', 'AutoTradePage', 'BagLabor', 'BagPage', 'Big3AutoTab',
+  ...['AllianceTab', 'ApkTransferTab', 'AutoBuyPage', 'AutoTradePage', 'BagLabor', 'BagPage', 'BagShop', 'Big3AutoTab',
     'CardFactoryPage', 'DraftPage', 'MultiPick', 'OfficePage', 'TkTransferPage', 'TradeAccountModal'],
   // their IPC channels (as the source writes them) and the renderer API objects. (alliance:, big3: and
   // market: are left out of this list: the game's own socket events use them too, e.g. the daily
   // donation, Big 3 Magic Team and the injured player's sale)
   ...['auto-trade', 'apk', 'tk', 'office', 'draft', 'auto-draft',
-    'labor', 'bag', 'market', 'card-factory', 'trade'].map(p => `ipcMain.handle('${p}:`),
+    'labor', 'bag', 'shop', 'market', 'card-factory', 'trade'].map(p => `ipcMain.handle('${p}:`),
   ...['auto-trade', 'apk', 'tk', 'office', 'draft', 'auto-draft',
-    'labor', 'bag', 'market', 'card-factory', 'trade'].map(p => `ipcRenderer.invoke('${p}:`),
+    'labor', 'bag', 'shop', 'market', 'card-factory', 'trade'].map(p => `ipcRenderer.invoke('${p}:`),
   'onAutoTradeHotkey',
   ...['autoTrade', 'cardFactory', 'tkTransfer', 'apkTransfer', 'market', 'trade',
-    'office', 'alliance', 'big3', 'draft', 'autoDraft', 'bag', 'labor']
+    'office', 'alliance', 'big3', 'draft', 'autoDraft', 'bag', 'shop', 'labor']
     .map(n => `api.${n}.`),
   // the scheduled jobs of left-out systems (the market jobs)
   "'market-claim'", "'market-relist'",

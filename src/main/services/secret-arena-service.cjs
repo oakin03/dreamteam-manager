@@ -258,7 +258,7 @@ class SecretArenaService extends ProvingBase {
           const msg = String(r?.error || r?.message || 'refused');
           // the session is gone (the socket registered again already): ProvingBase signs in again
           if (/not logged in/i.test(msg)) throw new Error(msg);
-          const inj = await handleInjury(id, msg, 'Secret Arena');
+          const inj = await handleInjury(id, msg, 'Secret Arena', signal);
           if (inj === false) throw new InjuredError(msg);
           if (inj === true) continue;
           failures++;

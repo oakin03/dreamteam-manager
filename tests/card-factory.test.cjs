@@ -14,6 +14,7 @@ function setup(users, opts = {}) {
   const store = {
     getAccounts: () => accs,
     getAccountProfile: () => ({ accounts: Object.fromEntries(ids.map(id => [id, { userId: id }])) }),
+    getCardMetadata: () => opts.meta || {},
     getCardFactory: () => saved, saveCardFactory: v => { saved = JSON.parse(JSON.stringify(v)); }
   };
   const sessions = { get: async a => ({ userId: a.id, cookieHeader: 'c' }) };
@@ -364,4 +365,18 @@ test('Kart Fabrikası (several targets): a count per target and the sides of a f
   finishers.O('stopped');
   await new Promise(r => setTimeout(r, 10));
   assert.equal(m.children.get('E').data.run.config.sideIds.length, eNow.length);
+});
+
+test('Kart Fabrikası: "Kart rolündeki oyuncuları da ekle" signs the Kart role players whatever their price; the TK warning can be passed', async () => {
+  const users = {
+    T: { funds: 1000, lists: [[]] },
+    A: { funds: 5000, lists: [[cheap('a1'), player('dear', 900), cheap('a3', 71)]] }
+  };
+  const { world, svc, logs } = setup(users, { meta: { players: { 'id:dear': { roleIds: ['card'] }, 'id:a3': { roleIds: ['sellable'] } } } });
+  const short = await svc.start({ targetId: 'T', sideIds: ['A'], maxPrice: 70, goal: 30, parallel: 1, cardRole: true });
+  assert.ok(short.tkShort, 'the TK check still warns');
+  await svc.start({ targetId: 'T', sideIds: ['A'], maxPrice: 70, goal: 2, parallel: 1, cardRole: true }, { force: true });
+  await svc.done;
+  assert.deepEqual([...world.users.T.made].sort(), ['a1', 'dear'], 'the Kart role player above the max price too; not the 71 one without the role');
+  assert.ok(logs.some(l => l.code === 'cf.startCardRole'));
 });

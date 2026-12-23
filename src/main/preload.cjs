@@ -61,7 +61,8 @@ contextBridge.exposeInMainWorld('dreamteam', {
   props: {
     run: (accountId) => ipcRenderer.invoke('props:run', accountId),
     stop: (accountId) => ipcRenderer.invoke('props:stop', accountId),
-    bags: (accountIds) => ipcRenderer.invoke('props:bags', accountIds)
+    bags: (accountIds) => ipcRenderer.invoke('props:bags', accountIds),
+    options: (patch) => ipcRenderer.invoke('props:options', patch)
   },
   activate: {
     start: (options) => ipcRenderer.invoke('activate:start', options),
@@ -315,6 +316,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
   // @strip-begin(basic)
   rotation: {
     setMode: (mode, on) => ipcRenderer.invoke('rotation:set-mode', { mode, on }),
+    setStyle: (style) => ipcRenderer.invoke('rotation:set-style', style),
     stop: (accountId) => ipcRenderer.invoke('rotation:stop', accountId),
     setRole: (mode, roleId, on) => ipcRenderer.invoke('rotation:set-role', { mode, roleId, on })
   },
@@ -375,6 +377,12 @@ contextBridge.exposeInMainWorld('dreamteam', {
     useFunds: (accountIds, itemIds, count) => ipcRenderer.invoke('bag:use-funds', { accountIds, itemIds, count }),
     useGifts: (accountIds, itemIds, count) => ipcRenderer.invoke('bag:use-gifts', { accountIds, itemIds, count })
   },
+  shop: {
+    read: (accountIds) => ipcRenderer.invoke('shop:read', { accountIds }),
+    plans: (orders) => ipcRenderer.invoke('shop:plans', { orders }),
+    buy: (orders) => ipcRenderer.invoke('shop:buy', { orders }),
+    stop: () => ipcRenderer.invoke('shop:stop')
+  },
   // @strip-end
   players: {
     refresh: () => ipcRenderer.invoke('players:refresh'),
@@ -423,7 +431,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
   cardFactory: {
     config: (patch) => ipcRenderer.invoke('card-factory:config', patch),
     tkCheck: (patch) => ipcRenderer.invoke('card-factory:tk-check', patch),
-    start: (config, fresh) => ipcRenderer.invoke('card-factory:start', { config, fresh }),
+    start: (config, fresh, force) => ipcRenderer.invoke('card-factory:start', { config, fresh, force: Boolean(force) }),
     stop: (force) => ipcRenderer.invoke('card-factory:stop', { force: Boolean(force) }),
     finish: () => ipcRenderer.invoke('card-factory:finish'),
     benches: () => ipcRenderer.invoke('card-factory:benches'),

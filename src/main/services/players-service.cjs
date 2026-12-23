@@ -38,8 +38,14 @@ function playerRow(p) {
   };
 }
 
+// How many of a player the teams own (the game's player card shows it as "Owners"; anonymous,
+// user 2026-12-24): POST /api/player/owners {playerId} → {success, owners, userPlayers, marketTickets}
+const OWNERS_URL = 'https://dreamteamph.com/api/player/owners';
+const OWNERS_AT_ONCE = 10;
+
 class PlayersService {
-  constructor({ store, activity, onChanged, onRefreshed, createSocket, now = () => Date.now() }) {
+  constructor({ store, activity, onChanged, onRefreshed, createSocket, now = () => Date.now(), fetchFn = (...a) => globalThis.fetch(...a) }) {
+    this.fetchFn = fetchFn;
     this.onRefreshed = onRefreshed; // (players, previousById) after every new list
     this.store = store;
     this.activity = activity;
@@ -50,6 +56,22 @@ class PlayersService {
     this.busy = false;
     this.timer = null;
     this.error = null;
+  }
+
+  async _owners(ids, old) {
+    const at = this._ownersAt = new Date(this.now()).toISOString();
+    const out = { ...old };
+    let i = 0;
+    const one = async id => {
+      try {
+        const r = await this.fetchFn(OWNERS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ playerId: id }), signal: AbortSignal.timeout(15000) });
+        const j = await r.json();
+        if (j?.success && Number.isFinite(Number(j.owners))) out[id] = { owners: Number(j.owners), market: Number(j.marketTickets) || 0, at };
+      } catch {}
+    };
+    await Promise.all(Array.from({ length: OWNERS_AT_ONCE }, async () => { while (i < ids.length) await one(ids[i++]); }));
+    for (const id of Object.keys(out)) if (!ids.includes(id)) delete out[id];
+    return out;
   }
 
   _data() { return this.store.getPlayersData() || { fetchedAt: null, day: null, players: [], history: {} }; }
@@ -91,6 +113,7 @@ class PlayersService {
         ratingBefore: old && old.rating !== p.rating ? old.rating : null,
         atBase: Boolean(bs), baseSince: bs?.since || null, baseSinceUnknown: Boolean(bs?.beforeHistory),
         roleIds: Array.isArray(m.roleIds) ? m.roleIds : [],
+        owners: data.owners?.[p.id]?.owners ?? null,
         card: card ? { stars: card.noTeam ? null : Number(card.stars || 0), cardCount: Number(card.cardCount || 0), noTeam: Boolean(card.noTeam), team: card.team || null } : null
       };
     });
@@ -153,7 +176,12 @@ class PlayersService {
       const down = players.filter(p => p.change < 0).length;
       const base = players.filter(p => p.isBase).length;
       try { this.onRefreshed?.(players, previousById, { day }); } catch {}
-      this.activity.add({ level: 'success', code: automatic ? 'pl.autoFetched' : 'pl.fetched', params: { count: players.length, up, down, base }, message: `Player list updated · ${players.length} players · ${up} up · ${down} down · ${base} at base` });
+      this.onChanged();
+      // the owner counts after the list (the list is already on the page); a failed one keeps its old count
+      const owners = await this._owners(players.map(p => p.id), data.owners || {});
+      this.store.savePlayersData({ ...this._data(), owners });
+      const got = players.filter(p => owners[p.id]?.at === this._ownersAt).length;
+      this.activity.add({ level: 'success', code: automatic ? 'pl.autoFetched' : 'pl.fetched', params: { count: players.length, up, down, base, owners: got }, message: `Player list updated · ${players.length} players · ${up} up · ${down} down · ${base} at base · owners of ${got}` });
       return this.snapshot();
     } catch (error) {
       this.error = error.message;
@@ -167,4 +195,4 @@ class PlayersService {
   }
 }
 
-module.exports = { PlayersService, playerRow, isBase, atBaseRule, lastUpdateCutoff, dayKey };
+module.exports = { OWNERS_URL, PlayersService, playerRow, isBase, atBaseRule, lastUpdateCutoff, dayKey };

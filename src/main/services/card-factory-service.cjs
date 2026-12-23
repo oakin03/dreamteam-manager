@@ -106,7 +106,10 @@ class CardFactoryService {
     const maxPrice = Math.floor(Number(raw.maxPrice));
     const goal = Math.floor(Number(raw.goal));
     const parallel = Math.max(1, Math.min(PARALLEL_MAX, Math.floor(Number(raw.parallel) || PARALLEL_DEFAULT)));
-    return { targetId, sideIds, maxPrice, goal, parallel };
+    // "Kart rolündeki oyuncuları da ekle" (user 2026-12-24): the players with the Kart role are
+    // signed too, whatever their price
+    const cardRole = Boolean(raw.cardRole);
+    return { targetId, sideIds, maxPrice, goal, parallel, cardRole };
   }
 
   saveConfig(raw = {}) {
@@ -139,7 +142,24 @@ class CardFactoryService {
   // fresh: the count starts again at 0 (a new goal); else it goes on from what was made
   // finishOnly (user 2026-12-06, "Yarım kalanları tamamla"): only the players already signed are
   // traded to the target and made cards; nothing new is signed, no TK check for the rest of the goal
-  async start(raw = {}, { fresh = false, finishOnly = false } = {}) {
+  // the players with the Kart role (Oyuncular / Kartlar page), read again at most once a minute
+  _cardIds() {
+    if (this._cardIdsAt && this.now() - this._cardIdsAt < 60000) return this._cardIdsSet;
+    const map = R.roleMapFrom(this.store.getCardMetadata?.() || {});
+    this._cardIdsSet = new Set([...map].filter(([, roles]) => roles.includes('card')).map(([id]) => id));
+    this._cardIdsAt = this.now();
+    return this._cardIdsSet;
+  }
+  // a Scout player this run signs: at or under the max price, or (switch on) one with the Kart role
+  _wanted(a) {
+    const cfg = this.data.run.config;
+    const price = Number(a.baseSalary) || 0;
+    if (!(price > 0)) return false;
+    return price <= cfg.maxPrice || Boolean(cfg.cardRole && this._cardIds().has(a.id));
+  }
+
+  // force: start although the TK check says short (the Kart role switch: the cost cannot be known)
+  async start(raw = {}, { fresh = false, finishOnly = false, force = false } = {}) {
     if (this.controller) throw new Error('Kart Fabrikası is already running.');
     const cfg = this._normalize({ ...(this.data.config || {}), ...raw });
     if (finishOnly) {
@@ -160,7 +180,7 @@ class CardFactoryService {
     const busy = [cfg.targetId, ...cfg.sideIds].filter(id => this.usedElsewhere(id));
     if (busy.length) throw new Error(`Auto Trade is using: ${busy.map(id => this._name(id)).join(', ')}`);
     if (!fresh && !finishOnly && (this.data.made || 0) >= cfg.goal) throw new Error(`The goal (${cfg.goal}) is already reached: ${this.data.made} made.`);
-    const tk = finishOnly ? { ok: true } : await this.tkCheck(cfg, { fresh });
+    const tk = finishOnly || force ? { ok: true } : await this.tkCheck(cfg, { fresh });
     if (!tk.ok) {
       this._log('error', 'tkShort', { funds: tk.funds ?? '?', need: tk.need, covers: tk.covers }, `Not started · the target has ${tk.funds ?? '?'} TK, the rest needs up to ${tk.need} TK (enough for ~${tk.covers} players)`, cfg.targetId);
       return { ...this.snapshot(), tkShort: tk };
@@ -174,7 +194,7 @@ class CardFactoryService {
     this._progressAt = this.now();
     this.data.run = { id: crypto.randomUUID(), status: 'running', finishOnly, startedAt: new Date(this.now()).toISOString(), finishedAt: null, config: cfg, madeAtStart: this.data.made || 0, accounts, message: null, error: null, password: crypto.randomBytes(4).toString('hex') };
     if (finishOnly) this._log('info', 'finishStart', { sides: this._sideHeld(), target: (this.data.targetHold || []).length }, `Kart Fabrikası finishes the started players · ${this._sideHeld()} on side accounts, ${(this.data.targetHold || []).length} on the target`, cfg.targetId);
-    else this._log('info', 'start', { goal: cfg.goal, made: this.data.made || 0, sides: cfg.sideIds.length, price: cfg.maxPrice, parallel: cfg.parallel }, `Kart Fabrikası started · ${this.data.made || 0}/${cfg.goal} · ${cfg.sideIds.length} side(s), ${cfg.parallel} at once · max ${cfg.maxPrice} TK`, cfg.targetId);
+    else this._log('info', cfg.cardRole ? 'startCardRole' : 'start', { goal: cfg.goal, made: this.data.made || 0, sides: cfg.sideIds.length, price: cfg.maxPrice, parallel: cfg.parallel }, `Kart Fabrikası started · ${this.data.made || 0}/${cfg.goal} · ${cfg.sideIds.length} side(s), ${cfg.parallel} at once · max ${cfg.maxPrice} TK${cfg.cardRole ? ' + Kart role players' : ''}`, cfg.targetId);
     this._save();
     this.controller = new AbortController();
     const signal = this.controller.signal;
@@ -397,7 +417,7 @@ class CardFactoryService {
       if (signal.aborted) throw abortError();
       if (!this._canSign()) return { signed, goal: true };
       const price = Number(a.baseSalary) || 0;
-      if (a.isSigned || !(price > 0) || price > cfg.maxPrice || roster.ids.has(a.id)) continue;
+      if (a.isSigned || !this._wanted(a) || roster.ids.has(a.id)) continue;
       // the target: under its lock and on a fresh roster / TK (the sides trade into it meanwhile)
       const step = async () => {
         if (isTarget) { roster = R.rosterOf(await conn.roster()); funds = await conn.funds().catch(() => funds); }
@@ -480,7 +500,7 @@ class CardFactoryService {
       // a friend's Scout is signable only in the last 10 minutes before it resets (game 2026-12): read again when it opens.
       // The board is the same for every reader (the Kartc accounts are friends of each other): one read tells all of them.
       if (b.opensIn > 0) { seen.set(u, this.now() + b.opensIn * 1000 + 3000); return {}; }
-      const cheap = (b.freeAgents || []).filter(a => !a.isSigned && Number(a.baseSalary) > 0 && Number(a.baseSalary) <= this.data.run.config.maxPrice);
+      const cheap = (b.freeAgents || []).filter(a => !a.isSigned && this._wanted(a));
       if (!cheap.length) { seen.set(u, this.now() + Math.max(FRIEND_SEEN_MS, (Number(b.refreshesIn) || 0) * 1000)); return {}; }
       const sign = Object.assign(a => this.friendNet.signFrom(id, u, a.id, signal), { friend: true, ownerName });
       const res = await this._signBoard(id, cheap, sign, room, signal);
@@ -839,7 +859,7 @@ class CardFactoryMulti {
     const bad = per.find(p => !p.ok);
     return { ...(bad || per[0]), ok: !bad, perTarget: per };
   }
-  async start(raw = {}, { fresh = false } = {}) {
+  async start(raw = {}, { fresh = false, force = false } = {}) {
     if (this.isRunning()) throw new Error('Kart Fabrikası is already running.');
     const cfg = this._normalize({ ...(this.all.config || {}), ...raw });
     if (!cfg.targetIds.length) throw new Error('Choose the target account.');
@@ -853,14 +873,14 @@ class CardFactoryMulti {
       this._end.set(keep || nextEndAt(cfg.endTime, this.now()));
     };
     this._stopping = false;
-    if (cfg.targetIds.length === 1) return this._child(cfg.targetId).start({ ...cfg, goal: this._goalOf(cfg, cfg.targetId) }, { fresh }).then(() => { armEnd(); return this.snapshot(); });
+    if (cfg.targetIds.length === 1) return this._child(cfg.targetId).start({ ...cfg, goal: this._goalOf(cfg, cfg.targetId) }, { fresh, force }).then(() => { armEnd(); return this.snapshot(); });
     const roleOf = id => this._accounts().find(a => a.id === id)?.role || 'side';
     const share = splitByRole(cfg.sideIds, cfg.targetIds, roleOf);
     let short = null;
     for (const tid of cfg.targetIds) {
       if (!share[tid].length) continue;
       try {
-        const r = await this._child(tid).start({ ...cfg, targetId: tid, sideIds: share[tid], goal: this._goalOf(cfg, tid) }, { fresh });
+        const r = await this._child(tid).start({ ...cfg, targetId: tid, sideIds: share[tid], goal: this._goalOf(cfg, tid) }, { fresh, force });
         if (r?.tkShort) short ||= { ...r.tkShort, targetId: tid };
         else this._watch(tid);
       } catch (error) {

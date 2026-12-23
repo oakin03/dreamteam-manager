@@ -5,6 +5,7 @@ import { useGroupedRows } from './AccountGroups';
 import { Drafted, DRAFT_TEXT } from './DraftPage';
 import LaborTab from './BagLabor';
 import InjuryTab from './BagInjury';
+import ShopTab from './BagShop';
 
 // Çanta (user 2026-11-11): item use, starting with X2 EXP. Counts per account, the time left of a
 // running boost, Use per account and for the ticked accounts.
@@ -15,8 +16,8 @@ const fill = (s, p = {}) => String(s).replace(/\{(\w+)\}/g, (_, k) => p[k] ?? ''
 
 const TEXT = {
   tr: {
-    title: 'Çanta', subtitle: 'Eşya kullanma · X2 EXP, Random kartlar, Funds Exchange, Hediye kutuları, Laborer Contract, Anestezi', read: 'Çantaları oku', reading: 'Okunuyor…',
-    tabXp: 'X2 EXP', tabCards: 'Random Card', tabLabor: 'Laborer Contract', tabInjury: 'Anestezi',
+    title: 'Çanta', subtitle: 'Eşya kullanma · X2 EXP, Random kartlar, Funds Exchange, Hediye kutuları, Laborer Contract, Anestezi, Mağazalar', read: 'Çantaları oku', reading: 'Okunuyor…',
+    tabShop: 'Mağazalar', tabXp: 'X2 EXP', tabCards: 'Random Card', tabLabor: 'Laborer Contract', tabInjury: 'Anestezi',
     account: 'Hesap', active: 'X2 EXP durumu', none: '—', use: 'Kullan', using: 'Kullanılıyor…', status: 'Süreyi oku',
     useSel: 'Seçilenlere kullan ({n})', selectAll: 'Tümünü seç', clear: 'Seçimi kaldır', notRead: 'Okunmadı',
     left: '{t} kaldı', unknownLeft: 'Kullanılmamış ya da süre bilinmiyor', activeTag: 'Aktif',
@@ -59,8 +60,8 @@ const TEXT = {
     ]
   },
   en: {
-    title: 'Bag', subtitle: 'Using items · X2 EXP, Random cards, Funds Exchange, Laborer Contract, Anesthesia', read: 'Read bags', reading: 'Reading…',
-    tabXp: 'X2 EXP', tabCards: 'Random Card', tabLabor: 'Laborer Contract', tabInjury: 'Anesthesia',
+    title: 'Bag', subtitle: 'Using items · X2 EXP, Random cards, Funds Exchange, Laborer Contract, Anesthesia, Shops', read: 'Read bags', reading: 'Reading…',
+    tabShop: 'Shops', tabXp: 'X2 EXP', tabCards: 'Random Card', tabLabor: 'Laborer Contract', tabInjury: 'Anesthesia',
     account: 'Account', active: 'X2 EXP status', none: '—', use: 'Use', using: 'Using…', status: 'Read time left',
     useSel: 'Use on selected ({n})', selectAll: 'Select all', clear: 'Clear selection', notRead: 'Not read',
     left: '{t} left', unknownLeft: 'Not used or time unknown', activeTag: 'Active',
@@ -118,7 +119,7 @@ export default function BagPage({ state, t, toast, tab: openTab = null }) {
   const [tab, setTab] = useState(() => { if (openTab) return openTab; try { return localStorage.getItem('bag.tab') || 'xp'; } catch { return 'xp'; } });
   const pickTab = id => { setTab(id); try { localStorage.setItem('bag.tab', id); } catch {} };
   useEffect(() => { if (api.bag && !Object.keys(b.bags || {}).length) api.bag.read().catch(() => {}); }, []);
-  const tabs = [['xp', x.tabXp], ['cards', x.tabCards], ['funds', x.tabFunds], ['gifts', x.tabGifts], ['labor', x.tabLabor], ['injury', x.tabInjury]];
+  const tabs = [['xp', x.tabXp], ['cards', x.tabCards], ['funds', x.tabFunds], ['gifts', x.tabGifts], ['labor', x.tabLabor], ['injury', x.tabInjury], ['shop', x.tabShop]];
   return <div className="page bag-page">
     <div className="page-title"><div><h1>{x.title}</h1><span className="subtitle">{x.subtitle}</span></div>
       <div className="toolbar"><button className="btn ghost" disabled={b.reading} onClick={() => api.bag.read().catch(e => toast(e.message, 'error'))}>{b.reading ? x.reading : x.read}</button></div></div>
@@ -129,6 +130,7 @@ export default function BagPage({ state, t, toast, tab: openTab = null }) {
     {tab === 'gifts' && <FundsTab key="gifts" mode="gifts" t={t} state={state} toast={toast} x={x} b={b} />}
     {tab === 'labor' && <LaborTab state={state} t={t} toast={toast} />}
     {tab === 'injury' && <InjuryTab state={state} t={t} toast={toast} />}
+    {tab === 'shop' && <ShopTab state={state} t={t} toast={toast} />}
   </div>;
 }
 

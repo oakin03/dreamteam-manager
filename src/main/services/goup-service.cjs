@@ -381,7 +381,7 @@ class GoUpService {
           const msg = String(r?.error || r?.message || 'refused');
           if (/attempt|limit|no more|remaining/i.test(msg)) break;
           if (/inactive|not active|event/i.test(msg)) throw new InactiveError(msg);
-          const inj = await handleInjury(id, msg, 'Go-up');
+          const inj = await handleInjury(id, msg, 'Go-up', signal);
           if (inj === false) throw new InjuredError(msg);
           if (inj === true) continue;
           failures++;

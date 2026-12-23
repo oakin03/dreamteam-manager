@@ -1,7 +1,8 @@
 'use strict';
 // Müşteri (customer) accounts (user 2026-12-12): a fixed account role whose accounts must not gain
 // XP. Every feature that plays a match or collects a reward is off for them unless switched on on
-// the Müşteri page; Daily Reward (no XP in its 6 tiers), Daily Sign-in and 600-Day Sign In are on.
+// the Müşteri page; Daily Reward (no XP in its 6 tiers), Daily Sign-in, 600-Day Sign In and tournament registration
+// (user 2026-12-24) are on.
 // The switches are NOT saved: every launch starts from the defaults (user rule).
 // Auto Play is never started on them by a bulk start ("start all", roles, schedules); only their own
 // Play button starts it.
@@ -16,7 +17,7 @@ const FEATURES = [
   { key: 'tasks', def: false, events: ['claimDailyTaskReward', 'claimAllDailyTaskRewards'] },
   { key: 'friendly', def: false, events: ['createFM', 'joinFM'] },
   { key: 'group', def: false, events: ['createParty', 'joinParty', 'findPartyMatch'] },
-  { key: 'tournament', def: false, events: ['registerMultiplayer'] },
+  { key: 'tournament', def: true, events: ['registerMultiplayer'] },
   { key: 'pvp', def: false, events: ['findPvpMatch'] },
   { key: 'tower', def: false, events: ['playTowerChallengeMatch'] },
   { key: 'goup', def: false, events: ['findGoUpMatch'] },

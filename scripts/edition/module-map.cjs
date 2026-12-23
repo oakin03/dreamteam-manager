@@ -35,7 +35,7 @@ module.exports = {
   },
   // Rotasyon (match control during the game modes)
   rotation: {
-    files: ['src/main/services/match-control.cjs'],
+    files: ['src/main/services/match-control.cjs', 'src/main/services/rotation-plan.cjs'],
     stubs: ['src/renderer/components/RotationPanel.jsx'],
     forbidden: ['MatchControl', 'matchControl', 'RotationPanel', 'RotationModes', 'RotationLive', "'rotation:", 'api.rotation']
   },

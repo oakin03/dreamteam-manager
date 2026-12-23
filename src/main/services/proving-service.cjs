@@ -300,7 +300,7 @@ class DailyBossService extends ProvingBase {
           const msg = String(r?.error || r?.message || 'refused');
           if (NO_ATTEMPTS.test(msg)) break;
           if (NOT_LOGGED_IN.test(msg)) throw notLoggedInError(msg);
-          const inj = await handleInjury(id, msg, 'Daily Boss');
+          const inj = await handleInjury(id, msg, 'Daily Boss', signal);
           if (inj === false) throw new InjuredError(msg);
           if (inj === true) continue;
           failures++;
@@ -421,7 +421,7 @@ class EliteAscentService extends ProvingBase {
           const msg = String(r?.error || r?.message || 'refused');
           if (NO_ATTEMPTS.test(msg) && !/floor/i.test(msg)) break;
           if (NOT_LOGGED_IN.test(msg)) throw notLoggedInError(msg);
-          const inj = await handleInjury(id, msg, 'Elite Ascent');
+          const inj = await handleInjury(id, msg, 'Elite Ascent', signal);
           if (inj === false) throw new InjuredError(msg);
           if (inj === true) continue;
           failures++;
@@ -782,7 +782,7 @@ class ProfessionalService extends ProvingBase {
         if (!r?.success) {
           const msg = String(r?.error || r?.message || 'refused');
           if (NOT_LOGGED_IN.test(msg)) throw notLoggedInError(msg);
-          const inj = await handleInjury(id, msg, 'Professional');
+          const inj = await handleInjury(id, msg, 'Professional', signal);
           if (inj === false) throw new InjuredError(msg);
           if (inj === true) continue;
           failures++;

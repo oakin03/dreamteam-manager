@@ -781,12 +781,35 @@ let guard = null;
 function setGuard(g) { guard = g; }
 // A match start was refused with the injury message: true when the account can try again now
 // (fixed), false when it has to wait (the guard keeps it; the caller stops retrying).
-async function handleInjury(accountId, message, source) {
+async function handleInjury(accountId, message, source, signal = null) {
+  // over the salary cap: usually for a moment only (Scout Hunter / Auto Draft sign a player and
+  // list one, Auto Trade makes room), so wait and try again instead of stopping (user 2026-12-24)
+  // (Auto Play has its own cap handling: Auto Trade makes room)
+  if (source !== 'Auto Play' && CAP_RE.test(String(message || ''))) return waitCap(accountId, source, signal);
   // an empty starter position (not an injury, but the same refusal of every match start)
   if (isMissingStarter(message)) return guard ? guard.fillMissing(accountId).catch(() => false) : false;
   if (!isInjuryError(message)) return null;
   if (!guard) return false;
   return guard.report(accountId, message, source).catch(() => false);
+}
+const CAP_RE = /salary cap/i;
+const CAP = { waitMs: 60 * 1000, giveUpMs: 15 * 60 * 1000 };
+const capEpisodes = new Map();   // accountId -> {at, last}: the first and the last cap refusal of this spell
+// true: waited a minute, try again; null: over the cap for 15 min, the caller's own cap handling
+async function waitCap(accountId, source, signal) {
+  const now = Date.now();
+  let e = capEpisodes.get(accountId);
+  if (!e || now - e.last > CAP.giveUpMs) {
+    e = { at: now, last: now };
+    guard?._log?.(accountId, 'warning', 'capWait', { source, min: Math.round(CAP.giveUpMs / 60000) }, `${source}: over the salary cap · trying again every minute for up to ${Math.round(CAP.giveUpMs / 60000)} min`);
+  }
+  if (now - e.at >= CAP.giveUpMs) { capEpisodes.delete(accountId); return null; }
+  e.last = now; capEpisodes.set(accountId, e);
+  await new Promise((resolve, reject) => {
+    const t = setTimeout(resolve, CAP.waitMs);
+    signal?.addEventListener?.('abort', () => { clearTimeout(t); const err = new Error('Aborted'); err.name = 'AbortError'; reject(err); }, { once: true });
+  });
+  return true;
 }
 const injuryBlocked = id => Boolean(guard?.isBlocked(id));
 const waitInjuryClear = (id, signal) => (guard ? guard.waitClear(id, signal) : Promise.resolve(true));
@@ -795,4 +818,4 @@ class InjuredError extends Error {
   constructor(message) { super(message); this.name = 'InjuredError'; this.injured = true; }
 }
 
-module.exports = { InjuryGuard, setGuard, handleInjury, injuryBlocked, waitInjuryClear, isInjuryError, isMissingStarter, lineupFix, rosterRows, injuredNamesOf, planSwaps, InjuredError, ANESTHESIA_ID };
+module.exports = { CAP, waitCap, InjuryGuard, setGuard, handleInjury, injuryBlocked, waitInjuryClear, isInjuryError, isMissingStarter, lineupFix, rosterRows, injuredNamesOf, planSwaps, InjuredError, ANESTHESIA_ID };

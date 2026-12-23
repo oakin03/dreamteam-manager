@@ -90,6 +90,7 @@ const { TurnstileFarm, chromeOpener, setTokenSource } = require('./services/http
 const { PlayersService } = require('./services/players-service.cjs');
 const { RostersService } = require('./services/rosters-service.cjs');
 const { BagService } = require('./services/bag-service.cjs'); // @strip(match)
+const { ShopService } = require('./services/shop-service.cjs'); // @strip(match)
 const { LaborService } = require('./services/labor-service.cjs'); // @strip(match)
 const { InjuryGuard, setGuard: setInjuryGuard } = require('./services/injury-guard.cjs');
 const { ScoutHunter } = require('./services/scout-hunter.cjs'); // @strip(basic)
@@ -182,6 +183,7 @@ let netRoutes;
 let players;
 let rosters;
 let bag;
+let shop; // @strip(match)
 let labor;
 let injuryGuard;
 let hunter;
@@ -308,6 +310,7 @@ function snapshot({ incremental = false, force = false } = {}) {
     tournament: lz('tournament', () => tournament?.snapshot() || { runtime: { status: 'idle' }, accounts: {}, events: [] }),
     tournamentLevel: tournamentLevel?.snapshot() || null, // @strip(basic)
     bag: lz('bag', () => bag?.snapshot() || null), // @strip(match)
+    shop: lz('shop', () => shop?.snapshot() || null), // @strip(match)
     labor: lz('labor', () => labor?.snapshot() || null), // @strip(match)
     injuryGuard: lz('injuryGuard', () => injuryGuard?.snapshot() || null),
     injuryViewer: injuryViewerState(),
@@ -1685,6 +1688,8 @@ function initServices() {
   office = new OfficeService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState }); // @strip(match)
   // Office → Lonca: reads only when the page asks; a manual donation counts as the day's routine one // @strip(match)
   alliance = new AllianceService({ store, activity, gameHealth, sessions: gameSessions, hooks: { donated: id => dailyRoutine?.noteDonation?.(id) } }); // @strip(match)
+  // Çanta → Mağazalar: PVP / Guild / Go-up shop points + exclusive equipment; guild points from the Lonca read // @strip(match)
+  shop = new ShopService({ store, activity, sessions: gameSessions, onChanged: emitState, readGuild: () => alliance.readPoints().catch(error => { error.points = alliance.points; throw error; }) }); // @strip(match)
   big3 = new Big3Auto({ store, activity, office, gameHealth, isPaused: () => Boolean(globalPause), onChanged: emitState }); // @strip(match)
   office.big3AutoOn = () => big3.enabled(); // @strip(match)
   magicTeam = new MagicTeamService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
@@ -2199,11 +2204,14 @@ function registerIpc() {
   // Kart Fabrikası: the run's accounts step aside like for Auto Trade (Auto Play, equipment, market)
   ipcMain.handle('card-factory:config', async (_event, patch) => cardFactory.saveConfig(patch || {}));
   ipcMain.handle('card-factory:tk-check', async (_event, patch) => cardFactory.tkCheck(patch || {}));
-  ipcMain.handle('card-factory:start', async (_event, { config, fresh } = {}) => {
+  ipcMain.handle('card-factory:start', async (_event, { config, fresh, force } = {}) => {
     const cfg = { ...(cardFactory.snapshot().config || {}), ...(config || {}) };
-    const tk = await cardFactory.tkCheck(cfg, { fresh: Boolean(fresh) });
-    if (!tk.ok) return { ...cardFactory.snapshot(), tkShort: tk };
-    return cardFactory.start(cfg, { fresh: Boolean(fresh) });
+    // force (user 2026-12-24): with the Kart role switch the TK warning can be passed
+    if (!(force && cfg.cardRole)) {
+      const tk = await cardFactory.tkCheck(cfg, { fresh: Boolean(fresh) });
+      if (!tk.ok) return { ...cardFactory.snapshot(), tkShort: tk };
+    }
+    return cardFactory.start(cfg, { fresh: Boolean(fresh), force: Boolean(force && cfg.cardRole) });
   });
   ipcMain.handle('card-factory:stop', async (_event, { force } = {}) => cardFactory.stop({ force: Boolean(force) }));
   ipcMain.handle('card-factory:finish', async () => cardFactory.finish());
@@ -2361,6 +2369,7 @@ function registerIpc() {
   ipcMain.handle('players:refresh', async () => players.refresh());
   ipcMain.handle('rosters:refresh', async () => rosters.refresh());
   ipcMain.handle('rotation:set-mode', async (_event, { mode, on }) => matchControl.setMode(mode, on)); // @strip(basic)
+  ipcMain.handle('rotation:set-style', async (_event, style) => matchControl.setStyle(style)); // @strip(basic)
   ipcMain.handle('rotation:stop', async (_event, accountId) => matchControl.stopAccount(accountId)); // @strip(basic)
   ipcMain.handle('rotation:set-role', async (_event, { mode, roleId, on }) => matchControl.setRole(mode, roleId, on)); // @strip(basic)
   ipcMain.handle('ots:set-enabled', async (_event, on) => ots.setEnabled(Boolean(on))); // @strip(basic)
@@ -2388,6 +2397,10 @@ function registerIpc() {
   ipcMain.handle('bag:open-cards', async (_event, { accountIds, itemIds, count } = {}) => bag.openCards({ accountIds: Array.isArray(accountIds) ? accountIds : [], itemIds: Array.isArray(itemIds) ? itemIds : [], count }));
   ipcMain.handle('bag:use-funds', async (_event, { accountIds, itemIds, count } = {}) => bag.useFunds({ accountIds: Array.isArray(accountIds) ? accountIds : [], itemIds: Array.isArray(itemIds) ? itemIds : [], count: count || null }));
   ipcMain.handle('bag:use-gifts', async (_event, { accountIds, itemIds, count } = {}) => bag.useGifts({ accountIds: Array.isArray(accountIds) ? accountIds : [], itemIds: Array.isArray(itemIds) ? itemIds : [], count: count || null }));
+  ipcMain.handle('shop:read', async (_event, { accountIds } = {}) => shop.read(Array.isArray(accountIds) ? accountIds : null));
+  ipcMain.handle('shop:plans', async (_event, { orders } = {}) => shop.plans(Array.isArray(orders) ? orders : []));
+  ipcMain.handle('shop:buy', async (_event, { orders } = {}) => shop.buy(Array.isArray(orders) ? orders : []));
+  ipcMain.handle('shop:stop', async () => shop.stop());
   ipcMain.handle('bag:status', async (_event, { accountId } = {}) => { await bag.status(accountId); return bag.snapshot(); });
   // @strip-end
   ipcMain.handle('vp:refresh', async () => valuePredict.refresh());
@@ -2417,6 +2430,7 @@ function registerIpc() {
   ipcMain.handle('props:run', async (_event, accountId) => { matchControl?.forProps(accountId); return props.run(accountId); }); // @strip(basic)
   //@only(basic) ipcMain.handle('props:run', async (_event, accountId) => props.run(accountId));
   ipcMain.handle('props:stop', async (_event, accountId) => { props.stop(accountId); return props.snapshot(); });
+  ipcMain.handle('props:options', async (_event, patch) => props.setOptions(patch || {}));
   ipcMain.handle('props:bags', async (_event, accountIds) => props.bagsOf(Array.isArray(accountIds) ? accountIds : null));
   const firstPageGuard = () => {
     const main = firstCardsId();

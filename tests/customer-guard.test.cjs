@@ -30,9 +30,10 @@ test('customer guard: inert until configured, then defaults (sign-ins + Daily Re
   assert.equal(guard.allows('c1', 'dailyReward'), true);
   assert.equal(guard.allows('c1', 'signIn'), true);
   assert.equal(guard.allows('c1', 'signIn600'), true);
-  for (const k of ['tasks', 'friendly', 'group', 'tournament', 'pvp', 'big3', 'ots', 'draft']) assert.equal(guard.allows('c1', k), false, k);
+  assert.equal(guard.allows('c1', 'tournament'), true);
+  for (const k of ['tasks', 'friendly', 'group', 'pvp', 'big3', 'ots', 'draft']) assert.equal(guard.allows('c1', k), false, k);
   assert.equal(guard.allows('s1', 'pvp'), true);
-  assert.deepEqual(guard.filter(['c1', 's1'], 'tournament'), ['s1']);
+  assert.deepEqual(guard.filter(['c1', 's1'], 'pvp'), ['s1']);
   assert.deepEqual(guard.withoutCustomers(['c1', 's1']), ['s1']);
   // the socket safety net: by the event and the customer's user id only
   assert.match(guard.blockedEvent('findPvpMatch', 'u1'), /Müşteri/);

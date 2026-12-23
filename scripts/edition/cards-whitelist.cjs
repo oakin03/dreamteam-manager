@@ -68,7 +68,7 @@ const FORBIDDEN = [
   'tk-transfer-service', 'TkTransferService', 'apk-transfer', 'trading-hall-service', 'TradingHallService', 'scheduler.cjs', 'SchedulerService',
   'pvp-service', 'PvpService', 'tower-service', 'TowerService', 'draft-service', 'DraftService', 'auto-draft', 'AutoDraftService',
   'equipment-service', 'EquipmentService', 'signup-service', 'SignupService', 'buy-service', 'BuyService', 'quiz-service', 'QuizService',
-  'daily-routine-service', 'DailyRoutineService', 'office-service', 'OfficeService', 'match-control', 'MatchControl', 'scout-service',
+  'daily-routine-service', 'DailyRoutineService', 'office-service', 'OfficeService', 'match-control', 'MatchControl', 'rotation-plan', 'scout-service',
   'ScoutService', 'players-service', 'PlayersService', 'friend-network', 'FriendNetwork', 'game-events', 'GameEvents', 'activity.cjs',
   'ActivityService', 'mcp-sync', 'default-tasks',
   // the owner license panel and its token

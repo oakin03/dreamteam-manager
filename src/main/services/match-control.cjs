@@ -1,5 +1,6 @@
 const { GameSocket } = require('./game-socket.cjs');
 const { eachAtOnce } = require('./wide.cjs');
+const { adviseTeam, BetaLearner, DEF: PLAN, GAME_S, HALF_S } = require('./rotation-plan.cjs');
 
 // Rotasyon (user 2026-11-13): during the matches of the game modes (not Auto Play's PK) the app
 // rotates the players and uses the timeouts by the user's own plan, and switches tactics.
@@ -15,22 +16,22 @@ const { eachAtOnce } = require('./wide.cjs');
 //   useTimeout(matchId, userId): 3 per match, +5 stamina for everyone; halftime gives +10
 //   setActiveStrategyLiveStat {userId, matchId, strategyType, strategy{...isActive}}
 //
-// The user's plan:
-//   Q1: nothing. Q2, shortly after it starts: the starters ("aces") go out one by one, most tired
-//   first, every ~6 s, each replaced by the bench player that fits its slot (best position fit over
-//   the whole lineup: a SG/SF goes to SF when a pure SG is there too). From Q3: a timeout when the
-//   highest stamina on the court is 95 or less; the same for the second; the last one when the
-//   fittest ace on the bench reaches 95, and in that timeout every ace comes back to its own slot.
-//   No bench: timeouts only, never in the first half (props may be used at halftime). Fouls ignored.
-//   The match always ends with the aces. Tactics: when not far behind and not winning easily, our
-//   defense switches to the one that beats their offense, our offense to the one that beats their
-//   defense (one at a time, both in a timeout), at our highest level, and kept until the opponent
-//   changes that tactic.
+// The plan (user 2026-12-23, replaces the fixed 'all aces out in Q2, back in a Q3/Q4 timeout'):
+//   Every ace slot has one bench partner (best position fit over the whole lineup: a SG/SF goes to
+//   SF when a pure SG is there too). On every update rotation-plan.cjs simulates the rest of the
+//   match for that slot and says whether the ace should rest now (and till when) or come back now;
+//   the biggest gain goes first, one substitution per 6 s, at most 2 rests per ace. It learns from
+//   the match itself how much stamina costs this team's power (β, from the game's own team
+//   offense / defense) and how fast each player tires. A weak bench or a team whose power hardly
+//   falls with stamina (heavily enhanced equipment) may not rotate at all.
+//   Timeouts only in the second half (props are given at halftime, the first-half +5 would be lost
+//   under the cap): one whenever every player on court and every ace on the bench is at 95 or less;
+//   the planner's moves are made inside it. The match always ends with the aces. Tactics: at the
+//   start and every time the opponent changes, our defense switches to the one that beats their
+//   offense and our offense to the one that beats their defense, at our highest level.
 const SCAN_MS = 8000;
 const SUB_GAP_MS = 6000;
-const STRATEGY_GAP_MS = 6500;
 const TIMEOUT_GAP_MS = 15000;
-const Q2_START_AFTER_S = 15;          // seconds into Q2 before the first substitution
 // Q4: aces back at the latest this many game seconds before the end. The game clock runs ~13×
 // faster than real time (Q2's 5 substitutions took ~24 s), so this is a few real seconds only.
 const ACE_BACK_LATE_S = 240;
@@ -40,8 +41,14 @@ const ACE_BACK_LATE_S = 240;
 // return starts LATE_PER_ACE_S game seconds earlier for every ace still on the bench.
 const TIMEOUT_WINDOW_MS = 3200;
 const LATE_PER_ACE_S = 90;
-const FAR_BEHIND = 15;
-const EASY_LEAD = 10;
+const MAX_RESTS = 2;              // rests per ace (user 2026-12-23: two if it wins more matches)
+// Rotation style (user 2026-12-24): 'model' = the planner (rotation-plan.cjs); 'fixed' = the user's
+// timetable: the aces go out one by one (most tired first) from FIXED_OUT_AFTER_S into Q2, once
+// each, and come back one by one in the last FIXED_BACK_S of Q3 (in a timeout there all at once,
+// spread). The timeouts, tactics, props and the Q4 safety net are the same in both.
+const STYLES = ['model', 'fixed'];
+const FIXED_OUT_AFTER_S = 150;   // 2.5 game minutes into Q2 (the old timetable went out 15 s in)
+const FIXED_BACK_S = 300;        // the last 5 minutes of Q3
 const MODE_OF_TYPE = {
   MP: 'tournament', PROFESSIONAL: 'professional', HOF: 'professional', HONOR_WAY: 'professional', LEGACY_WAY: 'professional', PLAYOFF: 'professional',
   TOWER_CHALLENGER: 'tower', TOWER_THREAT: 'tower', TOWER_RIVAL: 'tower', BACK_TO_PEAK: 'ascent', GOUP: 'goup', DAILY_BOSS: 'boss',
@@ -109,6 +116,10 @@ class Controller {
     this.lastSubAt = 0; this.lastTimeoutAt = 0; this.lastStrategyAt = 0;
     this.subs = 0; this.timeoutsUsed = 0; this.strategyChanges = 0;
     this.acesBack = false;
+    this.rests = {};              // slot -> rests so far
+    this.beta = new BetaLearner(mgr.betas?.get(accountId) ?? PLAN.beta, Boolean(mgr.betas?.has(accountId)));
+    this.drains = new Map();      // player id -> stamina lost per game second on court (learned)
+    this.seen = new Map();        // player id -> {g, s, on} at the last update
     this.busy = false;
     this.ended = false;
     this.note = 'connecting';
@@ -149,6 +160,7 @@ class Controller {
     if (this.ended) return;
     this.ended = true;
     if (why === 'ended') this.mgr.finished?.add(this.match.match_id);
+    if (this.beta.n >= 5) this.mgr.betas?.set(this.accountId, this.beta.value);
     try { this.gs?.close(); } catch {}
     try { this.ws?.close(); } catch {}
     if (why === 'ended') this._log('success', 'done', { subs: this.subs, timeouts: this.timeoutsUsed, strategies: this.strategyChanges }, `Rotation done · ${this.subs} substitution(s), ${this.timeoutsUsed} timeout(s), ${this.strategyChanges} tactic change(s)`);
@@ -161,7 +173,33 @@ class Controller {
     if (!d || !(d.hostTeam || d.opponentTeam)) return false;
     this.state = { ...(this.state || {}), ...d, isHalftime: Boolean(d.isHalftime) };
     this._learn(d);
+    this._observe();
     return true;
+  }
+
+  _power(id) { const f = this.full?.get(id) || {}; return (Number(f.totalOffense ?? f.offense) || 0) + (Number(f.totalDefense ?? f.defense) || 0); }
+  _off(id) { const f = this.full?.get(id) || {}; return Number(f.totalOffense ?? f.offense) || 0; }
+  _def(id) { const f = this.full?.get(id) || {}; return Number(f.totalDefense ?? f.defense) || 0; }
+  _drain(id) { return this.drains.get(id) ?? PLAN.drain; }
+  _gameSecond(s = this.state) { const q = Number(s?.quarter) || 0, left = secondsOf(s?.timeLeft); return q && left != null ? (q - 1) * 720 + (720 - left) : null; }
+  // what the match teaches: each player's stamina loss on court, and β from the team's power
+  _observe() {
+    const s = this.state, mine = this._mine();
+    const g = this._gameSecond();
+    if (!mine || s.isHalftime || g == null) return;
+    const court = mine.starters || [];
+    for (const p of court) {
+      const prev = this.seen.get(p.id), now = Number(p.stamina);
+      if (prev?.on && g > prev.g && g - prev.g <= 120 && now <= prev.s) {
+        const r = (prev.s - now) / (g - prev.g), old = this.drains.get(p.id);
+        this.drains.set(p.id, old == null ? r : old * 0.85 + r * 0.15);
+      }
+    }
+    for (const p of court) this.seen.set(p.id, { g, s: Number(p.stamina), on: true });
+    for (const p of mine.bench || []) this.seen.set(p.id, { g, s: Number(p.stamina), on: false });
+    const st = x => x?.strategies || {};
+    const key = [court.map(p => p.id).sort().join(), st(mine).offense?.name, st(mine).defense?.name, st(this._theirs()).offense?.name, st(this._theirs()).defense?.name].join('|');
+    this.beta.add({ key, total: Number(mine.totalOffense) + Number(mine.totalDefense), players: court.map(p => ({ id: p.id, power: this._power(p.id), stamina: Number(p.stamina) })) });
   }
 
   _log(level, code, params, message) { this.mgr._log(level, code, params, message, this.accountId); }
@@ -195,6 +233,8 @@ class Controller {
       const aceIds = new Set(Object.values(this.aces || {}));
       const benchAces = (mine.bench || []).filter(p => aceIds.has(p.id));
       this.note = `Q${q} ${s.timeLeft || ''}`;
+      const fixed = this.mgr.style?.() === 'fixed';
+      const backWindow = (q === 3 && left != null && left <= FIXED_BACK_S) || q >= 4;
       // ---- Q2: rotate the aces out one by one, most tired first
       // props asked (user 2026-11-13): only the starting five get them, so no Q2 rotation and the
       // aces go back on court before halftime (the game sends nothing during halftime)
@@ -202,27 +242,13 @@ class Controller {
         if (benchAces.length && now - this.lastSubAt >= SUB_GAP_MS) { if (!(await this._oneAceBack())) this._log('info', 'propsAces', {}, 'Rotation: props asked · the aces are back on court'); return; }
         if (!benchAces.length) this.acesBack = true;
       }
-      if (q === 2 && left != null && left <= 12 * 60 - Q2_START_AFTER_S && !this.acesBack && !this.propsWanted) {
-        if (!this.plan) {
-          const benchFresh = bench.filter(p => !aceIds.has(p.id));
-          const tired = Object.fromEntries(court.map(p => [p.slot, 100 - stam(p)]));
-          this.plan = assignBench(Object.keys(this.aces || {}), benchFresh, tired);
-        }
-        const todo = this.plan.filter(p => court.some(c => c.slot === p.slot && aceIds.has(c.id)) && bench.some(b => b.id === p.id));
-        if (todo.length && now - this.lastSubAt >= SUB_GAP_MS) {
-          const next = todo.sort((a, b) => stam(court.find(c => c.slot === a.slot)) - stam(court.find(c => c.slot === b.slot)))[0];
-          await this._swap([{ slot: next.slot, inId: next.id }]);
-          return;
-        }
-      }
-      // ---- from Q3: the timeouts (never in the first half)
+      // ---- from Q3: the timeouts (never in the first half: props are given at halftime)
       if (q >= 3 && myTimeouts > 0 && now - this.lastTimeoutAt >= TIMEOUT_GAP_MS) {
-        const rotated = benchAces.length > 0;
-        const lastOne = myTimeouts === 1;
-        if (rotated && lastOne) {
-          if (Math.max(...benchAces.map(stam)) >= 95) { await this._timeout('aces'); await this._acesBack(TIMEOUT_WINDOW_MS); return; }
-        } else if (court.length && Math.max(...court.map(stam)) <= 95) {
+        const pool = [...court, ...benchAces];
+        if (pool.length && Math.max(...pool.map(stam)) <= 95) {
           await this._timeout('stamina');
+          if (!fixed) await this._planMoves(true);
+          else if (backWindow && this._aceMoves().length) { await this._swapInTurn(this._aceMoves(), TIMEOUT_WINDOW_MS); this.acesBack = true; }
           return;
         }
       }
@@ -232,9 +258,110 @@ class Controller {
         this.lateReturn = true;
         if (now - this.lastSubAt >= SUB_GAP_MS) { await this._oneAceBack(); return; }
       }
+      // ---- the user's timetable ('fixed'): out from 2.5 min into Q2, back in the last 5 min of Q3
+      if (fixed) {
+        if (now - this.lastSubAt >= SUB_GAP_MS) {
+          if (backWindow && benchAces.length) { await this._oneAceBack(); return; }
+          if (q === 2 && left != null && left <= 720 - FIXED_OUT_AFTER_S && !this.fixedOut && !this.propsWanted) {
+            if (!this.plan) {
+              const fresh = bench.filter(p => !aceIds.has(p.id));
+              this.plan = assignBench(Object.keys(this.aces || {}), fresh, Object.fromEntries(court.map(p => [p.slot, 100 - stam(p)])));
+            }
+            const todo = this.plan.filter(p => !this.rests[p.slot] && court.some(c => c.slot === p.slot && aceIds.has(c.id)) && bench.some(b => b.id === p.id && !(Number(b.fouls) >= 6)));
+            if (todo.length) {
+              const next = todo.sort((a, b) => stam(court.find(c => c.slot === a.slot)) - stam(court.find(c => c.slot === b.slot)))[0];
+              this.rests[next.slot] = 1; this.acesBack = false;
+              await this._swap([{ slot: next.slot, inId: next.id }]);
+              return;
+            }
+            this.fixedOut = true;
+          }
+        }
+        await this._tactics(mine, theirs);
+        return;
+      }
+      // ---- the planner: rest / bring back (props asked: not before halftime)
+      if (!this.lateReturn && !(this.propsWanted && q <= 2) && now - this.lastSubAt >= SUB_GAP_MS) {
+        if (await this._planMoves(false)) return;
+      }
       // ---- tactics
       await this._tactics(mine, theirs);
     } finally { this.busy = false; }
+  }
+
+  // every ace slot whose ace and partner can swap now, with rotation-plan's advice, biggest gain first
+  _advice() {
+    const s = this.state, mine = this._mine();
+    const t0 = this._gameSecond();
+    if (t0 == null || !mine || !this.aces) return [];
+    const court = mine.starters || [], bench = mine.bench || [];
+    const aceIds = new Set(Object.values(this.aces));
+    if (!this.plan) {
+      const fresh = bench.filter(p => !aceIds.has(p.id)).map(p => ({ ...p, position: this.positions.get(p.id) }));
+      this.plan = assignBench(Object.keys(this.aces), fresh, {});
+    }
+    const left = Number(s.timeouts?.[this.userId] ?? 0);
+    const from = Math.max(t0, HALF_S);
+    const timeouts = [60, 120, 180].slice(0, left).map(x => from + x);
+    const acesOut = bench.filter(p => aceIds.has(p.id)).length;
+    // back early enough for every ace to return one at a time before the safety net starts
+    const lastBack = GAME_S - (ACE_BACK_LATE_S + (acesOut + 1) * LATE_PER_ACE_S) - 60;
+    const st = p => Number(p?.stamina ?? 100);
+    const beta = this.beta.value;
+    const slots = [], used = new Set();
+    for (const [slot, aceId] of Object.entries(this.aces)) {
+      const partner = this.plan.find(p => p.slot === slot)?.id;
+      if (!partner) continue;
+      const aceCourt = court.find(p => p.id === aceId && p.slot === slot), aceBench = bench.find(p => p.id === aceId);
+      const parCourt = court.find(p => p.id === partner && p.slot === slot), parBench = bench.find(p => p.id === partner);
+      let aceOn;
+      if (aceCourt && parBench) aceOn = true; else if (aceBench && parCourt) aceOn = false; else continue;
+      if (Number((aceOn ? parBench : aceBench).fouls) >= 6) continue;
+      // a partner out of his position counts half (the game's own rule)
+      const k = positionsOf({ position: this.positions.get(partner) }).includes(slot) ? 1 : 0.5;
+      used.add(aceOn ? aceId : partner);
+      slots.push({
+        slot, aceOn, partner, aceId, restsLeft: MAX_RESTS - (this.rests[slot] || 0), backAt: this.backAt?.[slot],
+        a: { off: this._off(aceId), def: this._def(aceId), s: st(aceOn ? aceCourt : aceBench), d: this._drain(aceId) },
+        b: { off: this._off(partner) * k, def: this._def(partner) * k, s: st(aceOn ? parBench : parCourt), d: this._drain(partner) }
+      });
+    }
+    if (!slots.length) return [];
+    // the five on court now and the flat team bonus (Star Cards, Big3) the game adds on top of them
+    const fixed = court.filter(p => !used.has(p.id)).map(p => ({ off: this._off(p.id), def: this._def(p.id), s: st(p) }));
+    const sumPart = (key, list) => list.reduce((n, p) => n + p[key] * Math.max(0, 1 - beta * (100 - p.s)), 0);
+    const onCourt = [...slots.map(x => (x.aceOn ? x.a : x.b)), ...fixed];
+    const theirs = this._theirs();
+    const tc = theirs?.starters || [];
+    const o = {
+      t0, beta, rec: PLAN.rec, lastBack, timeouts, fixed,
+      flatOff: Math.max(0, (Number(mine.totalOffense) || 0) - sumPart('off', onCourt)),
+      flatDef: Math.max(0, (Number(mine.totalDefense) || 0) - sumPart('def', onCourt)),
+      opp: { TO: Number(theirs?.totalOffense) || 1, TD: Number(theirs?.totalDefense) || 1, s: tc.length ? tc.reduce((n, p) => n + st(p), 0) / tc.length : 100 },
+      slots
+    };
+    const out = [];
+    this.backAt ||= {};
+    for (const a of adviseTeam(o)) {
+      const x = slots.find(y => y.slot === a.slot);
+      if (a.backAt != null) this.backAt[a.slot] = a.backAt;
+      if (a.act) out.push({ slot: a.slot, act: a.act, gain: a.gain, inId: a.act === 'out' ? x.partner : x.aceId });
+    }
+    return out.sort((x, y) => y.gain - x.gain);
+  }
+
+  // the planner's moves: one (outside a timeout) or all of them spread inside a timeout.
+  // Until β is known (5 readings, or the account's last match) only 'back' moves.
+  async _planMoves(inTimeout) {
+    let adv = this._advice();
+    if (!this.beta.ready) adv = adv.filter(a => a.act === 'back');
+    if (!adv.length) return false;
+    const picks = inTimeout ? adv : [adv[0]];
+    for (const p of picks) if (p.act === 'out') { this.rests[p.slot] = (this.rests[p.slot] || 0) + 1; this.acesBack = false; }
+    const moves = picks.map(p => ({ slot: p.slot, inId: p.inId }));
+    if (moves.length > 1) await this._swapInTurn(moves, TIMEOUT_WINDOW_MS); else await this._swap(moves);
+    if (!this._aceMoves().length) this.acesBack = true;
+    return true;
   }
 
   // one or more players in: [{slot, inId}] (the player in that slot goes to the bench)
@@ -298,25 +425,15 @@ class Controller {
     return moves.length - 1;
   }
 
-  // every ace back to its own slot during a timeout: one by one, all within the timeout
-  async _acesBack(windowMs = TIMEOUT_WINDOW_MS) {
-    if (!this.aces) return;
-    const moves = this._aceMoves();
-    if (!moves.length) { this.acesBack = true; return; }
-    await this._swapInTurn(moves, windowMs);
-    this.acesBack = true;
-  }
-
   // The opponent's tactics come in every matchUpdate (opponentTeam.strategies {offense, defense}),
   // so no browser and no extra request is needed. Against each of them our counter (the strategy
   // whose `beats` has it) at our highest level; then we hold it until the opponent changes that
   // tactic (user 2026-12-03). this.countered[type] = the opponent tactic our `type` already answers.
   async _tactics(mine, theirs) {
+    // user 2026-12-23: at the start and every time the opponent changes, both answered at once,
+    // whatever the score (before: one type per 6.5 s and nothing 15+ behind / 10+ ahead)
     if (!this.strategies || !theirs) return;
     const now = this.mgr.now();
-    if (now - this.lastStrategyAt < STRATEGY_GAP_MS) return;
-    const diff = (Number(mine.score) || 0) - (Number(theirs.score) || 0);
-    if (diff < -FAR_BEHIND || diff >= EASY_LEAD) return;
     const their = theirs.strategies || {};
     const ours = mine.strategies || {};
     this.countered ||= {};
@@ -335,7 +452,7 @@ class Controller {
       this._log('info', 'strategy', { type, name: pick.name, vs: theirsName }, `Rotation: ${type} tactic → ${pick.name} (beats ${theirsName})`);
       return true;
     };
-    if (await tryOne('defense', this.strategies.defense, their.offense?.name)) return;
+    await tryOne('defense', this.strategies.defense, their.offense?.name);
     await tryOne('offense', this.strategies.offense, their.defense?.name);
   }
 
@@ -357,6 +474,7 @@ class MatchControl {
     this.timer = null;
     this.scanning = false;
     this.strategyCache = new Map();
+    this.betas = new Map();         // accountId -> β learned in its last match (rotation-plan.cjs)
   }
 
   _accounts() { return (this.store.getAccounts?.() || []).filter(a => !a.signupPending); }
@@ -367,6 +485,16 @@ class MatchControl {
   }
   // settings.rotationModes: { tournament: true, … } (every mode on by default, OTS off by default)
   modes() { const m = this.store.getSettings?.()?.rotationModes || {}; return Object.fromEntries(MODES.map(k => [k, Object.prototype.hasOwnProperty.call(m, k) ? m[k] !== false : !DEFAULT_OFF.has(k)])); }
+  // the rotation style for every mode; the last choice stays (settings.rotationStyle)
+  style() { const v = this.store.getSettings?.()?.rotationStyle; return STYLES.includes(v) ? v : 'model'; }
+  setStyle(style) {
+    if (!STYLES.includes(style)) throw new Error('Unknown rotation style.');
+    const s = this.store.getSettings?.() || {};
+    this.store.saveSettings?.({ ...s, rotationStyle: style });
+    this._log('info', 'style', { style }, `Rotation style: ${style}`);
+    this.onChanged();
+    return this.snapshot();
+  }
   setMode(mode, on) {
     if (!MODES.includes(mode)) throw new Error('Unknown mode.');
     const s = this.store.getSettings?.() || {};
@@ -426,7 +554,7 @@ class MatchControl {
     // per mode the role ids that rotate (the page lists the roles from the account role list)
     const roleIds = [...new Set(['main', 'main2', 'side', ...(this.store.getSettings?.()?.accountRoleDefs || []).map(d => d.id)])];
     const roles = Object.fromEntries(MODES.map(m => [m, roleIds.filter(r => this.roleOn(m, r))]));
-    return { modes: this.modes(), roles, live: [...this.controllers.values()].map(c => c.view()), unknownTypes: [...this.unknownTypes] };
+    return { style: this.style(), modes: this.modes(), roles, live: [...this.controllers.values()].map(c => c.view()), unknownTypes: [...this.unknownTypes] };
   }
 
   start() {

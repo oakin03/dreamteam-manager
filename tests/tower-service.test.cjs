@@ -103,7 +103,10 @@ test('waits for a running match first; tower data falls back to a registered con
 test('salary cap stops that account with the Auto Play style alert; the other account keeps playing', async () => {
   const game = fakeGame({ users: { 'u-a': { salaryCap: true }, 'u-b': { floors: { 'm-ch': 60, 'm-th': 61, 'm-ri': 61 } } }, outcome: () => true });
   const { svc, logs, report } = service(game, [['a', 'Trophy3'], ['b', 'Trophy4']]);
-  await svc.runAndWait(['a', 'b']);
+  // the cap wait (up to 15 min) is over at once here: the account then stops as before
+  const { CAP } = require('../src/main/services/injury-guard.cjs');
+  const keep = { ...CAP }; CAP.giveUpMs = 0;
+  try { await svc.runAndWait(['a', 'b']); } finally { Object.assign(CAP, keep); }
   const rows = Object.fromEntries(report().rows.map(r => [r.name, r]));
   assert.equal(rows.Trophy3.status, 'salaryCap');
   assert.ok(logs.some(l => l.code === 'tw.salaryCap' && l.alertType === 'salary-cap' && l.taskName === 'Tower'));

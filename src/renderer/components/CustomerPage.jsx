@@ -6,7 +6,7 @@ import CardsBook from './CardsBook';
 
 // Müşteri (user 2026-12-12, Full edition only): accounts with the fixed Müşteri role must not gain
 // XP. Each switch lets one feature through for them; the switches are never saved: every launch
-// starts from the defaults (Daily Reward, Daily Sign-in and 600-Day Sign In on, the rest off).
+// starts from the defaults (Daily Reward, Daily Sign-in, 600-Day Sign In and tournament registration on, the rest off).
 // Auto Play is never started on them by a bulk start, only by their own Play button.
 const api = window.dreamteam;
 const fill = (s, p = {}) => String(s || '').replace(/\{(\w+)\}/g, (_, k) => p[k] ?? '');
@@ -46,7 +46,7 @@ const TEXT = {
     how: [
       'Sayfa Kartlar sekmesiyle açılır (Ayarlar en sonda). Müşteri › Kartlar senin Kartlar sayfanla aynı rolleri ve oyuncu rollerini kullanır; Sıfırla rolleri silmez.',
       'Müşteri sabit bir roldür (Hesaplar → rol). Bu roldeki hesaplarda maç oynatan ya da XP veren her özellik kapalıdır; açmak istediğini buradan açarsın.',
-      'Seçimler kaydedilmez: uygulama her açıldığında varsayılanlara döner (Daily Reward, Daily Sign-in ve 600-Day Sign In açık, diğerleri kapalı).',
+      'Seçimler kaydedilmez: uygulama her açıldığında varsayılanlara döner (Daily Reward, Daily Sign-in, 600-Day Sign In ve turnuva kaydı açık, diğerleri kapalı).',
       'Daily Reward 6 kademeyi kendi sayacıyla toplar (XP vermez). Daily Sign-in ve 600-Day Sign In her gün 19:12’de yapılır; uygulama 19:12’den sonra açıldıysa açıldıktan 1 dakika sonra yapılır.',
       'Kapalı bir özellik müşteri hesabında oyuna hiç gönderilmez: toplu işler müşteriyi atlar (Aktivite’ye tek satır yazılır), elle seçilse bile oyun isteği engellenir.',
       'Auto Play müşteri hesabında yalnızca kendi Play tuşuyla başlar; toplu başlatmalar onu atlar.',
@@ -89,7 +89,7 @@ const TEXT = {
     how: [
       "The page opens on the Cards tab (Settings is last). Customers \u203a Cards uses the same roles and player roles as your own Cards page; its Reset does not delete roles.",
       'Customer is a fixed role (Accounts → role). Every feature that plays a match or gives XP is off for its accounts; switch on here what you want.',
-      'The choices are not saved: every launch goes back to the defaults (Daily Reward, Daily Sign-in and 600-Day Sign In on, the rest off).',
+      'The choices are not saved: every launch goes back to the defaults (Daily Reward, Daily Sign-in, 600-Day Sign In and tournament registration on, the rest off).',
       'Daily Reward collects the 6 tiers with its own timer (no XP). Daily Sign-in and 600-Day Sign In are done every day at 19:12; when the app opens after 19:12, one minute after the launch.',
       'A switched-off feature never reaches the game for a customer account: bulk jobs leave the customer out (one Activity line) and even a hand-picked one is blocked.',
       'Auto Play starts on a customer account only by its own Play button; bulk starts leave it out.',

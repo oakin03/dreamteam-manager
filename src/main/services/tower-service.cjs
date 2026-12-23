@@ -65,6 +65,9 @@ class TowerService {
     this.activity.add({ level, accountId: id || null, accountName: id ? this._name(id) : '', taskName: 'Tower', code, params, message, alertType });
   }
   _row(id, patch) { Object.assign(this.run.accounts[id], patch); this.onChanged(); }
+  // towers of an account's last run, kept 12 h (a restart of the run keeps the losses in a row)
+  _carry(id) { const c = this.carry?.get(id); return c && this.now() - c.at < 12 * 3600 * 1000 ? c.towers : null; }
+  _keep(id) { const r = this.run?.accounts?.[id]; if (r?.towers?.length) (this.carry ||= new Map()).set(id, { at: this.now(), towers: JSON.parse(JSON.stringify(r.towers)) }); }
   _tower(id, modeId) { return this.run.accounts[id].towers.find(t => t.modeId === modeId); }
 
   stop(accountIds = null) {
@@ -146,6 +149,13 @@ class TowerService {
       if (!t) {
         t = { modeId: m.id, mode: m.name, label: (m.displayName || m.name).replace(/ Mode$/i, ''), order: i, floor: 1, startFloor: null, maxFloor: (data.floorsByMode?.[m.id] || []).length || 60, state: 'active', reason: null, wins: 0, losses: 0, streak: 0 };
         row.towers.push(t);
+        // the same tower of this account's earlier run today (stopped because another service
+        // borrowed the account): the losses in a row on the same floor and a tower given up go on
+        const old = init ? this._carry(id)?.find(x => x.modeId === m.id) : null;
+        if (old && Number(old.floor) === (Number(p.currentFloor) || 1)) {
+          t.streak = old.streak || 0;
+          if (old.state === 'stopped' && old.reason === 'losses') { t.state = 'stopped'; t.reason = 'losses'; }
+        }
       }
       t.floor = Number(p.currentFloor) || 1;
       if (init) t.startFloor = t.floor;
@@ -184,9 +194,9 @@ class TowerService {
         const r = await conn.sim.ack('playTowerChallengeMatch', { userId: conn.userId, opponentId: floor.enemyUserId, floorNumber: t.floor, modeId: t.modeId, mode: t.mode }, { signal, timeoutMs: 20000 });
         if (!r?.success) {
           const msg = String(r?.message || r?.error || 'refused');
-          if (/salary cap/i.test(msg)) throw new SalaryCapError(msg);
           if (/already|in a match|active match/i.test(msg)) { await this._waitEnd(id, conn, signal, null); continue; }
-          const inj = await handleInjury(id, msg, 'Tower');
+          const inj = await handleInjury(id, msg, 'Tower', signal);   // over the cap: waits up to 15 min first
+          if (/salary cap/i.test(msg) && inj !== true) throw new SalaryCapError(msg);
           if (inj === false) throw new InjuredError(msg);
           if (inj === true) continue;
           startFailures++;
@@ -243,6 +253,7 @@ class TowerService {
       this._row(id, { status: 'error', message: error.message });
       this._log(id, 'error', 'tw.failed', { error: error.message }, `Tower stopped: ${error.message}`);
     } finally {
+      this._keep(id);
       try { conn.main?.close(); } catch {}
       try { conn.sim?.close(); } catch {}
       if (!retry) this.controllers.delete(id);

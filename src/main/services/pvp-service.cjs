@@ -350,7 +350,7 @@ class PvpService {
             continue;
           }
           if (!(await this._arenaActive(signal, { fresh: true }))) throw new InactiveError();
-          const inj = await handleInjury(id, msg, 'PVP');
+          const inj = await handleInjury(id, msg, 'PVP', signal);
           if (inj === false) throw new InjuredError(msg);
           if (inj === true) continue;
           failures++;

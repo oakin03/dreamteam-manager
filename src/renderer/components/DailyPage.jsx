@@ -34,9 +34,11 @@ const TEXT = {
     pr: {
       runSel: 'Seçilenlere bas ({n})', stopSel: 'Seçilenleri durdur ({n})', selectAll: 'Tümünü seç', clearSel: 'Seçimi kaldır',
       button: 'Prop bas', stop: 'Durdur', refresh: 'Çantaları oku', small: 'Su şişesi küçük (+10)', medium: 'Su şişesi orta (+30)', used: 'Kullanılan', players: 'İlk 5',
+      large: 'Su şişesi büyük (+50)', team: 'Functional Drink (S / M / B)', useBig: '+50\'likleri kullan', useFunctional: 'Functional olanları kullan',
+      optHint: 'Açık olan sular da en ideal plana katılır (bütün maçlar ve Turnuva canlı için geçerli).',
       st: { finding: 'Maç aranıyor', noMatch: 'Takım maçta değil', late: '3./4. periyotta · devre arası geçti', waitingHalftime: 'Devre arası bekleniyor', using: 'Prop basılıyor', done: 'Bitti', error: 'Hata', stopped: 'Durduruldu' },
       quarter: '{n}. periyot', countdown: 'devre arası {s} sn',
-      how: ['Her hesabın kendi "Prop bas" düğmesi var. Takım maçta değilse "takım maçta değil" der; maç 3. ya da 4. periyottaysa devre arası geçtiği için basmaz.', '1. ya da 2. periyottaysa devre arasını bekler. Devre arasında (20 sn) ilk 5\'teki her oyuncuyu staminası 95 ve üstü olana kadar doldurur: staminası 75 ve altındaysa (25 ya da daha fazla eksik) +30\'luk, 76–94 arasındaysa +10\'luk basılır. Örnek: 15 staminalı oyuncuya 3 × +30, 55 staminalıya +30 sonra +10. Gereken şişe bittiyse diğeri kullanılır (85\'in üstünde +30 basılmaz).', 'Sadece tek oyunculuk su şişeleri kullanılır; takım prop\'ları ve büyük şişe kullanılmaz. Bitince sonuç Aktivite\'ye yazılır ve maç ekranından çıkılır.']
+      how: ['Her hesabın kendi "Prop bas" düğmesi var. Takım maçta değilse "takım maçta değil" der; maç 3. ya da 4. periyottaysa devre arası geçtiği için basmaz.', '1. ya da 2. periyottaysa devre arasını bekler. Devre arasında (20 sn) ilk 5\'teki her oyuncuyu staminası 95 ve üstü olana kadar doldurur: staminası 75 ve altındaysa (25 ya da daha fazla eksik) +30\'luk, 76–94 arasındaysa +10\'luk basılır. Örnek: 15 staminalı oyuncuya 3 × +30, 55 staminalıya +30 sonra +10. Gereken şişe bittiyse diğeri kullanılır (85\'in üstünde +30 basılmaz).', '"+50\'likleri kullan" açıksa aynı kural bir basamak yukarı çıkar: 45 ve daha fazla eksik olana (50 ve altı) +50 basılır; +30 ve +10 bittiyse 65 ve altına da +50 basılır.', '"Functional olanları kullan" açıksa takım içeceği (Functional Drink S +25 / M +50 / B +75, bir basışta takımın hepsine) de plana girer: çantadaki içeceklerin her karışımı, ardından basılacak tek oyunculuk sularla birlikte denenir; oyunun dükkân fiyatına göre (TK) en ucuz plan seçilir, 95\'in altında kalan her puan da bedel sayılır. Önce takım içeceği, sonra en düşük staminalı oyuncudan başlayarak tek sular basılır.', 'İki ayar da kapalıysa yalnızca küçük (+10) ve orta (+30) şişe kullanılır. Bitince sonuç Aktivite\'ye yazılır ve maç ekranından çıkılır.']
     },
     pg: {
       start: 'Başlat ({n})', include: 'Oynasın', level: 'Lv', boss: 'Boss', attempts: 'Kalan hak', result: 'Sonuç', floor: 'Kat', enemy: 'Rakip',
@@ -105,9 +107,11 @@ refreshMagic: 'Üçlüleri oku', magicHint: 'Lv 15 bir Big3 üçlüsü MIAMI ve 
     pr: {
       runSel: 'Use on selected ({n})', stopSel: 'Stop selected ({n})', selectAll: 'Select all', clearSel: 'Clear selection',
       button: 'Use props', stop: 'Stop', refresh: 'Read bags', small: 'Water Bottle Small (+10)', medium: 'Water Bottle Medium (+30)', used: 'Used', players: 'Starters',
+      large: 'Water Bottle Big (+50)', team: 'Functional Drink (S / M / B)', useBig: 'Use the +50 ones', useFunctional: 'Use the Functional ones',
+      optHint: 'The waters switched on join the most ideal plan too (every match and Tournament live).',
       st: { finding: 'Finding the match', noMatch: 'The team is not in a match', late: 'Quarter 3/4 · halftime is over', waitingHalftime: 'Waiting for halftime', using: 'Using props', done: 'Done', error: 'Error', stopped: 'Stopped' },
       quarter: 'quarter {n}', countdown: 'halftime {s} s',
-      how: ['Every account has its own "Use props" button. If the team is not in a match it says so; in quarter 3 or 4 nothing is used because halftime is over.', 'In quarter 1 or 2 it waits for halftime. During the 20 s halftime every starter is filled to 95+ stamina: a +30 bottle at 75 or below (25 or more missing), a +10 bottle from 76 to 94. Example: a player at 15 gets 3 × +30, one at 55 gets +30 then +10. When the needed bottle has run out the other is used (no +30 above 85).', 'Only single-player water bottles are used; team props and large bottles are not. The result goes to Activity and the match screen is left.']
+      how: ['Every account has its own "Use props" button. If the team is not in a match it says so; in quarter 3 or 4 nothing is used because halftime is over.', 'In quarter 1 or 2 it waits for halftime. During the 20 s halftime every starter is filled to 95+ stamina: a +30 bottle at 75 or below (25 or more missing), a +10 bottle from 76 to 94. Example: a player at 15 gets 3 × +30, one at 55 gets +30 then +10. When the needed bottle has run out the other is used (no +30 above 85).', 'With "Use the +50 ones" on the same rule goes one step up: a +50 when 45 or more are missing (50 or below); when the +30 and +10 have run out, also at 65 or below.', 'With "Use the Functional ones" on the team drinks (Functional Drink S +25 / M +50 / B +75, one press fills the whole team) join the plan: every mix of the drinks in the bag is tried together with the single waters that would follow; the cheapest plan in the game\'s shop prices (TK) wins, and every point left below 95 counts as a cost too. The team drink goes first, then the single waters from the lowest stamina up.', 'With both off only the small (+10) and medium (+30) bottles are used. The result goes to Activity and the match screen is left.']
     },
     pg: {
       start: 'Start ({n})', include: 'Plays', level: 'Lv', boss: 'Boss', attempts: 'Attempts left', result: 'Result', floor: 'Floor', enemy: 'Opponent',
@@ -477,12 +481,17 @@ function PropsTab({ state, x, toast }) {
   return <>
     <div className="panel pg-bar"><span className="pg-hint">{x.pr.how[0]}</span><span className="sp" /><button className="btn ghost" disabled={checking} onClick={read}>{checking ? x.checking : x.pr.refresh}</button></div>
     <div className="panel pg-bar">
+      <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={Boolean(p.options?.useBig)} onChange={e => api.props.options({ useBig: e.target.checked }).catch(er => toast(er.message, 'error'))} />{x.pr.useBig}</label>
+      <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={Boolean(p.options?.useFunctional)} onChange={e => api.props.options({ useFunctional: e.target.checked }).catch(er => toast(er.message, 'error'))} />{x.pr.useFunctional}</label>
+      <span className="pg-hint">{x.pr.optHint}</span>
+    </div>
+    <div className="panel pg-bar">
       <button className="chip" onClick={() => setSel(allOn ? new Set() : new Set(accounts.map(a => a.id)))}>{allOn ? x.pr.clearSel : x.pr.selectAll}</button>
       <span className="sp" />
       {running.length > 0 && <button className="btn danger-soft" onClick={stopSel}>{fill(x.pr.stopSel, { n: running.length })}</button>}
       <button className="btn primary" disabled={!idle.length} onClick={runSel}>{fill(x.pr.runSel, { n: idle.length })}</button>
     </div>
-    <div className="panel table-panel dp-table"><SortTable><thead><tr><th className="select-col"><input type="checkbox" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(accounts.map(a => a.id)))} aria-label={x.pr.selectAll} /></th><th>{x.account}</th><th>{x.pr.small}</th><th>{x.pr.medium}</th><th>{x.pr.used}</th><th>{x.status}</th><th>{x.pr.players}</th><th></th></tr></thead>
+    <div className="panel table-panel dp-table"><SortTable><thead><tr><th className="select-col"><input type="checkbox" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(accounts.map(a => a.id)))} aria-label={x.pr.selectAll} /></th><th>{x.account}</th><th>{x.pr.small}</th><th>{x.pr.medium}</th><th>{x.pr.large}</th><th>{x.pr.team}</th><th>{x.pr.used}</th><th>{x.status}</th><th>{x.pr.players}</th><th></th></tr></thead>
       <tbody>{grp(accounts, a => {
         const r = p.runs?.[a.id];
         const bag = p.bags?.[a.id];
@@ -494,12 +503,14 @@ function PropsTab({ state, x, toast }) {
           <td><b>{a.name}</b></td>
           <td className="num">{small ?? '—'}</td>
           <td className="num">{medium ?? '—'}</td>
-          <td className="num">{r?.used ? `${r.used.small}×10 · ${r.used.medium}×30` : '—'}</td>
+          <td className="num">{(live && r.bagLarge != null ? r.bagLarge : bag?.large) ?? '—'}</td>
+          <td className="num">{bag ? `${bag.funcS ?? 0} / ${bag.funcM ?? 0} / ${bag.funcB ?? 0}` : '—'}</td>
+          <td className="num">{r?.used ? [`${r.used.small}×10`, `${r.used.medium}×30`, r.used.large ? `${r.used.large}×50` : '', (r.used.funcS || r.used.funcM || r.used.funcB) ? `F ${r.used.funcS || 0}/${r.used.funcM || 0}/${r.used.funcB || 0}` : ''].filter(Boolean).join(' · ') : '—'}</td>
           <td className={['error', 'noMatch', 'late'].includes(r?.status) ? 'bad-text' : r?.status === 'done' ? 'good-text' : ''}>{status(r)}</td>
           <td className="pr-players">{(r?.players || []).map(pl => <span key={pl.id} className={pl.stamina >= 95 ? 'ok' : 'low'} title={`${pl.name}: ${pl.start} → ${pl.stamina}`}>{pl.name.split(' ').slice(-1)[0]} {pl.stamina}</span>)}</td>
           <td className="actions">{busy.has(a.id) ? <button className="btn danger-soft small" onClick={() => api.props.stop(a.id).catch(e => toast(e.message, 'error'))}>{x.pr.stop}</button> : <button className="btn primary small" onClick={() => api.props.run(a.id).catch(e => toast(e.message, 'error'))}>{x.pr.button}</button>}</td>
         </tr>;
-      }, (g, o) => groupHeadRow(g, o, { select: false, rest: 7 }))}</tbody></SortTable></div>
+      }, (g, o) => groupHeadRow(g, o, { select: false, rest: 9 }))}</tbody></SortTable></div>
     <details className="panel pvp-how"><summary>{x.howTitle}</summary><ul>{x.pr.how.map(l => <li key={l}>{l}</li>)}</ul></details>
   </>;
 }
