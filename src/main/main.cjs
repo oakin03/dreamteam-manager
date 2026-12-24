@@ -722,7 +722,7 @@ async function pauseForOts(ids) {
       back.push(['Kule', async () => {
         if (tower.snapshot().running) await towerDone?.catch(() => {});
         if (tower.snapshot().running) throw new Error('Tower is running again · start these accounts by hand');
-        await startTower(active);
+        await startTower(active, { carry: true });
       }]);
     }
   }
@@ -811,7 +811,7 @@ async function pauseServicesFor(accountIds, taskName, { prefix = 'sc', logTask =
     if (overlap(active)) {
       tower.stop();
       await towerDone?.catch(() => {});
-      resume.push(['Kule', () => startTower(active)]);
+      resume.push(['Kule', () => startTower(active, { carry: true })]);
     }
   }
   const pv = pvp.snapshot();
@@ -1246,12 +1246,12 @@ function stopDailyBatch() {
   return dailyBatchSnapshot();
 }
 
-async function startTower(accountIds) {
+async function startTower(accountIds, { carry = false } = {}) {
   if (!accountIds.length) throw new Error('Select at least one account.');
   if (tower.snapshot().running) throw new Error('Tower is already running.');
   const resume = await pauseTasksFor(accountIds, 'Tower', 'tw');
   // a finished account goes back to Auto Play (the PK line) at once (user 2026-12-14)
-  towerDone = tower.runAndWait(accountIds, { onAccountDone: id => { resume([id]).catch(() => {}); } }).catch(() => {}).finally(() => resume());
+  towerDone = tower.runAndWait(accountIds, { carry, onAccountDone: id => { resume([id]).catch(() => {}); } }).catch(() => {}).finally(() => resume());
   return tower.snapshot();
 }
 

@@ -61,7 +61,7 @@ Kullanıcıya görünen kurallar Rehber'de (`src/renderer/components/guide-tr.js
     - Hak başta bir kez okunur, maç bitince yerelde 1 düşülür; 0 olunca bir kez doğrulanır (oyun saymadıysa devam). Okumalar 8 bağlantıya dağıtılır.
     - Maç sonu hesabın kendi simulation soketinden izlenir; maç görüldükten sonra 240 sn hiç okuma yapılmaz (maçlar 260-310 sn).
     - Yeni soketteki ilk bul "You are not logged in" derse register yeniden gönderilir, 2 sn sonra bir kez daha denenir (sayılmaz).
-- **Kule** (`tower-service.cjs`): `towerChallenge:getTowerData`, `playTowerChallengeMatch`. Üç kule; üst üste kayıp sınırına ulaşan kule bırakılır.
+- **Kule** (`tower-service.cjs`): `towerChallenge:getTowerData`, `playTowerChallengeMatch`. Üç kule; üst üste kayıp sınırına ulaşan kule bırakılır. Başka bir servis (OTS, zamanlayıcı) hesabı ödünç alıp Kule'yi yeniden başlatırsa (`startTower(ids, { carry: true })`) aynı kattaki üst üste kayıplar ve bırakılan kule korunur (12 saat); kullanıcının başlattığı çalıştırma her zaman sıfırdan başlar.
 - **Go-up** (`goup-service.cjs`): `getGoUpData`, `findGoUpMatch`, `cancelGoUpSearch`; günde 2 hak.
   - Okumalar (2026-12-04): kuyruk/maç okumaları hesabın kendi sim soketinden; maç öncesi okumalar `AckPool` (wide.cjs) ile 8 paylaşılan sokete, soket başı en çok 10 istek. Cevap gelmeyen soket tek başına yenilenir.
   - Kuyrukta/maçta cevapsız okuma "henüz bilinmiyor" sayılır: soket kapanmaz (kapanırsa kuyruk yeri ve hak gider), tekrar sorulur. Maç öncesi cevapsızlıkta hesap artan beklemeyle (15 sn → en çok 2 dk, 6 kez) yeniden başlar; yine olmazsa koşunun sonunda bir kez daha denenir, `gu.failed` yalnız o son denemede yazılır. Toplu Başlat'ta bu hesap son denemeye kadar sonraki sisteme geçmez.

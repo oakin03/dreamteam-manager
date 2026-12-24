@@ -86,11 +86,14 @@ class TowerService {
   }
 
   // `feed` (Toplu Başlat): more accounts may come while it runs; `onAccountDone(id)`
-  async runAndWait(accountIds, { signal, feed = null, onAccountDone = null } = {}) {
+  // `carry`: the run goes on after another service borrowed the accounts (the losses in a row and a
+  // tower given up are kept); a start by the user always begins fresh (user 2026-12-24)
+  async runAndWait(accountIds, { signal, feed = null, onAccountDone = null, carry = false } = {}) {
     if (this.controllers.size) throw new Error('Tower is already running.');
     const ids = accountIds.filter(id => this.store.getAccounts().some(a => a.id === id));
     if (!ids.length) throw new Error('Select at least one account.');
-    this.run = { startedAt: new Date(this.now()).toISOString(), accounts: {} };
+    this.run = { startedAt: new Date(this.now()).toISOString(), accounts: {}, carry: !!carry };
+    if (!carry) for (const id of ids) this.carry?.delete(id);
     this._initRow = id => {
       this.run.accounts[id] = { accountId: id, name: this._name(id), status: 'queued', message: null, tower: null, floor: null, towers: [], wins: 0, losses: 0 };
       const c = new AbortController();
@@ -151,7 +154,7 @@ class TowerService {
         row.towers.push(t);
         // the same tower of this account's earlier run today (stopped because another service
         // borrowed the account): the losses in a row on the same floor and a tower given up go on
-        const old = init ? this._carry(id)?.find(x => x.modeId === m.id) : null;
+        const old = init && this.run.carry ? this._carry(id)?.find(x => x.modeId === m.id) : null;
         if (old && Number(old.floor) === (Number(p.currentFloor) || 1)) {
           t.streak = old.streak || 0;
           if (old.state === 'stopped' && old.reason === 'losses') { t.state = 'stopped'; t.reason = 'losses'; }
