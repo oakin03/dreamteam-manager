@@ -44,6 +44,7 @@ import InjuryMark, { setInjuryData } from './components/InjuryMark';
 import { BulkRole, bulkRoleText, roleDefs, roleOf, RolePill, RoleSelect, RoleManager as AccountRoleManager, RoleStart } from './components/AccountRoles';
 import { SignupModal, SignupProgress, SIGNUP_TEXT } from './components/SignupPanel'; // @strip(basic)
 import MarketCountTab from './components/MarketCountTab'; // @strip(match)
+import { CustomerPickButton } from './components/CustomerPick'; // @strip(pro,basic,match)
 import { GroupedPicks, useGroupedRows, sumOf, groupAccounts, setAccountOrder, byAccountOrder, useAccountDrag } from './components/AccountGroups';
 import { MultiPick } from './components/MultiPick'; // @strip(match)
 import { Icon, Modal, StarValue, RoleBadge, MultiSelectFilter, filterPasses, progressText, ProgressValue, fmtNumber, fmtTime, starText, roleStyle, ROLE_COLOR_PALETTE, GRADE_ORDER, gradeRank } from './components/ui';
@@ -469,6 +470,7 @@ const MSG = {
     "tw.accountDone":"Kule bu hesap için bitti",
     "tw.stopped":"Kule durduruldu",
     "tw.failed":"Kule durdu: {error}",
+    "tw.noReply":"Oyun cevap vermedi ({error}) · Kule {s} sn sonra kaldığı yerden devam ediyor ({n}/{max})",
     "tw.salaryCap":"Kule durdu · maaş sınırı aşıldı: {error}",
     "tw.result":"Kule sonucu · {wins} galibiyet · {towers}",
     "tw.summary":"Kule bitti · {count} hesap · toplam {wins} galibiyet",
@@ -551,6 +553,7 @@ const MSG = {
     "bo.matchLost":"Daily Boss maçı {n} · {boss} · kaybetti · {left} hak kaldı",
     "bo.startFailed":"Daily Boss maçı başlatılamadı (#{n}): {error}",
     "bo.failed":"Daily Boss durdu: {error}",
+    "bo.noReply":"Oyun cevap vermedi ({error}) · Daily Boss {s} sn sonra kaldığı yerden devam ediyor ({n}/{max})",
     "bo.locked":"{boss} için {level}. seviye gerekiyor · bu hesap atlandı",
     "bo.summary":"Daily Boss sonucu · {done}/{total} hesap bitti · {played} maç · {won} galibiyet",
     "bo.pausedTask":"{task} Daily Boss için durduruldu",
@@ -563,6 +566,7 @@ const MSG = {
     "ea.matchLost":"Elite Ascent maçı {n} · {floor}. kat · kaybetti · {left} hak kaldı",
     "ea.startFailed":"Elite Ascent maçı başlatılamadı (#{n}): {error}",
     "ea.failed":"Elite Ascent durdu: {error}",
+    "ea.noReply":"Oyun cevap vermedi ({error}) · Elite Ascent {s} sn sonra kaldığı yerden devam ediyor ({n}/{max})",
     "ea.summary":"Elite Ascent sonucu · {done}/{total} hesap bitti · {played} maç · {won} galibiyet",
     "ea.pausedTask":"{task} Elite Ascent için durduruldu",
     "ea.resumedTask":"{task} yeniden başlatıldı",
@@ -613,6 +617,7 @@ const MSG = {
     "mt.pkLimit":"Günlük PK sınırına ulaşıldı · Magic Team sıfırlanmayı bekliyor",
     "mt.claimed":"Magic Team ödülü alındı · {items} · üçlü artık 20. seviyeye kadar çalışabilir",
     "mt.failed":"Magic Team durdu: {error}",
+    "mt.noReply":"Oyun cevap vermedi ({error}) · Magic Team {s} sn sonra kaldığı yerden devam ediyor ({n}/{max})",
     "mt.summary":"Magic Team sonucu · {done}/{total} hesap bitti · {played} maç · {won} galibiyet",
     "mt.pausedTask":"{task} Magic Team için durduruldu",
     "mt.resumedTask":"{task} yeniden başlatıldı",
@@ -674,6 +679,7 @@ const MSG = {
     "pf.needPick":"Hall of Fame · rakip seçilmeli",
     "pf.hofCreated":"Hall of Fame sezonu oluşturuldu",
     "pf.failed":"Professional durdu: {error}",
+    "pf.noReply":"Oyun cevap vermedi ({error}) · Professional {s} sn sonra kaldığı yerden devam ediyor ({n}/{max})",
     "pf.summary":"Professional sonucu · {done}/{total} hesap bitti · {played} maç · {won} galibiyet",
     "pf.pausedTask":"{task} Professional için durduruldu",
     "pf.resumedTask":"{task} yeniden başlatıldı",
@@ -697,6 +703,13 @@ const MSG = {
     "tk.loginFailed":"Bağlanılamadı: {error}",
     "tk.failed":"TK aktarımı durdu: {error}",
     "tk.doneTarget":"TK aktarımı bitti · {tk} TK aktarıldı (hedef {target}) · {apk} APK harcandı · {rounds} tur",
+    "tkl.start":"TK + APK döngüsü başladı · {main} · hedef {target} TK",
+    "tkl.done":"TK + APK döngüsü bitti · {tk} TK aktarıldı (hedef {target}) · {apk} APK aktarıldı · {cycles} tur",
+    "tkl.stopped":"TK + APK döngüsü durduruldu · {tk} TK aktarıldı · {cycles} tur",
+    "tkl.noListings":"TK + APK döngüsü: yan hesaplarda uygun ilan kalmadı · {tk} TK aktarıldı · {cycles} tur",
+    "tkl.noProgress":"TK + APK döngüsü: bir turda ne APK ne TK aktarıldı · {tk} TK aktarıldı · {cycles} tur",
+    "tkl.limit":"TK + APK döngüsü: tur sınırına ulaşıldı · {tk} TK aktarıldı",
+    "tkl.failed":"TK + APK döngüsü durdu: {error} · {tk} TK aktarıldı",
     "tk.apkOut":"APK bitti · TK aktarımı durduruldu · {tk} TK aktarıldı · {apk} APK harcandı",
     "tk.noListings":"Yan hesaplarda uygun ilan kalmadı · TK aktarımı durdu · {tk} TK aktarıldı · {apk} APK harcandı",
     "tk.whyNone":"Yan hesaplarda {listed} ilan var, hiçbiri uygun değil · {low} ilan minimum oyuncu fiyatı {min} TK'nın altında (en yükseği {top}) · {apk} ilan {maxApk} APK'dan pahalı · {owned} ilanın oyuncusu ana hesapta zaten var ({names})",
@@ -802,6 +815,9 @@ const MSG = {
     "pvp.findFailed":"Find PVP Match reddedildi ({n}. kez): {error}",
     "pvp.inactive":"PVP görevi durduruldu çünkü PVP şu an aktif değil",
     "pvp.failed":"PVP durdu: {error}",
+    "sh.fillPlan":"{plan} oluşturuldu · {n} oyuncu · {total} kart alınacak",
+    "run.added":"{n} hesap çalışan işe eklendi · {busy} hesap zaten çalışıyordu",
+    "pvp.noReply":"Oyun cevap vermedi ({error}) · PVP {s} sn sonra kaldığı yerden devam ediyor ({n}/{max})",
     "pvp.resultDone":"PVP sonucu · tamamlandı · {played} maç oynandı",
     "pvp.resultCut":"PVP sonucu · yarıda kesildi ({reason}) · {played} maç oynandı · {left} hak kaldı",
     "pvp.summary":"PVP sonucu · {done}/{total} hesap tamamladı · toplam {played} maç",
@@ -1445,6 +1461,7 @@ const MSG = {
     "tw.accountDone":"Tower finished for this account",
     "tw.stopped":"Tower stopped",
     "tw.failed":"Tower stopped: {error}",
+    "tw.noReply":"The game did not answer ({error}) · Tower goes on in {s} s where it was ({n}/{max})",
     "tw.salaryCap":"Tower stopped · over the salary cap: {error}",
     "tw.result":"Tower result · {wins} win(s) · {towers}",
     "tw.summary":"Tower finished · {count} account(s) · {wins} win(s) in total",
@@ -1527,6 +1544,7 @@ const MSG = {
     "bo.matchLost":"Daily Boss match {n} · {boss} · lost · {left} attempt(s) left",
     "bo.startFailed":"Daily Boss match could not start (#{n}): {error}",
     "bo.failed":"Daily Boss stopped: {error}",
+    "bo.noReply":"The game did not answer ({error}) · Daily Boss goes on in {s} s where it was ({n}/{max})",
     "bo.locked":"{boss} needs level {level} · this account was skipped",
     "bo.summary":"Daily Boss result · {done}/{total} account(s) finished · {played} match(es) · {won} won",
     "bo.pausedTask":"{task} stopped for Daily Boss",
@@ -1539,6 +1557,7 @@ const MSG = {
     "ea.matchLost":"Elite Ascent match {n} · floor {floor} · lost · {left} attempt(s) left",
     "ea.startFailed":"Elite Ascent match could not start (#{n}): {error}",
     "ea.failed":"Elite Ascent stopped: {error}",
+    "ea.noReply":"The game did not answer ({error}) · Elite Ascent goes on in {s} s where it was ({n}/{max})",
     "ea.summary":"Elite Ascent result · {done}/{total} account(s) finished · {played} match(es) · {won} won",
     "ea.pausedTask":"{task} stopped for Elite Ascent",
     "ea.resumedTask":"{task} started again",
@@ -1589,6 +1608,7 @@ const MSG = {
     "mt.pkLimit":"Daily PK limit reached · Magic Team waits for the reset",
     "mt.claimed":"Magic Team prize claimed · {items} · the trio can now train to level 20",
     "mt.failed":"Magic Team stopped: {error}",
+    "mt.noReply":"The game did not answer ({error}) · Magic Team goes on in {s} s where it was ({n}/{max})",
     "mt.summary":"Magic Team result · {done}/{total} account(s) finished · {played} match(es) · {won} won",
     "mt.pausedTask":"{task} stopped for Magic Team",
     "mt.resumedTask":"{task} started again",
@@ -1650,6 +1670,7 @@ const MSG = {
     "pf.needPick":"Hall of Fame · choose an opponent",
     "pf.hofCreated":"Hall of Fame season created",
     "pf.failed":"Professional stopped: {error}",
+    "pf.noReply":"The game did not answer ({error}) · Professional goes on in {s} s where it was ({n}/{max})",
     "pf.summary":"Professional result · {done}/{total} account(s) finished · {played} match(es) · {won} won",
     "pf.pausedTask":"{task} stopped for Professional",
     "pf.resumedTask":"{task} started again",
@@ -1673,6 +1694,13 @@ const MSG = {
     "tk.loginFailed":"Could not connect: {error}",
     "tk.failed":"TK transfer stopped: {error}",
     "tk.doneTarget":"TK transfer finished · {tk} TK transferred (target {target}) · {apk} APK spent · {rounds} round(s)",
+    "tkl.start":"TK + APK loop started · {main} · target {target} TK",
+    "tkl.done":"TK + APK loop finished · {tk} TK transferred (target {target}) · {apk} APK moved · {cycles} round(s)",
+    "tkl.stopped":"TK + APK loop stopped · {tk} TK transferred · {cycles} round(s)",
+    "tkl.noListings":"TK + APK loop: no usable listing left on the side accounts · {tk} TK transferred · {cycles} round(s)",
+    "tkl.noProgress":"TK + APK loop: a round moved neither APK nor TK · {tk} TK transferred · {cycles} round(s)",
+    "tkl.limit":"TK + APK loop: round limit reached · {tk} TK transferred",
+    "tkl.failed":"TK + APK loop stopped: {error} · {tk} TK transferred",
     "tk.apkOut":"APK ran out · TK transfer stopped · {tk} TK transferred · {apk} APK spent",
     "tk.noListings":"No usable listing left on the side accounts · TK transfer stopped · {tk} TK transferred · {apk} APK spent",
     "tk.whyNone":"{listed} listing(s) on the side accounts, none usable · {low} under the minimum player price {min} TK (highest {top}) · {apk} over {maxApk} APK · {owned} of a player main already has ({names})",
@@ -1778,6 +1806,9 @@ const MSG = {
     "pvp.findFailed":"Find PVP Match refused (#{n}): {error}",
     "pvp.inactive":"PVP task stopped because PVP is not active right now",
     "pvp.failed":"PVP stopped: {error}",
+    "sh.fillPlan":"{plan} made · {n} player(s) · {total} card(s) to buy",
+    "run.added":"{n} account(s) added to the running job · {busy} were already working",
+    "pvp.noReply":"The game did not answer ({error}) · PVP goes on in {s} s where it was ({n}/{max})",
     "pvp.resultDone":"PVP result · completed · {played} match(es) played",
     "pvp.resultCut":"PVP result · interrupted ({reason}) · {played} match(es) played · {left} attempt(s) left",
     "pvp.summary":"PVP result · {done}/{total} account(s) completed · {played} match(es) in total",
@@ -2618,6 +2649,7 @@ function Market({ state, t, refresh, toast }) {
 
     {tab==='listings'&&<>
       {report&&!busy&&<div className={`panel market-report ${report.removedNotListed?'danger':''}`}><b>{t.marketRelistReport}</b><span className="pill ok"><i/>{report.listed} {t.marketRelistListed}</span>{report.owned>0&&<span className="pill bad"><i/>{report.owned} {t.marketRelistOwned}</span>}{report.failed>0&&<span className="pill bad"><i/>{report.failed} {t.marketRelistFailed}</span>}{report.removedNotListed>0&&<span className="pill bad"><i/>{report.removedNotListed} {t.marketRelistRemovedNotListed}</span>}{report.stopped>0&&<span className="pill muted"><i/>{report.stopped} {t.tradeStopped}</span>}</div>}
+      <div className="cp-bar"><CustomerPickButton lang={t.lang} settings={state.settings} disabled={busy||!relistRows.length} toast={toast} onPick={ids=>setEdits(prev=>{const next={};for(const [k,v] of Object.entries(prev))next[k]={...v,selected:false};for(const id of ids){const row=relist.rows[id];if(row)next[id]={price:row.price,currency:row.currency,...prev[id],selected:true}}return next})}/></div>{/* @strip(pro,basic,match) */}
       <BulkPrice t={t} chosen={chosen} edits={edits} edit={edit} busy={busy}/>
       <ListingMove t={t} state={state} chosen={chosen} busy={busy} toast={toast} onDone={()=>setEdits({})}/>
       <ListingTable t={t} playerIndex={playerIndex} title={t.marketListedTitle} rows={listed} edits={edits} edit={edit} busy={busy} actionable/>

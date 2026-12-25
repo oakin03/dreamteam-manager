@@ -38,7 +38,12 @@ async function eachStaggered(items, fn, limit = WIDE) {
   const waiters = [];
   const acquire = () => (active < limit ? (active++, Promise.resolve()) : new Promise(resolve => waiters.push(resolve)));
   const release = () => { const next = waiters.shift(); if (next) next(); else active--; };
+  const feed = items instanceof Feed ? items : null;
   const one = async (item, i) => {
+    feed?.live.add(item);
+    try { await oneInner(item, i); } finally { feed?._settle(item); }
+  };
+  const oneInner = async (item, i) => {
     await acquire();
     let held = true;
     const started = () => { if (held) { held = false; release(); } };
@@ -57,10 +62,26 @@ async function eachStaggered(items, fn, limit = WIDE) {
 // Items that may still arrive while a run works on the first ones (Toplu Başlat, user
 // 2026-11-27: an account that finished one system goes on to the next at once). The run ends
 // when the feed is closed and every item is done.
+// `auto` (a run started by hand, user 2026-12-25): the feed closes itself when every item that came
+// is done (and `keep()` says nothing else will come), so accounts can be added while it goes.
 class Feed {
-  constructor(items = []) { this.items = [...items]; this.closed = false; this.wake = null; }
+  constructor(items = [], { auto = false, keep = null } = {}) { this.items = [...items]; this.closed = false; this.wake = null; this.auto = auto; this.keep = keep; this.live = new Set(); }
   push(items) { if (this.closed) return false; this.items.push(...items); this.wake?.(); return true; }
   close() { this.closed = true; this.wake?.(); }
+  // the item is waiting or being worked on
+  has(item) { return this.live.has(item) || this.items.includes(item); }
+  _settle(item) { this.live.delete(item); this.check(); }
+  check() { if (this.auto && !this.closed && !this.live.size && !this.items.length && !this.keep?.()) this.close(); }
+  // accounts brought into a running run: new ones and ones whose part is over (error, stopped,
+  // done) start again; one still waiting / working is left alone. → { added, busy } | null (closed)
+  add(ids, init) {
+    if (this.closed) return null;
+    const added = [];
+    const busy = [];
+    for (const id of ids) { if (this.has(id) || added.includes(id)) busy.push(id); else { init(id); added.push(id); } }
+    this.push(added);
+    return { added, busy };
+  }
   async *[Symbol.asyncIterator]() {
     for (;;) {
       if (this.items.length) { yield this.items.shift(); continue; }

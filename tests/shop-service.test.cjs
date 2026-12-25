@@ -20,7 +20,7 @@ function fake({ medals = 2500, goup = 2200, refuse = null } = {}) {
       if (event === 'getUserArenaMedals') later('userArenaMedals', { success: true, medals });
       if (event === 'getGoUpData') cb(null, { success: true, data: { goUpPoints: goup } });
       if (event === 'getTeamOptimized') cb(null, { players: { starters: [{ id: 'p1', name: 'One', rating: 'X', slot: 'PG' }, { id: 'p3', name: 'Three', rating: 'S', slot: 'C' }], bench: [] } });
-      if (event === 'getUserInventory') later('userInventoryData', [{ itemId: 'i-a-p1-SHOES', quantity: 1, item: { isExclusive: true } }]);
+      if (event === 'getUserInventory') later('userInventoryData', [{ itemId: 'i-a-p1-SHOES', quantity: 1, isEquipped: false, item: { id: 'i-a-p1-SHOES', name: 'x', type: 'SHOES' } }, { itemId: 'i-g-p1-JERSEY', quantity: 1, isEquipped: true, equippedSlot: 'JERSEY', level: 3, item: { id: 'i-g-p1-JERSEY', name: 'x', type: 'JERSEY' } }, { itemId: 'plain-1', quantity: 1, isEquipped: true, item: { id: 'plain-1', name: 'x', type: 'JERSEY' } }]);
       if (event === 'register') { st.registered++; later('registrationSuccess', {}); }
       if (event === 'buyArenaItem' || event === 'buyAllianceShopItem' || event === 'buyGoUpItem') {
         const id = p.itemId || p.shopId;
@@ -61,7 +61,9 @@ test('shops: prices and pieces come from the game; points, first five (X marked)
   assert.equal(s.rows.a.guild, 1200);
   assert.equal(s.rows.b.guild, null, 'no alliance → no guild points');
   assert.deepEqual(s.rows.a.starters.map(p => [p.id, p.x]), [['p1', true], ['p3', false]]);
-  assert.equal(s.rows.a.owned, undefined, 'owned item ids stay in the main process');
+  // exclusive pieces found by their itemId in the catalog (the inventory has no isExclusive); equipped kept apart
+  assert.deepEqual(s.rows.a.owned.map(o => [o.type, o.playerIds[0], o.equipped]), [['SHOES', 'p1', false], ['JERSEY', 'p1', true]]);
+  assert.equal(s.rows.a.gear, undefined, 'the whole gear list stays in the main process');
 });
 
 test('shops: plan puts each piece once, in the shops whose points cover it; owned pieces are skipped; the rest says how close', async () => {
@@ -69,9 +71,9 @@ test('shops: plan puts each piece once, in the shops whose points cover it; owne
   const { svc } = service(f);
   await svc.read();
   const p = svc.plan({ accountId: 'a', playerId: 'p1', types: TYPES, shops: ['pvp', 'guild', 'goup'] });
-  // 2500 medals → 2 PVP, 1200 MP → 2 guild, 2200 → 1 Go-up; SHOES owned
-  assert.equal(p.buys.length, 4);
-  assert.deepEqual(p.skipped.map(x => [x.type, x.why]), [['SHOES', 'owned']]);
+  // 2500 medals → 2 PVP, 1200 MP → 2 guild, 2200 → 1 Go-up; SHOES in the bag, JERSEY equipped
+  assert.equal(p.buys.length, 3);
+  assert.deepEqual(p.skipped.map(x => [x.type, x.why]).sort(), [['JERSEY', 'equipped'], ['SHOES', 'owned']]);
   const by = s => p.buys.filter(b => b.shop === s).length;
   assert.ok(by('pvp') <= 2 && by('guild') <= 2 && by('goup') <= 1);
   const only = svc.plan({ accountId: 'a', playerId: 'p1', types: TYPES, shops: ['goup'], allowOwned: true });
@@ -81,16 +83,16 @@ test('shops: plan puts each piece once, in the shops whose points cover it; owne
 });
 
 test('shops: buy signs in once per account, sends the right events, logs a start and one summary; a refused piece is an error line', async () => {
-  const f = fake({ refuse: id => id === 'e-g-p1-JERSEY' });
+  const f = fake({ refuse: id => id === 'e-g-p1-PANTS' });
   const { svc, logs } = service(f);
   await svc.read();
-  const s = await svc.buy([{ accountId: 'a', playerId: 'p1', types: ['JERSEY', 'PANTS', 'SLEEVES'], shops: ['pvp', 'guild'] }]);
+  const s = await svc.buy([{ accountId: 'a', playerId: 'p1', types: ['PANTS', 'SLEEVES', 'HEADBAND'], shops: ['pvp', 'guild'] }]);
   assert.equal(f.st.registered, 1);
   assert.equal(f.st.bought.length, 3);
   assert.ok(f.st.bought.every(([ev]) => ev === 'buyArenaItem' || ev === 'buyAllianceShopItem'));
   assert.equal(s.job.bought + s.job.failed, 3);
   const done = logs.filter(l => l.code === 'sh.done');
   assert.equal(done.length, 1);
-  assert.equal(logs.filter(l => l.code === 'sh.buyFailed').length, f.st.bought.some(([, id]) => id === 'e-g-p1-JERSEY') ? 1 : 0);
+  assert.equal(logs.filter(l => l.code === 'sh.buyFailed').length, f.st.bought.some(([, id]) => id === 'e-g-p1-PANTS') ? 1 : 0);
   await assert.rejects(() => svc.buy([{ accountId: 'b', playerId: 'p1', types: ['JERSEY'], shops: ['guild'] }]), /Nothing to buy/);
 });

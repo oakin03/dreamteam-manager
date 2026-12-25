@@ -8,7 +8,7 @@ const api = window.dreamteam;
 const TEXT = {
   tr: {
     title: 'PVP Arena', subtitle: 'Seçili hesaplar günlük PVP hakları bitene kadar maç yapar',
-    accounts: 'Hesaplar', selectAll: 'Tümünü seç', clear: 'Seçimi temizle', start: 'PVP Başlat ({n})', stop: 'Durdur', check: 'Durumu yenile', checking: 'Kontrol ediliyor…',
+    accounts: 'Hesaplar', selectAll: 'Tümünü seç', clear: 'Seçimi temizle', start: 'PVP Başlat ({n})', addRun: 'Seçilenleri ekle ({n})', addRunHint: 'Çalışan işe seçili hesapları ekler: yeni hesaplar ve işi biten (hata, durdu, bitti) hesaplar hemen başlar; hâlâ çalışan hesaplara dokunulmaz.', addedRun: '{n} hesap eklendi · {b} hesap zaten çalışıyor', stop: 'Durdur', check: 'Durumu yenile', checking: 'Kontrol ediliyor…',
     arena: 'Arena', open: 'Açık', closed: 'Kapalı', next: { morning: 'Sonraki oturum: sabah 05:00 (TR)', evening: 'Sonraki oturum: akşam 17:00 (TR)' }, unknown: 'Bilinmiyor', checkedAt: 'Son kontrol {t}', attempts: 'Kalan hak', points: 'PVP puanı · bugün kazanılan', table: 'Hesapların PVP durumu', account: 'Hesap', total: 'Toplam puan', today: 'Bugün', league: 'Lig',
     how: 'Nasıl çalışır?', pair: 'Asıl hesaplar kendi hesaplarımla eşleşsin',
     howLines: [
@@ -23,7 +23,7 @@ const TEXT = {
   },
   en: {
     title: 'PVP Arena', subtitle: 'The selected accounts play until their daily PVP attempts are used up',
-    accounts: 'Accounts', selectAll: 'Select all', clear: 'Clear selection', start: 'Start PVP ({n})', stop: 'Stop', check: 'Refresh status', checking: 'Checking…',
+    accounts: 'Accounts', selectAll: 'Select all', clear: 'Clear selection', start: 'Start PVP ({n})', addRun: 'Add selected ({n})', addRunHint: 'Adds the selected accounts to the running job: new accounts and the ones whose part is over (error, stopped, done) start at once; accounts still working are left alone.', addedRun: '{n} account(s) added · {b} already working', stop: 'Stop', check: 'Refresh status', checking: 'Checking…',
     arena: 'Arena', open: 'Open', closed: 'Closed', next: { morning: 'Next session: morning 05:00 (TR)', evening: 'Next session: evening 17:00 (TR)' }, unknown: 'Unknown', checkedAt: 'Last check {t}', attempts: 'Attempts left', points: 'PVP points · gained today', table: 'PVP standing of the accounts', account: 'Account', total: 'Total points', today: 'Today', league: 'League',
     how: 'How does it work?', pair: 'Main accounts meet my own accounts',
     howLines: [
@@ -64,6 +64,7 @@ export default function PvpPage({ state, t, toast, refresh }) {
       <div className="toolbar">
         <label className="switchline"><input type="checkbox" disabled={running} checked={state.settings?.pairOwnAccounts !== false} onChange={e => api.settings.update({ pairOwnAccounts: e.target.checked }).then(() => refresh?.()).catch(err => toast(err.message, 'error'))} /><span>{x.pair}</span></label>
         <button className="btn ghost" disabled={checking} onClick={check}>{checking ? x.checking : x.check}</button>
+        {running && <button className="btn ghost" title={x.addRunHint} disabled={!ids.length} onClick={() => act(async () => { const r = await api.pvp.start(ids); if (r?.added) toast(fill(x.addedRun, { n: r.added.added, b: r.added.busy }), r.added.added ? 'success' : 'info'); })}>{fill(x.addRun, { n: ids.length })}</button>}
         {running ? <button className="btn danger-soft" onClick={() => act(() => api.pvp.stop())}>{x.stop}</button>
           : <button className="btn primary" disabled={!ids.length} onClick={() => act(() => api.pvp.start(ids))}>{fill(x.start, { n: ids.length })}</button>}
       </div></div>
@@ -71,8 +72,8 @@ export default function PvpPage({ state, t, toast, refresh }) {
     <div className="pvp-status">
       <div className={`panel pvp-arena ${arenaTone}`}><span>{x.arena}</span><b>{st?.active === true ? x.open : st?.active === false ? x.closed : x.unknown}</b>{st?.active === false && x.next[st.nextSession] && <em>{x.next[st.nextSession]}</em>}{st?.checkedAt && <small>{fill(x.checkedAt, { t: new Date(st.checkedAt).toLocaleTimeString() })}</small>}</div>
       <div className="panel pvp-accounts">
-        <div className="pvp-accounts-head"><b>{x.accounts}</b><button className="chip" disabled={running} onClick={() => save(ids.length === accounts.length ? [] : accounts.map(a => a.id))}>{ids.length === accounts.length ? x.clear : x.selectAll}</button></div>
-        <div className="pvp-picks"><GroupedPicks storeKey="pvp" accounts={accounts} selected={ids} disabled={running} onSet={save} render={a => { const n = st?.attempts?.[a.id]; return <button key={a.id} type="button" disabled={running} className={ids.includes(a.id) ? 'selected' : ''} onClick={() => toggle(a.id)}>
+        <div className="pvp-accounts-head"><b>{x.accounts}</b><button className="chip" onClick={() => save(ids.length === accounts.length ? [] : accounts.map(a => a.id))}>{ids.length === accounts.length ? x.clear : x.selectAll}</button></div>
+        <div className="pvp-picks"><GroupedPicks storeKey="pvp" accounts={accounts} selected={ids} onSet={save} render={a => { const n = st?.attempts?.[a.id]; return <button key={a.id} type="button" disabled={running} className={ids.includes(a.id) ? 'selected' : ''} onClick={() => toggle(a.id)}>
           <span>{a.name}</span><em className={n === 0 ? 'zero' : ''} title={x.attempts}>{n == null ? '—' : `${n}/10`}</em></button>; }} /></div>
       </div>
     </div>

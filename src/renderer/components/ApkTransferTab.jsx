@@ -9,7 +9,7 @@ const api = window.dreamteam;
 const TEXT = {
   tr: {
     title: 'APK / TIX Aktarımı', subtitle: 'Seçili hesapların APK ve/veya TIX\'ini pazar üzerinden tek hesaba toplar',
-    start: 'Aktarımı başlat', stop: 'Durdur',
+    start: 'Aktarımı başlat', stop: 'Durdur', pause: 'Duraklat', resume: 'Devam et', cont: 'Devam ettir', contHint: 'Yarıda kalan aktarımı aynı ayarlarla yeniden başlatır: önce bekleyen satışlar toplanır ve bakiyeler yeniden okunur, aktarılmış olan tekrar aktarılmaz.', pausedNote: 'Duraklatıldı: o anki adım bitince bekler',
     accounts: 'Kullanılacak hesaplar', selectAll: 'Tümünü seç', clear: 'Temizle',
     receiver: 'Aktarılacak hesap (main)', receiverHint: 'APK / TIX bu hesapta toplanır; varsayılan main. Müşteri ya da başka bir hesap seçersen main de APK / TIX veren hesaplardan biri olur.',
     mode: 'Ne aktarılsın', modeAPK: 'APK\'ları aktar', modeTIX: 'TIX\'leri aktar', modeboth: 'İkisini aktar',
@@ -32,8 +32,8 @@ const TEXT = {
     skip: { overLimit: 'limit doldu ({have} kaldı)', belowMin: 'en az {min} gerekli ({have})', rosterFull: 'kadro dolu', noBalance: 'bakiye okunamadı' },
     st: { queued: 'Sırada', login: 'Giriş', ready: 'Hazır', claiming: 'Satışlar toplanıyor', notEligible: 'Uygun değil', buying: 'Satın alıyor', done: 'Bitti', error: 'Hata' },
     tr: { planned: 'Planlandı', listing: 'Listeleniyor', listed: 'Listelendi', buying: 'Alınıyor', bought: 'Alındı', claimed: 'Tamam', noPlayer: 'Oyuncu bulunamadı', listFailed: 'Listelenemedi', buyFailed: 'Alınamadı', claimFailed: 'Toplanamadı' },
-    step: { starting: 'Başlıyor', claiming: 'Satışlar toplanıyor ve bakiyeler okunuyor ({n} hesap)', finding: '{side} için oyuncu bulunuyor ve listeleniyor ({currency}, {n}/{of})', trading: '{spender} → main takası ({n} oyuncu)', helpers: '{n} hesap ucuz oyuncu arıyor ({left} hesap sırada)', cardMoved: 'Yan hesaptaki oyuncular main\'e dönüyor ve karta çevriliyor ({side}, {n}/{of})', scanning: 'Ucuz oyuncu aranıyor · {where}', buying: 'Hesaplar ilanlarını aynı anda alıyor ({n})', mainClaim: 'Main satışları topluyor' },
-    reason: { done: 'Bitti', partial: 'Eksiklerle bitti', nothingEligible: 'Uygun hesap yoktu', noPlayers: 'Oyuncu bulunamadı', stopped: 'Durduruldu', error: 'Hata' },
+    step: { paused: 'Duraklatıldı', starting: 'Başlıyor', claiming: 'Satışlar toplanıyor ve bakiyeler okunuyor ({n} hesap)', finding: '{side} için oyuncu bulunuyor ve listeleniyor ({currency}, {n}/{of})', trading: '{spender} → main takası ({n} oyuncu)', helpers: '{n} hesap ucuz oyuncu arıyor ({left} hesap sırada)', cardMoved: 'Yan hesaptaki oyuncular main\'e dönüyor ve karta çevriliyor ({side}, {n}/{of})', scanning: 'Ucuz oyuncu aranıyor · {where}', buying: 'Hesaplar ilanlarını aynı anda alıyor ({n})', mainClaim: 'Main satışları topluyor' },
+    reason: { done: 'Bitti', partial: 'Eksiklerle bitti', nothingEligible: 'Uygun hesap yoktu', noPlayers: 'Oyuncu bulunamadı', stopped: 'Durduruldu', error: 'Hata', interrupted: 'Yarıda kaldı (uygulama kapandı)' },
     calc: 'Hesaplama', calcBtn: 'Hesapla', calcBusy: 'Okunuyor…', calcLive: 'Canlı okundu: {time} · bekleyen satışlar dahil', calcApp: 'Uygulamadaki bakiyelere göre (bekleyen satışlar için “Hesapla”)',
     limitApk: 'Main\'e geçecek APK (limit)', limitTix: 'Main\'e geçecek TIX (limit)', limitAll: 'boş = hepsi', limitHint: 'İsteğe bağlı. Kesintilerden sonra main\'e tam bu kadar geçer (tam tutmazsa en yakın üst sayı): en çok bakiyesi olan hesaplar tamamını verir, sonuncusu yalnızca eksik kalanı verir, gerisi aktarıma girmez. Boşsa bütün bakiye aktarılır.', calcOver: 'limit doldu',
     calcLine: '{c}: {n}/{of} hesap uygun · gönderilecek {sent} · kesinti {fee} · main\'e geçecek ≈ {net}', calcMain: 'Main\'in bekleyen satışları: +{net} {c}', calcTotal: 'Main\'de olacak ≈ {total} {c} (şu an {now})',
@@ -52,7 +52,7 @@ const TEXT = {
   },
   en: {
     title: 'APK / TIX Transfer', subtitle: 'Collects the APK and/or TIX of the chosen accounts on one account through the market',
-    start: 'Start transfer', stop: 'Stop',
+    start: 'Start transfer', stop: 'Stop', pause: 'Pause', resume: 'Resume', cont: 'Continue', contHint: 'Starts the unfinished transfer again with the same settings: the waiting sales are claimed first and the balances read again, nothing already moved is moved twice.', pausedNote: 'Paused: it waits once the current step is done',
     accounts: 'Accounts to use', selectAll: 'Select all', clear: 'Clear',
     receiver: 'Account to receive (main)', receiverHint: 'APK / TIX are collected on this account; main by default. Pick a customer or another account and main gives its APK / TIX like the others.',
     mode: 'What to transfer', modeAPK: 'Transfer APK', modeTIX: 'Transfer TIX', modeboth: 'Transfer both',
@@ -75,8 +75,8 @@ const TEXT = {
     skip: { overLimit: 'limit reached ({have} kept)', belowMin: 'needs at least {min} ({have})', rosterFull: 'roster full', noBalance: 'balance not read' },
     st: { queued: 'Queued', login: 'Signing in', ready: 'Ready', claiming: 'Claiming sales', notEligible: 'Not eligible', buying: 'Buying', done: 'Done', error: 'Error' },
     tr: { planned: 'Planned', listing: 'Listing', listed: 'Listed', buying: 'Buying', bought: 'Bought', claimed: 'Done', noPlayer: 'No player found', listFailed: 'Not listed', buyFailed: 'Not bought', claimFailed: 'Not claimed' },
-    step: { starting: 'Starting', claiming: 'Claiming sales and reading balances ({n} accounts)', finding: 'Finding and listing a player for {side} ({currency}, {n}/{of})', trading: '{spender} → main trade ({n} players)', helpers: '{n} account(s) are looking for cheap players ({left} more in line)', cardMoved: 'Players on the sides are coming back to main and become cards ({side}, {n}/{of})', scanning: 'Looking for a cheap player · {where}', buying: 'The accounts buy their listings at the same time ({n})', mainClaim: 'Main claims the sales' },
-    reason: { done: 'Finished', partial: 'Finished with gaps', nothingEligible: 'No eligible account', noPlayers: 'No player found', stopped: 'Stopped', error: 'Error' },
+    step: { paused: 'Paused', starting: 'Starting', claiming: 'Claiming sales and reading balances ({n} accounts)', finding: 'Finding and listing a player for {side} ({currency}, {n}/{of})', trading: '{spender} → main trade ({n} players)', helpers: '{n} account(s) are looking for cheap players ({left} more in line)', cardMoved: 'Players on the sides are coming back to main and become cards ({side}, {n}/{of})', scanning: 'Looking for a cheap player · {where}', buying: 'The accounts buy their listings at the same time ({n})', mainClaim: 'Main claims the sales' },
+    reason: { done: 'Finished', partial: 'Finished with gaps', nothingEligible: 'No eligible account', noPlayers: 'No player found', stopped: 'Stopped', error: 'Error', interrupted: 'Unfinished (the app closed)' },
     calc: 'Calculation', calcBtn: 'Calculate', calcBusy: 'Reading…', calcLive: 'Read live: {time} · pending sales included', calcApp: 'From the balances in the app (press “Calculate” for pending sales)',
     limitApk: 'APK main gets (limit)', limitTix: 'TIX main gets (limit)', limitAll: 'empty = all', limitHint: 'Optional. Main gets exactly this much after the fees (when it cannot be exact, the smallest amount over it): the accounts with the most give all of it, the last one only what is still missing, the rest are left out. Empty moves the whole balance.', calcOver: 'limit reached',
     calcLine: '{c}: {n}/{of} account(s) eligible · to send {sent} · fee {fee} · to main ≈ {net}', calcMain: 'Main\'s pending sales: +{net} {c}', calcTotal: 'Main will have ≈ {total} {c} (now {now})',
@@ -184,8 +184,8 @@ export default function ApkTransferTab({ state, t, toast, tabs }) {
   return <div className="page tk-page">
     <div className="page-title"><div><h1>{x.title}</h1><span className="subtitle">{x.subtitle}</span></div>
       <div className="toolbar">{running
-        ? <button className="btn danger-soft" onClick={() => api.apk.stop().catch(e => toast(e.message, 'error'))}>{x.stop}</button>
-        : <button className="btn primary" disabled={errors.length > 0} onClick={start}>{x.start}</button>}</div>
+        ? <>{ap.paused && <span className="pill warn">{x.pausedNote}</span>}<button className="btn ghost" onClick={() => api.apk.pause(!ap.paused).catch(e => toast(e.message, 'error'))}>{ap.paused ? x.resume : x.pause}</button><button className="btn danger-soft" onClick={() => api.apk.stop().catch(e => toast(e.message, 'error'))}>{x.stop}</button></>
+        : <>{ap.canContinue && <button className="btn" title={x.contHint} onClick={() => api.apk.continue().catch(e => toast(e.message, 'error'))}>{x.cont}</button>}<button className="btn primary" disabled={errors.length > 0} onClick={start}>{x.start}</button></>}</div>
     </div>
     {tabs}
 

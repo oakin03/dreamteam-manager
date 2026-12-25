@@ -54,6 +54,13 @@ class PairPlay {
   }
   // a held partner waits for this before its own matches (the mains done, or the run's end)
   isHeld(id) { return this.held.has(id); }
+  // one held partner starts its own matches (time is short before the session ends): the mains
+  // no longer pick it
+  releaseOne(id) {
+    this.held.delete(id);
+    const p = this.partners.get(id);
+    if (p) p.held = false;
+  }
   mainDone(id) {
     if (!this.mainsLeft.delete(id) || this.mainsLeft.size) return;
     this.release();

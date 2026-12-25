@@ -2,6 +2,11 @@ const { GameSocket } = require('./game-socket.cjs');
 const { WIDE, eachAtOnce, eachStaggered } = require('./wide.cjs');
 const { handleInjury, InjuredError } = require('./injury-guard.cjs');
 const { isNetError } = require('./game-health.cjs');
+// "No reply to …" (the game or the route did not answer): the account goes on after a growing pause
+const isNoReply = error => /no reply/i.test(String(error?.message || ''));
+const RESTART_MS = 15000;
+const MAX_RESTART_MS = 2 * 60 * 1000;
+const MAX_RESTARTS = 8;
 const { matchStartSlot } = require('./match-start-gate.cjs');
 
 // Tower (Kule) over the game's sockets (captured 2026-10-22):
@@ -51,7 +56,7 @@ class TowerService {
     this.onChanged = onChanged || (() => {});
     this.createSocket = createSocket;
     this.now = now;
-    this.timing = { pollMs: POLL_MS, appearGraceMs: APPEAR_GRACE_MS, matchMaxMs: MATCH_MAX_MS, cookieTryMs: 4000, ...timing };
+    this.timing = { pollMs: POLL_MS, appearGraceMs: APPEAR_GRACE_MS, matchMaxMs: MATCH_MAX_MS, cookieTryMs: 4000, restartMs: RESTART_MS, maxRestartMs: MAX_RESTART_MS, maxRestarts: MAX_RESTARTS, ...timing };
     this.run = null;              // { startedAt, accounts: { id: row } }
     this.controllers = new Map(); // accountId -> AbortController
   }
@@ -78,11 +83,9 @@ class TowerService {
   // Toplu Başlat: accounts that finished the system before come into the running run
   addAccounts(accountIds) {
     if (!this.run || !this._feed || this._feed.closed) return false;
-    const fresh = accountIds.filter(id => !this.run.accounts[id] && this.store.getAccounts().some(a => a.id === id));
-    fresh.forEach(id => this._initRow(id));
-    this._feed.push(fresh);
+    const res = this._feed.add(accountIds.filter(id => this.store.getAccounts().some(a => a.id === id)), id => this._initRow(id));
     this.onChanged();
-    return true;
+    return res;
   }
 
   // `feed` (Toplu Başlat): more accounts may come while it runs; `onAccountDone(id)`
@@ -167,7 +170,8 @@ class TowerService {
     this.onChanged();
   }
 
-  async _account(id, signal) {
+  async _account(id, signal, restarts = 0) {
+    let again = 0;
     const account = this.store.getAccounts().find(a => a.id === id);
     const conn = { main: null, sim: null, userId: null, registered: false };
     let retry = false;
@@ -251,6 +255,14 @@ class TowerService {
         retry = true;
         return;
       }
+      const max = this.timing.maxRestarts;
+      if (isNoReply(error) && restarts < max) {
+        again = Math.min(this.timing.maxRestartMs, this.timing.restartMs * 2 ** restarts);
+        this._row(id, { status: 'waitingGame', message: '' });
+        this._log(id, 'warning', 'tw.noReply', { error: error.message, s: Math.round(again / 1000), n: restarts + 1, max },
+          `The game did not answer (${error.message}) · Tower goes on in ${Math.round(again / 1000)} s where it was (${restarts + 1}/${max})`);
+        return;
+      }
       if (/auth|session|login/i.test(error.message)) this.sessions.invalidate?.(id);
       mark('error');
       this._row(id, { status: 'error', message: error.message });
@@ -259,15 +271,19 @@ class TowerService {
       this._keep(id);
       try { conn.main?.close(); } catch {}
       try { conn.sim?.close(); } catch {}
-      if (!retry) this.controllers.delete(id);
+      if (!retry && !again) this.controllers.delete(id);
       this.onChanged();
-      if (retry) await this._retryAfterOutage(id, signal);
+      if (retry) await this._retryAfterOutage(id, signal, restarts);
+      else if (again) {
+        try { await sleep(again, signal); } catch { this._row(id, { status: 'stopped' }); this.controllers.delete(id); return; }
+        await this._account(id, signal, restarts + 1);
+      }
     }
   }
 
-  async _retryAfterOutage(id, signal) {
+  async _retryAfterOutage(id, signal, restarts = 0) {
     try { await this.gameHealth.waitUp(signal); } catch { this._row(id, { status: 'stopped' }); this.controllers.delete(id); return; }
-    await this._account(id, signal);
+    await this._account(id, signal, restarts);
   }
 
   async _active(conn, signal) {

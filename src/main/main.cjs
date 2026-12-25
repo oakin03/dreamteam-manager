@@ -335,6 +335,7 @@ function snapshot({ incremental = false, force = false } = {}) {
     professional: professional?.snapshot() || { running: false, run: null, info: {} },
     secretArena: { ...(secretArena?.snapshot() || { running: false, run: null, info: {} }), config: secretArenaConfig() },
     tkTransfer: lz('tkTransfer', () => tkTransfer?.snapshot() || { running: false, run: null, config: null, lastReport: null }), // @strip(match)
+    tkLoop: lz('tkLoop', () => tkLoopView()), // @strip(match)
     apkTransfer: lz('apkTransfer', () => apkTransfer?.snapshot() || { running: false, run: null, config: null, lastReport: null }), // @strip(match)
     goup: goup?.snapshot() || { running: false, run: null, points: {}, event: null, lastReport: null },
     quiz: lz('quiz', () => quiz?.snapshot() || { running: false, run: null, bankSize: 0, lastReport: null }),
@@ -743,11 +744,38 @@ const autoPlayIdsOf = ids => ids.filter(id => { const w = engine?.workers?.get(i
 // @strip-end
 // Secret Arena by hand (user 2026-12-03): accounts busy with another job are queued, each one
 // starts the moment it is free (see SecretArenaService.runAndWait).
+// ---------- More accounts for a run that is going (user 2026-12-25) ----------
+// "an account stopped with an error, or I want to add one: I had to stop everything or wait for the
+// end". A Start while the mode runs brings the ticked accounts in: new ones and the ones whose part
+// is over (error, stopped, done) start at once, one still working is left alone. Auto Play steps
+// aside on them and comes back when each is over.
+const runExtras = new Map(); // key → Map id → resume
+function openFeed(ids) { const { Feed } = require('./services/wide.cjs'); return new Feed(ids, { auto: true }); }
+function extraDone(key, id) { const m = runExtras.get(key); const r = m?.get(id); if (r) { m.delete(id); r([id]).catch(() => {}); } }
+function extrasOver(key) { const m = runExtras.get(key); if (!m) return; runExtras.delete(key); const all = [...new Set(m.values())]; for (const r of all) r().catch(() => {}); }
+async function addToRun(key, svc, ids, label, prefix, add) {
+  const feed = svc._feed;
+  if (!feed?.auto) throw new Error(`${label} is already running (inside Toplu Başlat or a schedule): add the accounts there or wait for it to end.`);
+  const fresh = ids.filter(id => !feed.has(id));
+  if (!fresh.length) return { ...svc.snapshot(), added: { added: 0, busy: ids.length } };
+  const resume = await pauseTasksFor(fresh, label, prefix);
+  const res = add(fresh);
+  if (!res) { await resume().catch(() => {}); throw new Error(`${label} is just ending: start again in a moment.`); }
+  let m = runExtras.get(key);
+  if (!m) runExtras.set(key, m = new Map());
+  for (const id of res.added) m.set(id, resume);
+  const notAdded = fresh.filter(id => !res.added.includes(id));
+  if (notAdded.length) resume(notAdded).catch(() => {});
+  activity.add({ level: 'info', accountId: null, accountName: '', taskName: label, code: 'run.added', params: { n: res.added.length, busy: ids.length - res.added.length }, message: `${res.added.length} account(s) added to the running ${label}` });
+  emitState();
+  return { ...svc.snapshot(), added: { added: res.added.length, busy: ids.length - res.added.length } };
+}
+
 function startSecretArenaManual(plan) {
   if (!Object.keys(plan || {}).length) throw new Error('Select at least one account.');
-  if (secretArena.snapshot().running) throw new Error('Secret Arena is already running.');
-  secretDone = secretArena.runAndWait(plan, { source: 'manual', busy: secretArenaBusy, onAccountDone: id => { flushDeferredAutoPlay([id]).catch(() => {}); } })
-    .catch(() => {}).finally(() => flushDeferredAutoPlay().catch(() => {}));
+  if (secretArena.snapshot().running) return addToRun('secret', secretArena, Object.keys(plan), 'Secret Arena', 'sa', ids => secretArena.addAccounts(Object.fromEntries(ids.map(id => [id, plan[id]]))));
+  secretDone = secretArena.runAndWait(plan, { source: 'manual', busy: secretArenaBusy, onAccountDone: id => { flushDeferredAutoPlay([id]).catch(() => {}); extraDone('secret', id); } })
+    .catch(() => {}).finally(() => { flushDeferredAutoPlay().catch(() => {}); extrasOver('secret'); });
   return secretArena.snapshot();
 }
 
@@ -1018,9 +1046,9 @@ const secretArenaPlan = ids => { const by = secretArenaConfig().difficulty; retu
 async function startProvingManual(service, plan, label, prefix, setDone) {
   const ids = Object.keys(plan || {});
   if (!ids.length) throw new Error('Select at least one account.');
-  if (service.snapshot().running) throw new Error(`${label} is already running.`);
+  if (service.snapshot().running) return addToRun(prefix, service, ids, label, prefix, list => service.addAccounts(Object.fromEntries(list.map(id => [id, plan[id]]))));
   const resume = await pauseTasksFor(ids, label, prefix);
-  setDone(service.runAndWait(plan, { source: 'manual', onAccountDone: id => { resume([id]).catch(() => {}); } }).catch(() => {}).finally(() => resume()));
+  setDone(service.runAndWait(plan, { source: 'manual', feed: openFeed(ids), onAccountDone: id => { resume([id]).catch(() => {}); extraDone(prefix, id); } }).catch(() => {}).finally(() => { resume(); extrasOver(prefix); }));
   return service.snapshot();
 }
 
@@ -1028,16 +1056,18 @@ async function startProvingManual(service, plan, label, prefix, setDone) {
 // first and started again when they are over (rule for every automation).
 async function startGoUpManual(accountIds, options = {}) {
   if (!accountIds.length) throw new Error('Select at least one account.');
-  if (goup.snapshot().running) throw new Error('Go-up is already running.');
+  if (goup.snapshot().running) return addToRun('gu', goup, accountIds, 'Go-up', 'gu', ids => goup.addAccounts(ids));
   const resume = await pauseTasksFor(accountIds, 'Go-up', 'gu');
-  goupDone = goup.runAndWait(accountIds, { source: 'manual', mode: options.mode, gapSec: options.gapSec, onAccountDone: id => { resume([id]).catch(() => {}); } }).catch(() => {}).finally(() => resume());
+  // one after another with a gap keeps its own timing (no feed: nothing can be added to it)
+  const feed = options.mode === 'staggered' && Number(options.gapSec) > 0 ? null : openFeed(accountIds);
+  goupDone = goup.runAndWait(accountIds, { source: 'manual', mode: options.mode, gapSec: options.gapSec, feed, onAccountDone: id => { resume([id]).catch(() => {}); extraDone('gu', id); } }).catch(() => {}).finally(() => { resume(); extrasOver('gu'); });
   return goup.snapshot();
 }
 async function startQuizManual(accountIds) {
   if (!accountIds.length) throw new Error('Select at least one account.');
-  if (quiz.snapshot().running) throw new Error('Daily Quiz is already running.');
+  if (quiz.snapshot().running) return addToRun('qz', quiz, accountIds, 'Daily Quiz', 'qz', ids => quiz.addAccounts(ids));
   const resume = await pauseTasksFor(accountIds, 'Daily Quiz', 'qz');
-  quizDone = quiz.runAndWait(accountIds, { source: 'manual', onAccountDone: id => { resume([id]).catch(() => {}); } }).catch(() => {}).finally(() => resume());
+  quizDone = quiz.runAndWait(accountIds, { source: 'manual', feed: openFeed(accountIds), onAccountDone: id => { resume([id]).catch(() => {}); extraDone('qz', id); } }).catch(() => {}).finally(() => { resume(); extrasOver('qz'); });
   return quiz.snapshot();
 }
 
@@ -1089,9 +1119,9 @@ async function cleanStalePvp() {
 
 async function startPvpManual(accountIds) {
   if (!accountIds.length) throw new Error('Select at least one account.');
-  if (pvp.snapshot().running) throw new Error('PVP is already running.');
+  if (pvp.snapshot().running) return addToRun('pvp', pvp, accountIds, 'PVP', 'pvp', ids => pvp.addAccounts(ids));
   const resume = await pauseTasksFor(accountIds, 'PVP', 'pvp');
-  pvpDone = pvp.runAndWait(accountIds, { source: 'manual', onAccountDone: id => { resume([id]).catch(() => {}); } }).catch(() => {}).finally(() => resume());
+  pvpDone = pvp.runAndWait(accountIds, { source: 'manual', feed: openFeed(accountIds), onAccountDone: id => { resume([id]).catch(() => {}); extraDone('pvp', id); } }).catch(() => {}).finally(() => { resume(); extrasOver('pvp'); });
   return pvp.snapshot();
 }
 
@@ -1200,7 +1230,28 @@ const stopDailyStep = step => ({ slot: () => dailySlot.stop(), quiz: () => quiz.
 // `only` = { step: [accountIds] }: what a run stopped for PVP still had to do; it goes on from there
 // in the saved order (the saved choices are not changed)
 async function startDailyBatch(patch = {}, { only = null } = {}) {
-  if (dailyBatch?.running) throw new Error('Toplu Başlat is already running.');
+  if (dailyBatch?.running) {
+    // a Start while it runs (user 2026-12-25): the ticked accounts join it — each through the systems
+    // it is ticked for; one still in the middle of its systems is left alone
+    if (only || !dailyBatch.add) throw new Error('Toplu Başlat is already running.');
+    const cfg = saveDailyBatchConfig(patch);
+    const exists = id => store.getAccounts().some(a => a.id === id);
+    const bySteps = Object.fromEntries(dailyBatch.steps.map(r => r.id).map(step => [step, (cfg.accountsBy[step] || cfg.accountIds).filter(exists)]));
+    const want = [...new Set(Object.values(bySteps).flat())];
+    const fresh = want.filter(id => !dailyBatch.busy(id));
+    if (!fresh.length) return { ...dailyBatchSnapshot(), added: { added: 0, busy: want.length } };
+    const pauseIds = fresh.filter(id => dailyBatch.steps.some(r => r.id !== 'slot' && bySteps[r.id].includes(id)));
+    const resume = await pauseTasksFor(pauseIds, 'Toplu Başlat', 'db');
+    const res = dailyBatch.add(Object.fromEntries(Object.entries(bySteps).map(([step, list]) => [step, list.filter(id => fresh.includes(id))])));
+    if (!res) { await resume().catch(() => {}); throw new Error('Toplu Başlat is just ending: start again in a moment.'); }
+    let m = runExtras.get('db');
+    if (!m) runExtras.set('db', m = new Map());
+    for (const id of res.added) m.set(id, resume);
+    dailyBatch.accountIds = [...new Set([...dailyBatch.accountIds, ...res.added])];
+    activity.add({ level: 'info', accountId: null, accountName: '', taskName: 'Toplu Başlat', code: 'run.added', params: { n: res.added.length, busy: want.length - res.added.length }, message: `${res.added.length} account(s) added to the running Toplu Başlat` });
+    emitState();
+    return { ...dailyBatchSnapshot(), added: { added: res.added.length, busy: want.length - res.added.length } };
+  }
   const cfg = only ? dailyBatchConfig() : saveDailyBatchConfig(patch);
   const exists = id => store.getAccounts().some(a => a.id === id);
   const shared = cfg.accountIds.filter(exists);
@@ -1219,12 +1270,14 @@ async function startDailyBatch(patch = {}, { only = null } = {}) {
     steps, sets, makeRunner: dailyStepRunner, log, stopRun: stopDailyStep,
     onChange: () => { dailyBatch.current = batch?.state.current ?? null; emitState(); },
     // each account gets its Auto Play back when its last system is over
-    onAccountOver: id => { resume([id]).catch(() => {}); }
+    onAccountOver: id => { resume([id]).catch(() => {}); extraDone('db', id); }
   });
   const ids = batch.ids;
   dailyBatch = { running: true, current: null, accountIds: ids, startedAt: new Date().toISOString(), finishedAt: null, stopped: false, steps: batch.state.rows };
   dailyBatch.stopAll = () => batch.stop();
   dailyBatch.remaining = () => batch.remaining();
+  dailyBatch.add = bySteps => batch.add(bySteps);
+  dailyBatch.busy = id => Boolean(batch.path[id]) && !batch.isOver(id);
   log('info', only ? 'db.resumed' : 'db.start', { count: ids.length, steps: steps.length }, `Toplu Başlat · ${steps.length} system(s) on ${ids.length} account(s)`);
   emitState();
   dailyBatch.done = (async () => {
@@ -1232,6 +1285,7 @@ async function startDailyBatch(patch = {}, { only = null } = {}) {
     try { resume = await pauseTasksFor(ids.filter(id => batch.path[id].some(step => step !== 'slot')), 'Toplu Başlat', 'db'); } catch {}
     await batch.start();
     await resume().catch(() => {});
+    extrasOver('db');
     dailyBatch.running = false; dailyBatch.current = null; dailyBatch.finishedAt = new Date().toISOString();
     log(dailyBatch.stopped ? 'warning' : 'success', dailyBatch.stopped ? 'db.stopped' : 'db.done', {}, dailyBatch.stopped ? 'Toplu Başlat stopped' : 'Toplu Başlat finished');
     emitState();
@@ -1246,12 +1300,197 @@ function stopDailyBatch() {
   return dailyBatchSnapshot();
 }
 
+// @strip-begin(basic,match)
+// ---------- Müşteri seçimi / Scout Avcısı "fill to N" (user 2026-12-25) ----------
+// the customer's order (pasted from the sheet) and the last choices are kept for both pages
+function customerPickSettings(patch = null) {
+  const cur = { text: '', extra: 12, over: 25, minPct: 85, priority: '', target: 80, skipStars: 4, ...(store.getSettings()?.customerPick || {}) };
+  if (!patch) return cur;
+  const next = { ...cur };
+  if (typeof patch.text === 'string') next.text = patch.text.slice(0, 20000);
+  for (const k of ['extra', 'over', 'minPct', 'target']) if (patch[k] != null && Number.isFinite(Number(patch[k]))) next[k] = Math.max(0, Math.floor(Number(patch[k])));
+  if ('skipStars' in patch) next.skipStars = patch.skipStars == null || patch.skipStars === '' ? null : Math.max(1, Math.floor(Number(patch.skipStars)) || 4);
+  if (typeof patch.priority === 'string') next.priority = patch.priority.slice(0, 40);
+  if (patch.minSalary && typeof patch.minSalary === 'object') next.minSalary = Object.fromEntries(Object.entries(patch.minSalary).filter(([k, v]) => k && Number(v) > 0).slice(0, 500).map(([k, v]) => [String(k).slice(0, 80), Math.floor(Number(v))]));
+  // fill to N: the account and star range it was pulled from and the player list (ticks kept)
+  if (patch.fill && typeof patch.fill === 'object') {
+    const f = patch.fill, star = (v, d) => Math.min(10, Math.max(0, Math.floor(Number(v)))) || (Number(v) === 0 ? 0 : d);
+    next.fill = {
+      accountId: typeof f.accountId === 'string' ? f.accountId : (cur.fill?.accountId || null),
+      minStars: star(f.minStars ?? cur.fill?.minStars, 3), maxStars: star(f.maxStars ?? cur.fill?.maxStars, 3),
+      pulledAt: f.pulledAt ?? cur.fill?.pulledAt ?? null,
+      list: Array.isArray(f.list) ? f.list.filter(p => p && p.id != null && p.name).slice(0, 500).map(p => ({ id: p.id, name: String(p.name).slice(0, 80), stars: Number.isFinite(Number(p.stars)) && p.stars !== null ? Number(p.stars) : null, on: p.on !== false })) : (cur.fill?.list || [])
+    };
+  }
+  store.saveSettings({ ...store.getSettings(), customerPick: next });
+  return next;
+}
+const isCustomerAccount = id => accountRoleOf(id) === 'customer';
+// Scout Avcısı: scans every account's listings (customers left out), counts each order player at
+// 20–25 APK and makes a NEW plan that buys up to the target
+async function runHunterFill(opts) {
+  const cfg = customerPickSettings(opts);
+  const cp = require('./services/customer-pick.cjs');
+  // the ticked players of the pulled / edited list (user 2026-12-25: no pasting)
+  const picked = (cfg.fill?.list || []).filter(p => p.on !== false);
+  const names = picked.map(p => p.name);
+  if (!names.length) throw new Error('Tick at least one player.');
+  if (market.job) throw new Error('Another Market operation is running. Wait for it or press Stop.');
+  const ids = store.getAccounts().filter(a => !a.signupPending && !isCustomerAccount(a.id)).map(a => a.id);
+  await market.loadRelist(ids);
+  const rows = Object.values(market.snapshot().relist.rows || {});
+  const starOf = new Map(picked.map(p => [cp.norm(p.name), p.stars]));
+  const list = cp.fillCounts({ names, rows, players: players.snapshot().players, isCustomer: isCustomerAccount, target: cfg.target, skipStars: null })
+    .map(x => ({ ...x, stars: starOf.get(cp.norm(x.name)) ?? x.stars }));
+  const short = list.filter(x => x.need > 0);
+  const res = short.length ? hunter.fillPlan(short.map(x => ({ player: { id: x.player.id, name: x.player.name, team: x.player.team, rating: x.player.rating, position: x.player.position }, need: x.need }))) : null;
+  emitState();
+  return { rows: list.map(({ player: _p, ...x }) => x), plan: res?.plan || null, added: res?.added || [] };
+}
+// pulls the players of one account whose star level is in the range; the list is kept and can be edited
+async function pullHunterFill({ accountId, minStars = 3, maxStars = 3 } = {}) {
+  if (!accountId) throw new Error('Choose an account.');
+  const lo = Math.max(0, Math.floor(Number(minStars)) || 0), hi = Math.max(lo, Math.floor(Number(maxStars)) || lo);
+  const all = await cards.readStarsOf(accountId);
+  const list = all.filter(p => p.stars >= lo && p.stars <= hi).sort((a, b) => a.stars - b.stars || a.name.localeCompare(b.name)).map(p => ({ id: p.id, name: p.name, stars: p.stars, on: true }));
+  const cfg = customerPickSettings({ fill: { accountId, minStars: lo, maxStars: hi, pulledAt: new Date().toISOString(), list } });
+  emitState();
+  return cfg.fill;
+}
+// @strip-end
+// @strip-begin(pro,basic,match)
+// Müşteri seçimi: which of our listings to tick for the customer's order (the Market page ticks them)
+async function runCustomerPick(opts) {
+  const cfg = customerPickSettings(opts);
+  const cp = require('./services/customer-pick.cjs');
+  const order = cp.parseOrder(cfg.text);
+  if (!order.length) throw new Error('Paste the players first (one per line).');
+  const rows = Object.values(market.snapshot().relist.rows || {});
+  if (!rows.length) throw new Error('No listings yet: choose the accounts and press "Scan selected".');
+  const accounts = new Map(store.getAccounts().map(a => [a.id, a.name]));
+  const prefix = cfg.priority.trim().toLowerCase();
+  const prof = store.getAccountProfile()?.accounts || {};
+  return cp.pickForCustomer({
+    order, rows, players: players.snapshot().players, accountName: id => accounts.get(id) || id,
+    isCustomer: isCustomerAccount, isPriority: id => Boolean(prefix) && String(accounts.get(id) || '').toLowerCase().startsWith(prefix),
+    tkOf: id => (Number.isFinite(Number(prof[id]?.tk)) ? Number(prof[id].tk) : null),
+    rule: { extra: cfg.extra, over: cfg.over }, minPct: cfg.minPct, minSalary: cfg.minSalary || {}
+  });
+}
+// @strip-end
+
+// @strip-begin(match)
+// TK + APK loop (user 2026-12-25): APK transfer to the TK target account, then TK transfer, again and
+// again until the TK moved in all rounds together reaches the target. The APK transfer uses the APK
+// tab's saved settings (receiver = the TK target); each TK round asks only what is still missing.
+let tkLoop = null;
+let tkLoopCtl = null;
+const TK_LOOP_MAX = 100;
+// a loop that did not reach its target (stopped, an error, the app closed…) can be continued: the
+// total so far is carried and it counts on to the same target
+const tkLoopView = () => {
+  if (tkLoop) return JSON.parse(JSON.stringify(tkLoop));
+  const r = store.getSettings()?.tkLoopReport || null;
+  return r ? { ...r, running: false, paused: false, canContinue: r.reason !== 'target' && r.total < r.target } : null;
+};
+// pause: the running transfer waits at its next safe point, the loop does not start the next one
+function setTkLoopPaused(on) {
+  if (!tkLoop) return tkLoopView();
+  tkLoop.paused = Boolean(on);
+  apkTransfer.setPaused(on);
+  tkTransfer.setPaused(on);
+  emitState();
+  return tkLoopView();
+}
+async function startTkLoop(raw, { carry = null } = {}) {
+  if (tkLoopCtl) throw new Error('The TK + APK loop is already running.');
+  if (tkTransfer.snapshot().running || apkTransfer.snapshot().running) throw new Error('A TK or APK transfer is already running.');
+  const tkCfg = tkTransfer.validate(raw);
+  if (tkCfg.mainIds.length !== 1) throw new Error('The loop works with one target account.');
+  const mainId = tkCfg.mainIds[0];
+  const apkSaved = apkTransfer.snapshot().config || {};
+  const apkCfg = { ...apkSaved, mainId, mode: apkSaved.mode === 'TIX' ? 'APK' : (apkSaved.mode || 'APK'), sideIds: (apkSaved.sideIds || []).filter(id => id !== mainId) };
+  apkTransfer.validate(apkCfg); // "choose at least one account to transfer from" on the APK tab
+  if (!carry) tkTransfer.saveConfig(tkCfg);
+  const target = tkCfg.targetTk;
+  const name = store.getAccounts().find(a => a.id === mainId)?.name || mainId;
+  const ctl = new AbortController();
+  tkLoopCtl = ctl;
+  tkLoop = { running: true, paused: false, startedAt: carry?.startedAt || new Date().toISOString(), mainId, main: name, target, total: Number(carry?.total) || 0, apk: Number(carry?.apk) || 0, cycle: Number(carry?.cycle) || 0, phase: 'apk', cycles: Array.isArray(carry?.cycles) ? carry.cycles : [], reason: null, error: null, continued: Boolean(carry) };
+  const hold = async () => { while (tkLoop.paused && !ctl.signal.aborted) await new Promise(r => setTimeout(r, 500)); };
+  // kept after every round: the app may close in the middle
+  const keep = () => store.saveSettings({ ...store.getSettings(), tkLoopReport: { ...tkLoop, running: false, paused: false, phase: null, reason: 'interrupted' } });
+  const log = (level, code, params, message) => activity.add({ level, accountId: null, accountName: '', taskName: 'TK + APK loop', code: `tkl.${code}`, params, message });
+  log('info', 'start', { main: name, target }, `TK + APK loop started · ${name} · target ${target} TK`);
+  emitState();
+  const resume = await pauseTasksFor([mainId], 'TK Transfer', 'tk');
+  const go = async () => {
+    let reason = 'limit';
+    try {
+      while (tkLoop.cycle < TK_LOOP_MAX) {
+        if (ctl.signal.aborted) { reason = 'stopped'; break; }
+        tkLoop.cycle += 1;
+        const row = { n: tkLoop.cycle, apk: 0, tk: 0, apkReason: null, tkReason: null };
+        tkLoop.cycles.push(row);
+        await hold();
+        if (ctl.signal.aborted) { reason = 'stopped'; break; }
+        tkLoop.phase = 'apk'; emitState();
+        await apkTransfer.runAndWait(apkCfg, { signal: ctl.signal }).catch(() => {});
+        const ar = apkTransfer.snapshot().lastReport || {};
+        row.apk = Number(ar.totals?.APK?.received) || 0; row.apkReason = ar.reason || null;
+        tkLoop.apk += row.apk;
+        if (ctl.signal.aborted) { reason = 'stopped'; break; }
+        if (ar.reason === 'error') { reason = 'error'; tkLoop.error = ar.error || null; break; }
+        await hold();
+        if (ctl.signal.aborted) { reason = 'stopped'; break; }
+        tkLoop.phase = 'tk'; emitState();
+        // the form keeps the loop's whole target (save: false)
+        await tkTransfer.runAndWait({ ...tkCfg, targetTk: Math.max(1, target - tkLoop.total) }, { signal: ctl.signal, save: false }).catch(() => {});
+        const tr = tkTransfer.snapshot().lastReport || {};
+        row.tk = Number(tr.transferred) || 0; row.tkReason = tr.reason || null;
+        tkLoop.total += row.tk;
+        keep();
+        emitState();
+        if (tkLoop.total >= target) { reason = 'target'; break; }
+        if (ctl.signal.aborted || tr.reason === 'stopped') { reason = 'stopped'; break; }
+        if (tr.reason === 'error') { reason = 'error'; tkLoop.error = tr.error || null; break; }
+        // no usable listing on the sides: more APK does not help
+        if (tr.reason === 'noListings') { reason = 'noListings'; break; }
+        // a round that moved neither APK nor TK would only repeat itself
+        if (!row.tk && !row.apk) { reason = 'noProgress'; break; }
+      }
+    } catch (error) {
+      reason = 'error'; tkLoop.error = error.message;
+    } finally {
+      tkLoop.running = false; tkLoop.paused = false; tkLoop.phase = null; tkLoop.reason = reason; tkLoop.finishedAt = new Date().toISOString();
+      const p = { main: name, tk: tkLoop.total, target, apk: tkLoop.apk, cycles: tkLoop.cycle, error: tkLoop.error || '' };
+      const [level, code, msg] = {
+        target: ['success', 'done', `TK + APK loop finished · ${p.tk} TK transferred (target ${target}) · ${p.apk} APK moved · ${p.cycles} round(s)`],
+        stopped: ['info', 'stopped', `TK + APK loop stopped · ${p.tk} TK transferred · ${p.cycles} round(s)`],
+        noListings: ['warning', 'noListings', `TK + APK loop: no usable listing left on the side accounts · ${p.tk} TK transferred · ${p.cycles} round(s)`],
+        noProgress: ['warning', 'noProgress', `TK + APK loop: a round moved neither APK nor TK · ${p.tk} TK transferred · ${p.cycles} round(s)`],
+        limit: ['warning', 'limit', `TK + APK loop: ${TK_LOOP_MAX} rounds reached · ${p.tk} TK transferred`],
+        error: ['error', 'failed', `TK + APK loop stopped: ${p.error} · ${p.tk} TK transferred`]
+      }[reason];
+      log(level, code, p, msg);
+      store.saveSettings({ ...store.getSettings(), tkLoopReport: tkLoop });
+      tkLoopCtl = null;
+      tkLoop = null;
+      emitState();
+      await resume();
+    }
+  };
+  tkDone = go();
+  return tkLoopView();
+}
+// @strip-end
+
 async function startTower(accountIds, { carry = false } = {}) {
   if (!accountIds.length) throw new Error('Select at least one account.');
-  if (tower.snapshot().running) throw new Error('Tower is already running.');
+  if (tower.snapshot().running) return addToRun('tw', tower, accountIds, 'Tower', 'tw', ids => tower.addAccounts(ids));
   const resume = await pauseTasksFor(accountIds, 'Tower', 'tw');
   // a finished account goes back to Auto Play (the PK line) at once (user 2026-12-14)
-  towerDone = tower.runAndWait(accountIds, { carry, onAccountDone: id => { resume([id]).catch(() => {}); } }).catch(() => {}).finally(() => resume());
+  towerDone = tower.runAndWait(accountIds, { carry, feed: openFeed(accountIds), onAccountDone: id => { resume([id]).catch(() => {}); extraDone('tw', id); } }).catch(() => {}).finally(() => { resume(); extrasOver('tw'); });
   return tower.snapshot();
 }
 
@@ -2110,6 +2349,7 @@ function registerIpc() {
   ipcMain.handle('market:move-resume', async () => listingMove.resume()); // @strip(match)
   ipcMain.handle('market:move-retry', async () => { if (market.job) throw new Error('Another Market operation is running. Wait for it or press Stop.'); return listingMove.retry(); }); // @strip(match)
   ipcMain.handle('market:clear-relist', async () => { market.clearRelist(); return true; });
+  ipcMain.handle('customer-pick:run', async (_event, opts) => runCustomerPick(opts || {})); // @strip(pro,basic,match)
   ipcMain.handle('market:remove', async (_event, ticketIds, options) => market.removePlayers(ticketIds, options || {}));
   ipcMain.handle('market:stop', async () => market.stop());
 
@@ -2389,6 +2629,9 @@ function registerIpc() {
   ipcMain.handle('hunter:set-option', async (_event, patch) => hunter.setOption(patch || {})); // @strip(basic)
   ipcMain.handle('hunter:set-accounts', async (_event, opts) => hunter.setAccounts(opts || {})); // @strip(basic)
   ipcMain.handle('hunter:set-refresh', async (_event, patch) => hunter.setRefresh(patch || {})); // @strip(basic)
+  ipcMain.handle('hunter:fill-plan', async (_event, opts) => runHunterFill(opts || {})); // @strip(basic,match)
+  ipcMain.handle('hunter:fill-pull', async (_event, opts) => pullHunterFill(opts || {})); // @strip(basic,match)
+  ipcMain.handle('hunter:fill-save', async (_event, fill) => { const c = customerPickSettings({ fill: fill || {} }); emitState(); return c.fill; }); // @strip(basic,match)
   // the pricing Scout Avcısı (and Anestezi) lists at: Auto Trade's, or its copy without the engine
   ipcMain.handle('pricing:save', async (_event, pricing) => (tradePricing || autoTrade).savePricing(pricing || {}));
   // @strip-begin(match)
@@ -2475,15 +2718,34 @@ function registerIpc() {
   ipcMain.handle('ascent:start', async (_event, plan) => startProvingManual(eliteAscent, plan, 'Elite Ascent', 'ea', p => { ascentDone = p; }));
   // @strip-begin(match)
   // TK transfer: Auto Play on the chosen accounts is stopped first and started again afterwards.
-  ipcMain.handle('tk:start', async (_event, raw) => {
+  const startTk = async (raw, opts = {}) => {
     const config = tkTransfer.validate(raw || {});
-    if (tkTransfer.snapshot().running) throw new Error('TK transfer is already running.');
+    if (tkTransfer.snapshot().running || tkLoopCtl) throw new Error('TK transfer is already running.');
     // only the targets now; a side is paused when the run signs it in (tkTransfer.pauseAccounts)
     const resume = await pauseTasksFor([...config.mainIds], 'TK Transfer', 'tk');
-    tkDone = tkTransfer.runAndWait(config).catch(() => {}).finally(resume);
+    tkDone = tkTransfer.runAndWait(config, opts).catch(() => {}).finally(resume);
     return tkTransfer.snapshot();
+  };
+  ipcMain.handle('tk:start', async (_event, raw) => startTk(raw));
+  ipcMain.handle('tk:pause', async (_event, on) => tkTransfer.setPaused(on));
+  // continue a run that did not finish: the same settings and target, the TK moved so far counted
+  ipcMain.handle('tk:continue', async () => {
+    const carry = tkTransfer.carry();
+    const cfg = tkTransfer.snapshot().config;
+    if (!carry || !cfg) throw new Error('There is no unfinished TK transfer to continue.');
+    const mainIds = Object.keys(carry);
+    return startTk({ ...cfg, mainId: mainIds[0], mainIds }, { carry, save: false });
   });
   ipcMain.handle('tk:stop', async () => { tkTransfer.stop(); return tkTransfer.snapshot(); });
+  ipcMain.handle('tk:loop-start', async (_event, raw) => startTkLoop(raw || {}));
+  ipcMain.handle('tk:loop-pause', async (_event, on) => setTkLoopPaused(on));
+  ipcMain.handle('tk:loop-continue', async () => {
+    const r = tkLoopView();
+    const cfg = tkTransfer.snapshot().config;
+    if (!r?.canContinue || !cfg) throw new Error('There is no unfinished TK + APK loop to continue.');
+    return startTkLoop({ ...cfg, mainId: r.mainId, mainIds: [r.mainId], targetTk: r.target }, { carry: r });
+  });
+  ipcMain.handle('tk:loop-stop', async () => { tkLoopCtl?.abort(); if (tkLoopCtl) { apkTransfer.stop(); tkTransfer.stop(); } return tkLoopView(); });
   // @strip-end
   // APK / TIX transfer: Auto Play on the chosen accounts (and the spenders it may use) is stopped first.
   ipcMain.handle('game:probe-now', async () => gameHealth.probeNow());
@@ -2492,15 +2754,24 @@ function registerIpc() {
   if (BUILD_EDITION === 'full') { try { require('./license-admin-ipc.cjs').register(ipcMain); } catch { /* shared edition */ } } // @strip(pro,basic,match)
   // @strip-begin(match)
   ipcMain.handle('apk:scan', async (_event, ids) => apkTransfer.scanBalances(Array.isArray(ids) ? ids : []));
-  ipcMain.handle('apk:start', async (_event, raw) => {
+  // continue (user 2026-12-25): the same saved settings again; the balances are read again and the
+  // waiting sales claimed first, so what already moved is not moved twice
+  ipcMain.handle('apk:continue', async () => {
+    const snap = apkTransfer.snapshot();
+    if (!snap.canContinue || !snap.config) throw new Error('There is no unfinished APK transfer to continue.');
+    return ipcStartApk(snap.config);
+  });
+  const ipcStartApk = async raw => {
     const config = apkTransfer.validate(raw || {});
-    if (apkTransfer.snapshot().running) throw new Error('APK transfer is already running.');
+    if (apkTransfer.snapshot().running || tkLoopCtl) throw new Error('APK transfer is already running.');
     // only main now; a side is paused when the run signs it in (pauseHelpers), user 2026-12-06
     const resume = await pauseTasksFor([config.mainId], 'APK Transfer', 'apk');
     apkDone = apkTransfer.runAndWait(config).catch(() => {}).finally(resume);
     return apkTransfer.snapshot();
-  });
+  };
+  ipcMain.handle('apk:start', async (_event, raw) => ipcStartApk(raw));
   ipcMain.handle('apk:stop', async () => { apkTransfer.stop(); return apkTransfer.snapshot(); });
+  ipcMain.handle('apk:pause', async (_event, on) => apkTransfer.setPaused(on));
   ipcMain.handle('apk:save-config', async (_event, raw) => apkTransfer.saveConfig(raw || {}));
   // @strip-end
   ipcMain.handle('pro:start', async (_event, plan) => startProvingManual(professional, plan, 'Professional', 'pf', p => { proDone = p; }));
@@ -2761,6 +3032,7 @@ async function shutdownServices() {
     () => big3?.stop(),
     () => professional?.stop(),
     () => secretArena?.stop(),
+    () => tkLoopCtl?.abort(), // @strip(match)
     () => tkTransfer?.stop(),
     () => apkTransfer?.stop(),
     () => valuePredict?.stop(),

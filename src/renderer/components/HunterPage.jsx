@@ -8,6 +8,7 @@ import { BoughtList } from './BuyParts';
 import { roleDefs, roleOf } from './AccountRoles';
 import EndTime from './EndTime';
 import { PricingTab, usePricingRows, priceMissing } from './PricingTab';
+import { HunterFillButton } from './CustomerPick'; // @strip(match)
 
 // Scout Avcısı (user 2026-11-13): watches every Scout board (our accounts and their friends), signs
 // the players of this list and lists them on the market at Auto Trade's prices.
@@ -193,7 +194,9 @@ export default function HunterPage({ state, t, toast, scout = null, tab: openTab
   if (tab === 'scout') return <div className="page hunter-page"><div className="page-title"><div><h1>{x.title}</h1><span className="subtitle">{x.subtitle}</span></div></div>{tabs}<div className="embedded-page">{scout}</div></div>;
   return <div className="page hunter-page">
     <div className="page-title"><div><h1>{x.title}</h1><span className="subtitle">{x.subtitle}</span></div>
-      <div className="toolbar"><EndTime lang={t.lang} value={h.endTime} endAt={h.endAt} running={h.running || h.draining} onSave={v => run(() => api.hunter.setEndTime(v))} />{h.running || h.draining ? <button className="btn danger-soft" onClick={stopHunter}>{x.stop}</button>
+      <div className="toolbar">
+<HunterFillButton lang={t.lang} state={state} toast={toast} />{/* @strip(match) */}
+<EndTime lang={t.lang} value={h.endTime} endAt={h.endAt} running={h.running || h.draining} onSave={v => run(() => api.hunter.setEndTime(v))} />{h.running || h.draining ? <button className="btn danger-soft" onClick={stopHunter}>{x.stop}</button>
         : <button className="btn primary" disabled={!h.watch.some(w => w.enabled !== false) || !rolesOk} title={rolesOk ? undefined : x.startNone} onClick={start}>{x.start}</button>}</div></div>
 
     {tabs}

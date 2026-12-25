@@ -146,11 +146,9 @@ class ProvingBase {
   // Toplu Başlat: { accountId: target } of accounts that finished the system before
   addAccounts(plan) {
     if (!this.run || !this._feed || this._feed.closed) return false;
-    const fresh = Object.keys(plan || {}).filter(id => !this.run.accounts[id] && this.store.getAccounts().some(a => a.id === id));
-    fresh.forEach(id => this._initRow(id, plan[id]));
-    this._feed.push(fresh);
+    const res = this._feed.add(Object.keys(plan || {}).filter(id => this.store.getAccounts().some(a => a.id === id)), id => { this._dropped?.delete(id); this._initRow(id, plan[id]); });
     this.onChanged();
-    return true;
+    return res;
   }
 
   async runAndWait(plan, { signal, source = 'manual', feed = null, onAccountDone = null } = {}) {
@@ -199,9 +197,10 @@ class ProvingBase {
     try { return await this._safeRun(id, ctl.signal); }
     finally { signal?.removeEventListener('abort', onAbort); if (this._accCtl?.get(id) === ctl) this._accCtl.delete(id); }
   }
-  async _safeRun(id, signal, relogins = 0) {
+  async _safeRun(id, signal, relogins = 0, restarts = 0) {
     let retry = false;
     let relogin = false;
+    let again = 0;
     try {
       if (this.gameHealth?.isDown()) { this._row(id, { status: 'waitingGame' }); await this.gameHealth.waitUp(signal); }
       await this._account(id, signal);
@@ -216,6 +215,13 @@ class ProvingBase {
         this.sessions.invalidate?.(id);
         this._row(id, { status: 'login' });
         relogin = true;
+      } else if (/no reply/i.test(error?.message || '') && restarts < (this.timing.maxRestarts ?? 8)) {
+        // "No reply to …" (the game or the route did not answer): goes on after a growing pause
+        const max = this.timing.maxRestarts ?? 8;
+        again = Math.min(this.timing.maxRestartMs ?? 120000, (this.timing.restartMs ?? 15000) * 2 ** restarts);
+        this._row(id, { status: 'waitingGame' });
+        this._log(id, 'warning', 'noReply', { error: error.message, s: Math.round(again / 1000), n: restarts + 1, max },
+          `The game did not answer (${error.message}) · ${this.taskName} goes on in ${Math.round(again / 1000)} s where it was (${restarts + 1}/${max})`);
       } else {
         if (/auth|session|login|logged in/i.test(error.message)) this.sessions.invalidate?.(id);
         this._row(id, { status: 'error', reason: error.message });
@@ -224,11 +230,15 @@ class ProvingBase {
     }
     if (retry) {
       try { await this.gameHealth.waitUp(signal); } catch { this._row(id, { status: 'stopped', reason: 'stopped' }); return; }
-      return this._safeRun(id, signal, relogins);
+      return this._safeRun(id, signal, relogins, restarts);
+    }
+    if (again) {
+      try { await sleep(again, signal); } catch { this._row(id, { status: 'stopped', reason: 'stopped' }); return; }
+      return this._safeRun(id, signal, relogins, restarts + 1);
     }
     if (relogin) {
       try { await sleep(this.timing.reloginMs ?? 2000, signal); } catch { this._row(id, { status: 'stopped', reason: 'stopped' }); return; }
-      return this._safeRun(id, signal, relogins + 1);
+      return this._safeRun(id, signal, relogins + 1, restarts);
     }
   }
 

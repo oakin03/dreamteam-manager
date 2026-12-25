@@ -50,6 +50,23 @@ function sleep(ms, signal) {
 }
 
 class InactiveError extends Error {}
+const isNoReply = error => /no reply/i.test(String(error?.message || ''));
+// "No reply to …": the game (or the route) did not answer for a while. The account is not stopped:
+// it goes on after a growing pause (the running match is waited for, the played count is kept).
+const RESTART_MS = 15000;
+const MAX_RESTART_MS = 2 * 60 * 1000;
+const MAX_RESTARTS = 8;
+// a partner held for the main accounts starts its own matches when only this much time per match
+// (+ the margin) is left before the arena closes (06:00 / 18:00 TR), even if the mains still play
+const PARTNER_MATCH_MS = 5 * 60 * 1000;
+const PARTNER_MARGIN_MS = 4 * 60 * 1000;
+// end of the PVP session running at `ms` (TR = UTC+3: 05:00-06:00, 17:00-18:00) or null
+function sessionEnd(ms) {
+  const tr = new Date(ms + 3 * 3600 * 1000);
+  const h = tr.getUTCHours();
+  if (h !== 5 && h !== 17) return null;
+  return Date.UTC(tr.getUTCFullYear(), tr.getUTCMonth(), tr.getUTCDate(), h + 1) - 3 * 3600 * 1000;
+}
 
 class PvpService {
   constructor({ store, activity, sessions, onChanged, createSocket, gameHealth = null, now = () => Date.now(), timing = {}, roleOf = null, pauseAccounts = null, pairTiming = {} }) {
@@ -63,7 +80,7 @@ class PvpService {
     this.onChanged = onChanged || (() => {});
     this.createSocket = createSocket;
     this.now = now;
-    this.timing = { pollMs: POLL_MS, appearGraceMs: APPEAR_GRACE_MS, matchMaxMs: MATCH_MAX_MS, arenaWaitMs: ARENA_WAIT_MS, arenaPollMs: ARENA_POLL_MS, arenaTtlMs: ARENA_TTL_MS, matchMinMs: MATCH_MIN_MS, registerWaitMs: REGISTER_WAIT_MS, ...timing };
+    this.timing = { pollMs: POLL_MS, appearGraceMs: APPEAR_GRACE_MS, matchMaxMs: MATCH_MAX_MS, arenaWaitMs: ARENA_WAIT_MS, arenaPollMs: ARENA_POLL_MS, arenaTtlMs: ARENA_TTL_MS, matchMinMs: MATCH_MIN_MS, registerWaitMs: REGISTER_WAIT_MS, restartMs: RESTART_MS, maxRestartMs: MAX_RESTART_MS, maxRestarts: MAX_RESTARTS, partnerMatchMs: PARTNER_MATCH_MS, partnerMarginMs: PARTNER_MARGIN_MS, sessionEnd, ...timing };
     this.readers = [];      // a few anonymous /socket/ connections for attempt reads
     this.readerNext = 0;
     this.arena = null;      // shared arena state: { active, at } (+ the read in flight)
@@ -122,7 +139,15 @@ class PvpService {
 
   // Plays PVP on every account until its attempts are used up. Accounts run side by
   // side; one account stopping (arena closed, error) never stops the others.
-  async runAndWait(accountIds, { signal, source = 'manual', onAccountDone = null } = {}) {
+  // more accounts for the running run (user 2026-12-25): new ones and ones whose part is over
+  addAccounts(accountIds) {
+    if (!this.run || !this._feed || this._feed.closed) return false;
+    const res = this._feed.add(accountIds.filter(id => this.store.getAccounts().some(a => a.id === id)), id => this._initRow(id));
+    this.onChanged();
+    return res;
+  }
+
+  async runAndWait(accountIds, { signal, source = 'manual', onAccountDone = null, feed = null } = {}) {
     if (this.controller) throw new Error('PVP is already running.');
     const controller = new AbortController();
     const onAbort = () => controller.abort();
@@ -130,7 +155,9 @@ class PvpService {
     this.controller = controller;
     const ids = accountIds.filter(id => this.store.getAccounts().some(a => a.id === id));
     this.run = { startedAt: new Date(this.now()).toISOString(), source, accounts: {} };
-    for (const id of ids) this.run.accounts[id] = { accountId: id, name: this._name(id), status: 'queued', played: 0, attemptsStart: null, attemptsLeft: null, reason: null, message: '', own: 0 };
+    this._initRow = id => { this.run.accounts[id] = { accountId: id, name: this._name(id), status: 'queued', played: 0, attemptsStart: null, attemptsLeft: null, reason: null, message: '', own: 0 }; };
+    for (const id of ids) this._initRow(id);
+    this._feed = feed;
     this._log(null, 'info', 'pvp.start', { count: ids.length }, `PVP started · ${ids.length} account(s)`);
     this.onChanged();
     // our main accounts meet our Dummies / Harcayıcı without alliance (pair-play.cjs)
@@ -149,7 +176,7 @@ class PvpService {
       // at most WIDE (200) accounts STARTING at once: the next 200 start as soon as these have
       // their first match, not when their whole run is over (user 2026-11-25 → 11-27)
       this._started = new Map();
-      await eachStaggered(ids, (id, _i, started) => { this._started.set(id, started); return this._account(id, controller.signal).finally(() => { this.pair?.mainDone(id); onAccountDone?.(id); }); }, WIDE);
+      await eachStaggered(feed || ids, (id, _i, started) => { this._started.set(id, started); return this._account(id, controller.signal).finally(() => { this.pair?.mainDone(id); onAccountDone?.(id); }); }, WIDE);
     } finally {
       signal?.removeEventListener('abort', onAbort);
       await this.pair?.finish().catch(() => {});
@@ -157,6 +184,7 @@ class PvpService {
       const report = this._report(controller.signal.aborted);
       this.store.savePvpReport?.(report);
       this._closeShared();
+      this._feed = null;
       this.controller = null;
       this.run = null;
       this.onChanged();
@@ -299,21 +327,44 @@ class PvpService {
     }
   }
 
-  async _account(id, signal) {
+  // a held partner: waits for the mains, but starts its own matches when only its matches' time
+  // is left before the session closes (2026-12-22..25: 51 partners a morning hit 06:00 unplayed)
+  async _holdPartner(id, signal) {
+    this._row(id, { status: 'pairHold' });
+    let timer = null;
+    let onAbort = null;
+    const userId = this._userId(id);
+    const left = userId ? await this._attempts(userId, signal).catch(error => { if (error?.name === 'AbortError') throw error; return null; }) : null;
+    const end = this.timing.sessionEnd?.(this.now());
+    const byTime = new Promise(resolve => {
+      if (!end) return;
+      const need = Math.max(1, left ?? 3) * this.timing.partnerMatchMs + this.timing.partnerMarginMs;
+      timer = setTimeout(resolve, Math.max(0, end - need - this.now()));
+      timer.unref?.();
+    });
+    try {
+      await Promise.race([this.pair.mainsDone, byTime, new Promise((_, reject) => { onAbort = () => reject(abortError()); signal.addEventListener('abort', onAbort, { once: true }); })]);
+    } finally {
+      clearTimeout(timer);
+      if (onAbort) signal.removeEventListener('abort', onAbort);
+    }
+    if (this.pair?.isHeld(id)) this.pair.releaseOne(id);
+  }
+
+  async _account(id, signal, restarts = 0) {
     const account = this.store.getAccounts().find(a => a.id === id);
     let sim = null;
     let retry = false;
+    let again = false;
+    let pauseMs = 0;
     try {
       // a partner held back for the main accounts plays its own matches after them
-      if (this.pair?.isHeld(id)) {
-        this._row(id, { status: 'pairHold' });
-        await Promise.race([this.pair.mainsDone, new Promise((_, reject) => signal.addEventListener('abort', () => reject(abortError()), { once: true }))]);
-      }
+      if (this.pair?.isHeld(id)) await this._holdPartner(id, signal);
       if (this.gameHealth?.isDown()) { this._row(id, { status: 'waitingGame' }); await this.gameHealth.waitUp(signal); }
       let userId = this._userId(id);
       if (!userId) { this._row(id, { status: 'login' }); userId = (await this.sessions.get(account, { owner: 'pvp' })).userId; }
       let left = await this._attempts(userId, signal);
-      this._row(id, { attemptsStart: left, attemptsLeft: left });
+      this._row(id, { attemptsStart: this.run.accounts[id].attemptsStart ?? left, attemptsLeft: left, reason: null });
       // Already in a match when the task starts: wait for it, then try.
       if (await this._activeMatch(userId, signal)) {
         this._log(id, 'info', 'pvp.waitMatch', {}, 'Already in a match · waiting for it to end');
@@ -404,6 +455,18 @@ class PvpService {
         retry = true;
         return;
       }
+      // "No reply to getUserPVPMatch" (2026-12-25 05:39: 180 accounts stopped at once): goes on
+      // after a growing pause where it was
+      const max = this.timing.maxRestarts;
+      if (isNoReply(error) && restarts < max) {
+        pauseMs = Math.min(this.timing.maxRestartMs, this.timing.restartMs * 2 ** restarts);
+        this._row(id, { status: 'waitingGame', reason: null, message: '' });
+        this._log(id, 'warning', 'pvp.noReply', { error: error.message, s: Math.round(pauseMs / 1000), n: restarts + 1, max },
+          `The game did not answer (${error.message}) · PVP goes on in ${Math.round(pauseMs / 1000)} s (${restarts + 1}/${max})`);
+        this._closeShared();
+        again = true;
+        return;
+      }
       if (/auth|session|login/i.test(error.message)) this.sessions.invalidate?.(id);
       this._row(id, { status: 'error', reason: error.message });
       this._log(id, 'error', 'pvp.failed', { error: error.message }, `PVP stopped: ${error.message}`);
@@ -411,7 +474,11 @@ class PvpService {
       try { sim?.close(); } catch {}
       if (retry) {
         try { await this.gameHealth.waitUp(signal); } catch { this._row(id, { status: 'stopped', reason: 'stopped' }); return; }
-        return this._account(id, signal);
+        return this._account(id, signal, restarts);
+      }
+      if (again) {
+        try { await sleep(pauseMs, signal); } catch { this._row(id, { status: 'stopped', reason: 'stopped' }); return; }
+        return this._account(id, signal, restarts + 1);
       }
       if (!Object.values(this.run?.accounts || {}).some(r => !['done', 'inactive', 'error', 'stopped'].includes(r.status))) this._closeShared();
     }

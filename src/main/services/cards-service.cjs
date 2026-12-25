@@ -540,17 +540,17 @@ class CardsService {
   }
 
   // ---------- Scan over the game's socket ----------
-  async _fetchAll(account, signal) {
+  async _fetchAll(account, signal, progress = patch => progress(patch)) {
     const session = await this.sessions.get(account, { owner: 'cards', log: (level, message) => this._log(account, level, message) });
     const userId = session.userId;
     const open = () => GameSocket.open({ createSocket: this.createSocket, cookie: session.cookieHeader, signal });
     const main = await open();
     const sockets = [main];
     try {
-      this._setRuntime({ status: 'scanning', step: 'teams', stepParams: {} });
+      progress({ status: 'scanning', step: 'teams', stepParams: {} });
       const teams = (await main.call('starcard:getTeams', { userId }, 'starcard:teams', { signal }))?.teams || [];
       if (!teams.length) throw new Error('No star card teams in the reply.');
-      this._setRuntime({ step: 'inventory', stepParams: {} });
+      progress({ step: 'inventory', stepParams: {} });
       // the inventory is the game's slowest star card read: under load (e.g. PVP on every account,
       // 2026-12-05) one 30 s wait was not enough, so it is waited longer and asked up to 3 times
       let inventory = null;
@@ -559,7 +559,7 @@ class CardsService {
           inventory = (await main.call('starcard:getUserStarCards', { userId }, 'starcard:userStarCards', { timeoutMs: 60000, signal }))?.inventory || [];
         } catch (error) {
           if (error?.name === 'AbortError' || signal?.aborted || attempt >= 3 || !/No reply|timed out|timeout/i.test(String(error?.message))) throw error;
-          this._setRuntime({ step: 'inventory', stepParams: { attempt: attempt + 1 } });
+          progress({ step: 'inventory', stepParams: { attempt: attempt + 1 } });
         }
       }
       // Rosters in parallel over a few sockets (each socket answers in order).
@@ -572,13 +572,23 @@ class CardsService {
           const reply = await socket.call('starcard:getTeamRoster', { teamId: team.id, userId }, 'starcard:teamRoster', { signal });
           if (Number(reply?.teamId) !== Number(team.id)) throw new Error(`Roster reply for team ${team.id} did not match.`);
           rosters.set(team.id, reply.players || []);
-          this._setRuntime({ step: 'rosters', stepParams: { done: rosters.size, total: teams.length }, scannedTeams: rosters.size });
+          progress({ step: 'rosters', stepParams: { done: rosters.size, total: teams.length }, scannedTeams: rosters.size });
         }
       }));
       return { teams, inventory, rosters };
     } finally {
       for (const socket of sockets) socket.close();
     }
+  }
+
+  // Star levels of any account (Scout Avcısı › "fill to N", user 2026-12-25): read only, the Cards
+  // page's data and status are not touched
+  async readStarsOf(accountId, signal = null) {
+    if (!this.sessions) throw new Error('Kart tarayıcı servisi hazır değil.');
+    const account = this._accountById(accountId);
+    const { teams, inventory, rosters } = await this._fetchAll(account, signal, () => {});
+    return buildCardPlayers(teams, inventory, rosters).filter(p => !p.noTeam && p.playerId)
+      .map(p => ({ id: p.playerId, name: p.name, stars: p.stars, team: p.team }));
   }
 
   async refresh() {

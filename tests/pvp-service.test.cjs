@@ -7,14 +7,16 @@ const { PvpService } = require('../src/main/services/pvp-service.cjs');
 // `closeAfter` closes the arena after that many finds in total.
 function fakeGame({ users, matchPolls = 2, closeAfter = Infinity, active = true }) {
   const calls = [];
-  const st = { active, finds: 0, users: Object.fromEntries(Object.entries(users).map(([k, v]) => [k, { attempts: v.attempts, match: null, left: 0, other: v.otherMatch || 0, refuse: v.refuse || 0, unreg: v.unreg || 0, free: v.free || 0 }])) };
+  const st = { active, finds: 0, users: Object.fromEntries(Object.entries(users).map(([k, v]) => [k, { attempts: v.attempts, match: null, left: 0, other: v.otherMatch || 0, refuse: v.refuse || 0, unreg: v.unreg || 0, free: v.free || 0, silent: v.silent || 0 }])) };
   const sim = (event, p) => {
     const u = st.users[p.userId];
     if (event === 'getUserActiveMatch') {
       if (u.other > 0) { u.other--; return { success: true, match: { match_id: 'm1', type: 'PK' } }; }
+      if (u.match && --u.left < 0) u.match = null;
       return { success: true, match: u.match };
     }
     if (event === 'getUserPVPMatch') {
+      if (u.match && u.silent > 0) { u.silent--; return 'NO_REPLY'; }
       if (u.match && --u.left < 0) u.match = null;
       return { success: true, match: u.match };
     }
@@ -41,14 +43,14 @@ function fakeGame({ users, matchPolls = 2, closeAfter = Infinity, active = true 
     const emitLocal = EventEmitter.prototype.emit.bind(s);
     const path = options.path;
     s.emit = (event, payload) => { calls.push({ path, event, cookie: Boolean(options.extraHeaders) }); main(event, payload, (n, d) => setTimeout(() => !s.closed && emitLocal(n, d), 1)); return true; };
-    s.timeout = () => ({ emit: (event, payload, cb) => { calls.push({ path, event, cookie: Boolean(options.extraHeaders) }); const d = sim(event, payload); setTimeout(() => cb(null, d), 1); } });
+    s.timeout = () => ({ emit: (event, payload, cb) => { calls.push({ path, event, cookie: Boolean(options.extraHeaders) }); const d = sim(event, payload); setTimeout(() => (d === 'NO_REPLY' ? cb(new Error('timeout')) : cb(null, d)), 1); } });
     setTimeout(() => emitLocal('connect'), 1);
     return s;
   };
   return { createSocket, calls, st };
 }
 
-function service(game, accounts) {
+function service(game, accounts, timing = {}) {
   const logs = [];
   let report = null;
   const store = {
@@ -59,7 +61,7 @@ function service(game, accounts) {
   const svc = new PvpService({
     store, activity: { add: e => logs.push(e) }, onChanged() {},
     sessions: { get: async a => ({ userId: 'u-' + a.id, cookieHeader: 'session=x' }), invalidate() {} },
-    createSocket: game.createSocket, timing: { pollMs: 1, appearGraceMs: 200, matchMinMs: 0, registerWaitMs: 1 }
+    createSocket: game.createSocket, timing: { pollMs: 1, appearGraceMs: 200, matchMinMs: 0, registerWaitMs: 1, restartMs: 1, maxRestartMs: 5, ...timing }
   });
   return { svc, logs, report: () => report };
 }
@@ -164,4 +166,53 @@ test('the arena state pushed by the game is used without a read', async () => {
   assert.equal(await svc._arenaActive(), false);
   assert.equal(game.calls.filter(c => c.event === 'getPvpArenaStatus').length, 0);
   svc._closeShared();
+});
+
+test('"No reply to getUserPVPMatch" does not stop the account: it goes on where it was (2026-12-25)', async () => {
+  const game = fakeGame({ users: { 'u-a': { attempts: 3, silent: 2 }, 'u-b': { attempts: 2 } } });
+  const { svc, logs, report } = service(game, [['a', 'AccA'], ['b', 'AccB']]);
+  await svc.runAndWait(['a', 'b']);
+  assert.deepEqual(report().rows.map(r => [r.status, r.attemptsStart, r.attemptsLeft]), [['done', 3, 0], ['done', 2, 0]]);
+  assert.equal(game.st.users['u-a'].attempts, 0);
+  assert.equal(logs.filter(l => l.code === 'pvp.noReply').length, 2);
+  assert.ok(!logs.some(l => l.code === 'pvp.failed'));
+});
+
+test('past the restarts the account stops with the error', async () => {
+  const game = fakeGame({ users: { 'u-a': { attempts: 6, silent: 99 } } });
+  const { svc, logs, report } = service(game, [['a', 'AccA']], { maxRestarts: 2 });
+  await svc.runAndWait(['a']);
+  assert.equal(report().rows[0].status, 'error');
+  assert.equal(logs.filter(l => l.code === 'pvp.noReply').length, 2);
+});
+
+test('accounts added to a running PVP run play too; one still playing is left alone', async () => {
+  const { Feed } = require('../src/main/services/wide.cjs');
+  const game = fakeGame({ users: { 'u-a': { attempts: 3 }, 'u-b': { attempts: 1 } }, matchPolls: 20 });
+  const { svc, report } = service(game, [['a', 'AccA'], ['b', 'AccB']]);
+  const run = svc.runAndWait(['a'], { feed: new Feed(['a'], { auto: true }) });
+  await new Promise(r => setTimeout(r, 20));
+  const res = svc.addAccounts(['a', 'b']);
+  assert.deepEqual(res, { added: ['b'], busy: ['a'] });
+  await run;
+  assert.deepEqual(report().rows.map(r => [r.name, r.status, r.played]), [['AccA', 'done', 3], ['AccB', 'done', 1]]);
+  assert.equal(svc.addAccounts(['b']), false);
+});
+
+test('a held partner starts its own matches when only its matches\' time is left before the session ends', async () => {
+  const game = fakeGame({ users: { 'u-p': { attempts: 2 } } });
+  let now = Date.UTC(2026, 11, 25, 2, 40); // 05:40 TR
+  const { svc, report } = service(game, [['p', 'AccP']], { partnerMatchMs: 5 * 60000, partnerMarginMs: 4 * 60000 });
+  svc.now = () => now;
+  let releasedAll = false;
+  svc.pair = { held: new Set(['p']), isHeld(id) { return this.held.has(id); }, releaseOne(id) { this.held.delete(id); }, mainsDone: new Promise(() => {}), mainDone() {}, before: async () => null, finish: async () => {}, prepare: async () => {} };
+  // 05:40 + 2 matches × 5 min + 4 min margin = 05:54 > 06:00 − 14 min → released at once
+  now = Date.UTC(2026, 11, 25, 2, 47);
+  const t0 = Date.now();
+  svc.run = { startedAt: '', accounts: { p: { accountId: 'p', name: 'AccP', status: 'queued', played: 0, attemptsStart: null, attemptsLeft: null, reason: null, message: '', own: 0 } } };
+  await svc._holdPartner('p', new AbortController().signal);
+  assert.ok(Date.now() - t0 < 1000);
+  assert.equal(svc.pair.isHeld('p'), false);
+  assert.equal(releasedAll, false);
+  void report;
 });

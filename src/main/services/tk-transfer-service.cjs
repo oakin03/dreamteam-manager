@@ -51,6 +51,18 @@ function normalizeConfig(raw = {}) {
     targetTk: Math.max(1, int(raw.targetTk, 50000))
   };
 }
+// what a run left unfinished (stopped, an error, APK out, the app closed): TK already moved per
+// target, so "Continue" starts again with the same target and counts on from there
+function carryOf(report) {
+  if (!report || report.reason === 'target') return null;
+  const runs = report.multi ? report.runs || [] : [report];
+  const target = Number(report.config?.targetTk) || 0;
+  const carry = {};
+  for (const r of runs) { const id = r.config?.mainId; const tk = Number(r.transferred) || 0; if (id && tk < target) carry[id] = tk; }
+  // a target of several that never started (no report of its own) starts from 0
+  if (report.multi) for (const id of report.config?.mainIds || []) if (!runs.some(r => r.config?.mainId === id)) carry[id] = 0;
+  return Object.keys(carry).length ? carry : null;
+}
 
 // A side's listings main may buy now, best first (higher price = more TK per round). The TK a trade
 // moves is the players' price (baseSalary), not their signed salary (user 2026-11-28), so the
@@ -116,6 +128,7 @@ class TkTransferService {
     this.deps = { store, activity, sessions, onChanged, createSocket, pauseAccounts, now, timing };
     this._resumes = new Map();
     this.children = null; // several targets: one run each
+    this.paused = false;
     this.onChanged = onChanged || (() => {});
     this.timing = { buyGapMs: BUY_GAP_MS, ...timing };
     this.controller = null;
@@ -124,7 +137,28 @@ class TkTransferService {
 
   snapshot() {
     const runs = this.children ? this.children.map(c => (c.run ? JSON.parse(JSON.stringify(c.run)) : null)).filter(Boolean) : null;
-    return { running: Boolean(this.controller), run: this.run ? JSON.parse(JSON.stringify(this.run)) : null, runs, config: this.store.getSettings?.()?.tkTransfer || null, lastReport: this.store.getSettings?.()?.tkTransferReport || null };
+    const lastReport = this.store.getSettings?.()?.tkTransferReport || null;
+    return { running: Boolean(this.controller), paused: Boolean(this.controller) && this.paused, run: this.run ? JSON.parse(JSON.stringify(this.run)) : null, runs, config: this.store.getSettings?.()?.tkTransfer || null, lastReport, canContinue: !this.controller && Boolean(carryOf(lastReport)) };
+  }
+  carry() { return carryOf(this.store.getSettings?.()?.tkTransferReport || null); }
+
+  // Pause (user 2026-12-25): the run waits at its next safe point (between rounds / sides, never in
+  // the middle of a buy + trade back) until it is resumed or stopped
+  setPaused(on) {
+    this.paused = Boolean(on) && Boolean(this.controller);
+    for (const c of this.children || []) c.setPaused(on);
+    this.onChanged();
+    return this.snapshot();
+  }
+  async _hold(signal) {
+    if (!this.paused) return;
+    const prev = [this.run?.step, this.run?.stepParams];
+    if (this.run) this._step('paused');
+    while (this.paused) {
+      if (signal?.aborted) throw abortError();
+      await sleep(500, signal);
+    }
+    if (this.run) this._step(prev[0], prev[1] || {});
   }
   stop() { this.controller?.abort(); for (const c of this.children || []) c.stop(); }
   _account(id) { return this.store.getAccounts().find(a => a.id === id) || null; }
@@ -208,11 +242,13 @@ class TkTransferService {
     return c;
   }
 
-  async runAndWait(raw, { signal } = {}) {
+  // carry: { mainId: TK already moved } when a stopped run is continued (counts on to the same target)
+  async runAndWait(raw, { signal, carry = null, save = true } = {}) {
     if (this.controller) throw new Error('TK transfer is already running.');
     const config = this.validate(raw);
-    if (!this.child) this.saveConfig(config);
-    if (config.mainIds.length > 1) return this._runMany(config, signal);
+    if (!this.child && save) this.saveConfig(config);
+    this.paused = this.child ? this.paused : false;
+    if (config.mainIds.length > 1) return this._runMany(config, signal, carry);
     this.children = null;
     const controller = new AbortController();
     const onAbort = () => controller.abort();
@@ -220,7 +256,8 @@ class TkTransferService {
     this.controller = controller;
     const accounts = {};
     for (const id of [config.mainId, ...config.sideIds]) accounts[id] = { accountId: id, name: this._name(id), main: id === config.mainId, funds: null, apk: null, bought: 0, apkSpent: 0, tk: 0, rounds: 0, relisted: 0, status: 'queued', note: null };
-    this.run = { startedAt: new Date(this.now()).toISOString(), config, accounts, transferred: 0, apkSpent: 0, rounds: 0, step: 'starting', stepParams: {}, result: null, items: [], why: { listed: 0, apk: 0, low: 0, top: 0, owned: 0, names: [] } };
+    const carried = Math.max(0, Number(carry?.[config.mainId]) || 0);
+    this.run = { startedAt: new Date(this.now()).toISOString(), config, accounts, transferred: carried, carried, apkSpent: 0, rounds: 0, step: 'starting', stepParams: {}, result: null, items: [], why: { listed: 0, apk: 0, low: 0, top: 0, owned: 0, names: [] } };
     this._log(null, 'info', 'start', { main: this._name(config.mainId), sides: config.sideIds.length, target: config.targetTk }, `TK transfer started · main ${this._name(config.mainId)} · ${config.sideIds.length} side account(s) · target ${config.targetTk} TK`);
     this.onChanged();
     const conns = new Map();
@@ -237,6 +274,7 @@ class TkTransferService {
       this.run.result = result;
       this._report(result);
       this.controller = null;
+      this.paused = false;
       this.onChanged();
     }
     if (signal?.aborted) throw abortError();
@@ -293,7 +331,10 @@ class TkTransferService {
     const apks = new Map();             // side → APK
     let lastSide = null;
     for (let round = 0; round < MAX_ROUNDS; round++) {
+      await this._hold(signal);
       if (this.run.transferred >= config.targetTk) return { reason: 'target' };
+      // the app may close in the middle: what is moved so far is kept for "Continue"
+      if (!this.child && round > 0) { const settings = this.store.getSettings?.() || {}; this.store.saveSettings?.({ ...settings, tkTransferReport: { startedAt: this.run.startedAt, config, transferred: this.run.transferred, apkSpent: this.run.apkSpent, rounds: this.run.rounds, reason: 'interrupted', error: null, accounts: [], items: [] } }); }
       // main: room in the roster, APK, owned players
       const mainRoster = R.rosterOf(await main.roster());
       const mainBal = await this._balance(main);
@@ -342,6 +383,7 @@ class TkTransferService {
       let did = false;
       let apkShort = false;
       for (const side of sides) {
+        await this._hold(signal);
         this._step('reading', { side: this._name(side.id) });
         // what the anonymous read shows first: nothing to move → left out, no sign-in
         const pre = !side.c && info.get(side.id);
@@ -597,7 +639,7 @@ class TkTransferService {
 // Several targets (user 2026-11-28): the side accounts are split among them by how much TK they can
 // move — a side with no usable listing or not the TK for its cheapest one is left out — and every
 // target runs on its own: one that ends or fails never holds up or stops the others.
-TkTransferService.prototype._runMany = async function _runMany(config, signal) {
+TkTransferService.prototype._runMany = async function _runMany(config, signal, carry = null) {
   const controller = new AbortController();
   const onAbort = () => controller.abort();
   signal?.addEventListener('abort', onAbort, { once: true });
@@ -636,8 +678,9 @@ TkTransferService.prototype._runMany = async function _runMany(config, signal) {
     for (const [mainId, sh] of share) {
       if (!sh.ids.length) { this._log(mainId, 'warning', 'noSides', {}, 'No side account left for this target'); continue; }
       const child = new TkTransferService({ ...this.deps, onChanged: this.onChanged, child: true });
+      child.paused = this.paused;
       this.children.push(child);
-      jobs.push(child.runAndWait({ ...config, mainId, mainIds: [mainId], sideIds: sh.ids }, { signal: controller.signal }).catch(() => {}));
+      jobs.push(child.runAndWait({ ...config, mainId, mainIds: [mainId], sideIds: sh.ids }, { signal: controller.signal, carry }).catch(() => {}));
     }
     this.onChanged();
     await Promise.all(jobs);
@@ -652,9 +695,10 @@ TkTransferService.prototype._runMany = async function _runMany(config, signal) {
     const settings = this.store.getSettings?.() || {};
     this.store.saveSettings?.({ ...settings, tkTransferReport: report });
     this.controller = null;
+    this.paused = false;
     this.onChanged();
   }
   return this.snapshot();
 };
 
-module.exports = { whyNot, TkTransferService, pickListings, normalizeConfig };
+module.exports = { whyNot, TkTransferService, pickListings, normalizeConfig, carryOf };

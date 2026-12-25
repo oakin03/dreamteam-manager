@@ -7,7 +7,7 @@ const api = window.dreamteam;
 const TEXT = {
   tr: {
     title: 'Kule', subtitle: 'Challenger, Threat ve Rival kulelerini seçili hesaplarda kat kat oynar · her pazar 19:10\'da sıfırlanır',
-    accounts: 'Hesaplar', selectAll: 'Tümünü seç', clear: 'Seçimi temizle', start: 'Kuleyi Başlat ({n})', stopAll: 'Tümünü durdur', stopSel: 'Seçilileri durdur ({n})',
+    accounts: 'Hesaplar', selectAll: 'Tümünü seç', clear: 'Seçimi temizle', start: 'Kuleyi Başlat ({n})', addRun: 'Seçilenleri ekle ({n})', addRunHint: 'Çalışan işe seçili hesapları ekler: yeni hesaplar ve işi biten (hata, durdu, bitti) hesaplar hemen başlar; hâlâ çalışan hesaplara dokunulmaz.', addedRun: '{n} hesap eklendi · {b} hesap zaten çalışıyor', stopAll: 'Tümünü durdur', stopSel: 'Seçilileri durdur ({n})',
     live: 'Canlı durum', last: 'Son çalıştırma', account: 'Hesap', status: 'Durum', now: 'Şu an', result: 'Sonuç', none: 'Henüz kule çalıştırılmadı.',
     st: { waitingGame: 'Oyun bekleniyor', queued: 'Sırada', login: 'Giriş yapılıyor', waitingMatch: 'Maçın bitmesi bekleniyor', starting: 'Maç başlatılıyor', playing: 'Maç oynanıyor', done: 'Tamamlandı', finished: 'Bitti', stopped: 'Durduruldu', error: 'Hata', salaryCap: 'Maaş sınırı aşıldı' },
     playing: '{tower} · {floor}. kat', floor: '{floor}/{max}', wl: '{w} G · {l} M',
@@ -23,7 +23,7 @@ const TEXT = {
   },
   en: {
     title: 'Tower', subtitle: 'Plays the Challenger, Threat and Rival towers floor by floor on the selected accounts · resets every Sunday 19:10 TR',
-    accounts: 'Accounts', selectAll: 'Select all', clear: 'Clear selection', start: 'Start Tower ({n})', stopAll: 'Stop all', stopSel: 'Stop selected ({n})',
+    accounts: 'Accounts', selectAll: 'Select all', clear: 'Clear selection', start: 'Start Tower ({n})', addRun: 'Add selected ({n})', addRunHint: 'Adds the selected accounts to the running job: new accounts and the ones whose part is over (error, stopped, done) start at once; accounts still working are left alone.', addedRun: '{n} account(s) added · {b} already working', stopAll: 'Stop all', stopSel: 'Stop selected ({n})',
     live: 'Live status', last: 'Last run', account: 'Account', status: 'Status', now: 'Now', result: 'Result', none: 'Tower has not run yet.',
     st: { waitingGame: 'Waiting for the game', queued: 'Queued', login: 'Signing in', waitingMatch: 'Waiting for a match to end', starting: 'Starting a match', playing: 'Playing', done: 'Completed', finished: 'Finished', stopped: 'Stopped', error: 'Error', salaryCap: 'Over the salary cap' },
     playing: '{tower} · floor {floor}', floor: '{floor}/{max}', wl: '{w} W · {l} L',
@@ -65,11 +65,12 @@ export default function TowerPage({ state, t, toast }) {
       <div className="toolbar">
         <label className="tw-limit" title={x.lossLimitHint}><span>{x.lossLimit}</span><input type="number" min="1" step="1" value={lossLimit} onChange={e => saveLimit(e.target.value)} onBlur={() => { if (!(Math.floor(Number(lossLimit)) >= 1)) saveLimit('1'); }} /></label>
         {running && <button className="btn ghost" disabled={!stopPick.size} onClick={() => act(async () => { await api.tower.stop([...stopPick]); setStopPick(new Set()); })}>{fill(x.stopSel, { n: stopPick.size })}</button>}
+        {running && <button className="btn ghost" title={x.addRunHint} disabled={!ids.length} onClick={() => act(async () => { const r = await api.tower.start(ids); if (r?.added) toast(fill(x.addedRun, { n: r.added.added, b: r.added.busy }), r.added.added ? 'success' : 'info'); })}>{fill(x.addRun, { n: ids.length })}</button>}
         {running ? <button className="btn danger-soft" onClick={() => act(() => api.tower.stop())}>{x.stopAll}</button>
           : <button className="btn primary" disabled={!ids.length} onClick={() => act(() => api.tower.start(ids))}>{fill(x.start, { n: ids.length })}</button>}
       </div></div>
 
-    {!running && <div className="panel pvp-accounts tw-accounts">
+    {<div className="panel pvp-accounts tw-accounts">
       <div className="pvp-accounts-head"><b>{x.accounts}</b><button className="chip" onClick={() => save(ids.length === accounts.length ? [] : accounts.map(a => a.id))}>{ids.length === accounts.length ? x.clear : x.selectAll}</button></div>
       <div className="pvp-picks"><GroupedPicks storeKey="tower" accounts={accounts} selected={ids} onSet={save} render={a => <button key={a.id} type="button" className={ids.includes(a.id) ? 'selected' : ''} onClick={() => toggle(a.id)}><span>{a.name}</span></button>} /></div>
     </div>}

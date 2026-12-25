@@ -162,3 +162,40 @@ test('sides with 17-59 APK sell first, closest to 60 first (user 2026-12-22)', a
   const r = settings().tkTransferReport;
   assert.deepEqual(r.items.map(i => i.side).reverse(), ['M51', 'M34', 'Rich']);
 });
+
+test('pause waits at the next safe point (nothing bought meanwhile) and resume goes on (user 2026-12-25)', async () => {
+  const { world, svc, settings } = setup({
+    main: { name: 'Main', funds: 0, apk: 1000 },
+    side: { name: 'Side', funds: 9000, market: [listing('p1', 600, 30), listing('p2', 500, 30)] }
+  });
+  const run = svc.runAndWait({ mainId: 'main', sideIds: ['side'], minSalary: 0, maxApk: 40, targetTk: 1000 });
+  svc.setPaused(true);
+  await new Promise(r => setTimeout(r, 700));
+  assert.equal(svc.snapshot().paused, true);
+  assert.equal(svc.snapshot().run.step, 'paused');
+  assert.equal(world.users.main.funds, 0, 'nothing moved while paused');
+  svc.setPaused(false);
+  await run;
+  assert.equal(settings().tkTransferReport.reason, 'target');
+  assert.equal(svc.snapshot().paused, false);
+});
+
+test('continue: an unfinished run goes on to the same target, the TK moved before counts (user 2026-12-25)', async () => {
+  const { world, svc, settings } = setup({
+    main: { name: 'Main', funds: 0, apk: 50 },
+    side: { name: 'Side', funds: 9000, market: [listing('p1', 600, 30), listing('p2', 500, 30)] }
+  });
+  const cfg = { mainId: 'main', sideIds: ['side'], minSalary: 0, maxApk: 40, targetTk: 1500 };
+  await svc.runAndWait(cfg);
+  assert.equal(settings().tkTransferReport.reason, 'apk');
+  assert.equal(svc.snapshot().canContinue, true);
+  const carry = svc.carry();
+  assert.deepEqual(carry, { main: 600 });
+  world.users.main.apk += 200;
+  await svc.runAndWait(cfg, { carry, save: false });
+  const r = settings().tkTransferReport;
+  assert.equal(r.reason, 'target');
+  assert.ok(r.transferred >= 1500 && r.transferred < 1500 + 1100, 'counted on from 600, not from 0');
+  assert.equal(settings().tkTransfer.targetTk, 1500);
+  assert.equal(svc.snapshot().canContinue, false);
+});

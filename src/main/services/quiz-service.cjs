@@ -95,11 +95,9 @@ class QuizService {
   // Toplu Başlat: accounts that finished the system before come into the running run
   addAccounts(accountIds) {
     if (!this.run || !this._feed || this._feed.closed) return false;
-    const fresh = accountIds.filter(id => !this.run.accounts[id] && this.store.getAccounts().some(a => a.id === id));
-    fresh.forEach(id => this._initRow(id));
-    this._feed.push(fresh);
+    const res = this._feed.add(accountIds.filter(id => this.store.getAccounts().some(a => a.id === id)), id => this._initRow(id));
     this.onChanged();
-    return true;
+    return res;
   }
 
   // `feed` (Toplu Başlat): more accounts may come while it runs; `onAccountDone(id)`

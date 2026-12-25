@@ -10,11 +10,14 @@ import { RotationModes, RotationLive } from './RotationPanel'; // @strip(basic)
 const api = window.dreamteam;
 const num = v => (v == null ? '—' : Number(v).toLocaleString());
 const fill = (s, p = {}) => String(s).replace(/\{(\w+)\}/g, (_, k) => p[k] ?? '');
+// a Start while the job runs adds the ticked accounts to it (user 2026-12-25)
+const addedNote = (r, x, toast) => { if (r?.added) toast(fill(x.addedRun, { n: r.added.added, b: r.added.busy }), r.added.added ? 'success' : 'info'); };
 const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const LETTERS = ['A', 'B', 'C', 'D'];
 
 const TEXT = {
   tr: {
+    addRun: 'Seçilenleri ekle ({n})', addRunHint: 'Çalışan işe seçili hesapları ekler: yeni hesaplar ve işi biten (hata, durdu, bitti) hesaplar hemen başlar; hâlâ çalışan hesaplara dokunulmaz.', addedRun: '{n} hesap eklendi · {b} hesap zaten çalışıyor',
     title: 'Günlük İşler', howTitle: 'Nasıl çalışır?', subtitle: 'Go-up, Professional, Daily Boss, Elite Ascent, Big 3, Prop, Daily Quiz, Cheer, Chat ve Daily Slot · hepsi tarayıcı açmadan',
     pf: {"title":"Professional","start":"Başlat ({n})","refresh":"Durumları oku","stage":"Aşama","next":"Sıradaki rakip","left":"Kalan maç","cards":"Maç kartı","status":"Durum","result":"Sonuç","hint":"Sezon ve playoff otomatik oynanır. Hall of Fame'de rakibi sen seçersin.","createHof":"Hall of Fame'i başlat","pickHof":"Rakip seç","hofTeam":"{name} (Ofans {off} · Defans {def})","props":"Props {n}/2","stg":{"noSeason":"Sezon yok · başlatılacak","season":"Sezon {p}/{t} · {w}-{l}","noPlayoffs":"Sezon bitti · playoff kurulacak","playoffs":"Playoff · {round} · seri {w}-{l}","champion":"Şampiyon · Hall of Fame hazır","eliminated":"Playoff'ta elendi","hof":"Hall of Fame · {d}/{t} yenildi","hofDone":"Hall of Fame tamam · Honor Way açılacak","seasonOver":"Sezon bitti · yeni sezon kurulacak","honor":"Honor Way · {d}/{t} yenildi","honorDone":"Honor Way tamam · Legacy Way açılacak","legacy":"Legacy Way · {d}/{t} yenildi","legacyDone":"Legacy Way tamam","error":"Okunamadı"},"rounds":{"FIRST_ROUND":"1. tur","CONFERENCE_SEMIFINALS":"Konferans yarı finali","CONFERENCE_FINALS":"Konferans finali","NBA_FINALS":"Final"},"st":{"eliminated":"Elendi","champion":"Şampiyon","needPick":"Rakip seçilmeli","hofDone":"HOF tamam","legacyDone":"Legacy Way tamam"},"how":["Her hesabın aşaması otomatik bulunur: sezon yoksa konferans rastgele seçilip 82 maçlık sezon kurulur; sezon bitince playoff kurulur ve sıradaki playoff maçı oynanır.","Günlük maç hakkı bitene kadar oynar. Hak bitince, varsa oyundan kazanılan Prof Match Card ile \"Props\" yenilemesi yapılır (günde en fazla 2). TIX ile yenileme asla yapılmaz.","Hall of Fame'deki hesaplarda rakipler hücum/savunma toplamlarıyla listelenir; hangi rakiple oynanacağını sen seçersin. O rakip yenilince durur ve yeni seçim bekler.","Playoff'ta elenen hesapta playoff otomatik sıfırlanır ve normal sezona dönülür. Hall of Fame bitince Honor Way, o da bitince Legacy Way açılır; bunlarda rakip sırası oyunda sabittir, sırayla oynanır. Auto Play bu hesaplarda durdurulur, bitince yeniden başlatılır."]},
     batch: { title: 'Toplu Başlat', hint: 'Her hesap tikli sistemleri yukarıdan aşağıya sırayla yapar; bir sistemi biten hesap diğer hesapları beklemeden kendi sıradaki sistemine geçer, bu yüzden aynı anda birden çok sistem çalışabilir. Her biri kendi Başlat düğmesine basılmış gibi çalışır (Daily Boss: hesabın seviyesine uygun en yüksek boss ya da Daily Boss sekmesinde seçilen). Auto Play, hesabın son sistemi bitince yeniden başlar. Sıra ve tikler hatırlanır.', start: 'Sırayla başlat ({n} sistem · {a} hesap)', stop: 'Durdur', order: 'Sıra', up: 'Yukarı', down: 'Aşağı', st: { queued: 'Sırada', running: 'Çalışıyor', done: 'Bitti', error: 'Hata', skipped: 'Atlandı', stopped: 'Durduruldu' }, running: 'Çalışıyor · {name}', finished: 'Bitti', doneOf: '{d}/{n} hesap bitti', accs: 'Hesaplar', accShared: 'Ortak ({n})', accOwn: 'Kendi listesi ({n})', accTitle: '{name} · hesaplar', accHint: 'Bu sistem sadece burada seçilen hesaplarda çalışır. Ortak listeyi kullanırsa aşağıdaki ortak seçim geçerlidir.', accUseShared: 'Ortak listeyi kullan', accDone: 'Tamam', sharedTitle: 'Ortak hesaplar', sharedHint: 'Kendi listesi olmayan sistemler bu hesaplarda çalışır.' },
@@ -88,6 +91,7 @@ refreshMagic: 'Üçlüleri oku', magicHint: 'Lv 15 bir Big3 üçlüsü MIAMI ve 
     }
   },
   en: {
+    addRun: 'Add selected ({n})', addRunHint: 'Adds the selected accounts to the running job: new accounts and the ones whose part is over (error, stopped, done) start at once; accounts still working are left alone.', addedRun: '{n} account(s) added · {b} already working',
     title: 'Daily', howTitle: 'How does it work?', subtitle: 'Go-up, Professional, Daily Boss, Elite Ascent, Big 3, Props, Daily Quiz, Cheer, Chat and Daily Slot · all without a browser',
     pf: {"title":"Professional","start":"Start ({n})","refresh":"Read status","stage":"Stage","next":"Next opponent","left":"Matches left","cards":"Match cards","status":"Status","result":"Result","hint":"Season and playoffs are played automatically. In the Hall of Fame you pick the opponent.","createHof":"Start the Hall of Fame","pickHof":"Pick an opponent","hofTeam":"{name} (Offense {off} · Defense {def})","props":"Props {n}/2","stg":{"noSeason":"No season · will be started","season":"Season {p}/{t} · {w}-{l}","noPlayoffs":"Season over · playoffs will be created","playoffs":"Playoffs · {round} · series {w}-{l}","champion":"Champion · Hall of Fame ready","eliminated":"Eliminated in the playoffs","hof":"Hall of Fame · {d}/{t} beaten","hofDone":"Hall of Fame done · Honor Way will open","seasonOver":"Season over · a new season will be created","honor":"Honor Way · {d}/{t} beaten","honorDone":"Honor Way done · Legacy Way will open","legacy":"Legacy Way · {d}/{t} beaten","legacyDone":"Legacy Way done","error":"Could not be read"},"rounds":{"FIRST_ROUND":"Round 1","CONFERENCE_SEMIFINALS":"Conference semifinals","CONFERENCE_FINALS":"Conference finals","NBA_FINALS":"Finals"},"st":{"eliminated":"Eliminated","champion":"Champion","needPick":"Pick an opponent","hofDone":"HOF done","legacyDone":"Legacy Way done"},"how":["Every account's stage is found automatically: with no season a random conference is chosen and the 82-game season is created; after the season the playoffs are created and the next playoff game is played.","It plays until the daily matches are used. Then, if there is a Prof Match Card won in the game, a \"Props\" refill is used (at most 2 a day). TIX refills are never used.","Accounts in the Hall of Fame list the opponents with their offense/defense totals; you pick who to play. When that opponent is beaten it stops and waits for a new pick.","An account eliminated in the playoffs gets its playoffs reset automatically and goes back to the regular season. After the Hall of Fame the Honor Way opens, after that the Legacy Way; their opponents come in a fixed order and are played in turn. Auto Play is stopped on these accounts and started again afterwards."]},
     batch: { title: 'Run in order', hint: 'Every account does the ticked systems from top to bottom; an account that finished a system goes on to its next one without waiting for the other accounts, so several systems can run at the same time. Each runs as if its own Start button was pressed (Daily Boss: the highest boss the account’s level allows, or the one chosen on the Daily Boss tab). Auto Play starts again when the account’s last system is over. Order and ticks are remembered.', start: 'Run in order ({n} systems · {a} accounts)', stop: 'Stop', order: 'Order', up: 'Up', down: 'Down', st: { queued: 'Queued', running: 'Running', done: 'Done', error: 'Error', skipped: 'Skipped', stopped: 'Stopped' }, running: 'Running · {name}', finished: 'Finished', doneOf: '{d}/{n} accounts done', accs: 'Accounts', accShared: 'Shared ({n})', accOwn: 'Own list ({n})', accTitle: '{name} · accounts', accHint: 'This system runs only on the accounts chosen here. With the shared list it uses the shared choice below.', accUseShared: 'Use the shared list', accDone: 'Done', sharedTitle: 'Shared accounts', sharedHint: 'Systems without a list of their own run on these accounts.' },
@@ -197,7 +201,7 @@ function GoUpTab({ state, x, toast }) {
   const check = async () => { if (!api.goup) return toast(x.notReady, 'error'); setChecking(true); try { await api.goup.status(accounts.map(a => a.id)); } catch (e) { toast(e.message, 'error'); } finally { setChecking(false); } };
   useEffect(() => { if (api.goup) check(); }, []);
   const saveMode = (m, s) => api.settings.update({ goupMode: m, goupGapSec: Number(s) || 0 }).catch(() => {});
-  const start = async () => { if (!api.goup) return toast(x.notReady, 'error'); try { await api.goup.start(ids, { mode, gapSec: Number(gap) || 0 }); } catch (e) { toast(e.message, 'error'); } };
+  const start = async () => { if (!api.goup) return toast(x.notReady, 'error'); try { addedNote(await api.goup.start(ids, { mode, gapSec: Number(gap) || 0 }), x, toast); } catch (e) { toast(e.message, 'error'); } };
   const ev = g.event;
   const rows = accounts.map(a => ({ a, p: g.points?.[a.id] || null, r: g.run?.accounts?.[a.id] || null }));
   const statusText = r => {
@@ -218,12 +222,12 @@ function GoUpTab({ state, x, toast }) {
         <label className="switchline"><input type="checkbox" disabled={running} checked={state.settings?.pairOwnAccounts !== false} onChange={e => api.settings.update({ pairOwnAccounts: e.target.checked }).catch(err => toast(err.message, 'error'))} /><span>{x.gu.pair}</span></label>
         <div className="dp-actions">
           <button className="btn ghost" disabled={checking} onClick={check}>{checking ? x.checking : x.refresh}</button>
-          {running ? <button className="btn danger-soft" onClick={() => api.goup.stop().catch(e => toast(e.message, 'error'))}>{x.stop}</button>
+          {running ? <><button className="btn ghost" title={x.addRunHint} disabled={!ids.length} onClick={start}>{fill(x.addRun, { n: ids.length })}</button><button className="btn danger-soft" onClick={() => api.goup.stop().catch(e => toast(e.message, 'error'))}>{x.stop}</button></>
             : <button className="btn primary" disabled={!ids.length} onClick={start}>{fill(x.gu.start, { n: ids.length })}</button>}
         </div>
       </div>
     </div>
-    <div className="panel dp-section"><AccountPicks accounts={accounts} ids={ids} setIds={setIds} disabled={running} x={x} extra={a => { const p = g.points?.[a.id]; return <em className={p?.left === 0 ? 'zero' : ''}>{p?.left == null ? '—' : `${p.left}/${p.max ?? 2}`}</em>; }} /></div>
+    <div className="panel dp-section"><AccountPicks accounts={accounts} ids={ids} setIds={setIds} x={x} extra={a => { const p = g.points?.[a.id]; return <em className={p?.left === 0 ? 'zero' : ''}>{p?.left == null ? '—' : `${p.left}/${p.max ?? 2}`}</em>; }} /></div>
     <div className="panel table-panel dp-table"><SortTable><thead><tr><th>{x.account}</th><th>{x.gu.league}</th><th>{x.gu.season}</th><th>{x.gu.total}</th><th>{x.gu.attempts}</th><th>{x.status}</th><th>{x.gu.last}</th></tr></thead>
       <tbody>{grp(rows.map(row => ({ ...row, id: row.a.id, name: row.a.name })), ({ a, p, r }) => <tr key={a.id} className={r && ['searching', 'playing'].includes(r.status) ? 'dp-live' : ''}>
         <td><b>{a.name}</b></td>
@@ -268,25 +272,25 @@ function BossTab({ state, x, toast }) {
   useEffect(() => { if (api.boss) check(); }, []);
   const chosen = ids.filter(id => pick(id));
   const allOn = accounts.length > 0 && accounts.every(a => ids.includes(a.id));
-  const start = async () => { try { await api.boss.start(Object.fromEntries(chosen.map(id => [id, pick(id)]))); } catch (e) { toast(e.message, 'error'); } };
+  const start = async () => { try { addedNote(await api.boss.start(Object.fromEntries(chosen.map(id => [id, pick(id)]))), x, toast); } catch (e) { toast(e.message, 'error'); } };
   const applyAll = bossId => setPlan(Object.fromEntries(accounts.map(a => [a.id, bossId === 'best' ? bestFor(a.id) : (allowed(a.id).some(x2 => x2.id === bossId) ? bossId : bestFor(a.id))])));
   return <>
     <div className="panel pg-bar">
-      <button className="btn ghost" disabled={running} onClick={() => setIds(allOn ? [] : accounts.map(a => a.id))}>{allOn ? x.clear : x.selectAll}</button>
+      <button className="btn ghost" onClick={() => setIds(allOn ? [] : accounts.map(a => a.id))}>{allOn ? x.clear : x.selectAll}</button>
       <label className="pg-apply"><span>{x.pg.applyAll}</span><select value="" disabled={running || !bosses.length} onChange={e => e.target.value && applyAll(e.target.value)}><option value="">—</option><option value="best">{x.pg.best}</option>{bosses.map(o => <option key={o.id} value={o.id}>{o.name} · Lv {o.levelRequired}</option>)}</select></label>
       <span className="sp" />
       <button className="btn ghost" disabled={checking} onClick={check}>{checking ? x.checking : x.refresh}</button>
-      {running ? <button className="btn danger-soft" onClick={() => api.boss.stop().catch(e => toast(e.message, 'error'))}>{x.stop}</button>
+      {running ? <><button className="btn ghost" title={x.addRunHint} disabled={!chosen.length} onClick={start}>{fill(x.addRun, { n: chosen.length })}</button><button className="btn danger-soft" onClick={() => api.boss.stop().catch(e => toast(e.message, 'error'))}>{x.stop}</button></>
         : <button className="btn primary" disabled={!chosen.length} onClick={start}>{fill(x.pg.start, { n: chosen.length })}</button>}
     </div>
-    <div className="panel table-panel dp-table"><SortTable><thead><tr><th className="select-col"><input type="checkbox" disabled={running} checked={allOn} onChange={() => setIds(allOn ? [] : accounts.map(a => a.id))} aria-label={x.selectAll} /></th><th>{x.account}</th><th>{x.pg.level}</th><th>{x.pg.boss}</th><th>{x.pg.attempts}</th><th>{x.status}</th><th>{x.pg.result}</th></tr></thead>
+    <div className="panel table-panel dp-table"><SortTable><thead><tr><th className="select-col"><input type="checkbox" checked={allOn} onChange={() => setIds(allOn ? [] : accounts.map(a => a.id))} aria-label={x.selectAll} /></th><th>{x.account}</th><th>{x.pg.level}</th><th>{x.pg.boss}</th><th>{x.pg.attempts}</th><th>{x.status}</th><th>{x.pg.result}</th></tr></thead>
       <tbody>{grp(accounts, a => {
         const r = b.run?.accounts?.[a.id];
         const info = b.info?.[a.id];
         const options = allowed(a.id);
         const left = r?.left ?? info?.left;
         return <tr key={a.id} className={r?.status === 'playing' ? 'dp-live' : ''}>
-          <td><input type="checkbox" disabled={running} checked={ids.includes(a.id)} onChange={() => setIds(ids.includes(a.id) ? ids.filter(i => i !== a.id) : [...ids, a.id])} aria-label={a.name} /></td>
+          <td><input type="checkbox" checked={ids.includes(a.id)} onChange={() => setIds(ids.includes(a.id) ? ids.filter(i => i !== a.id) : [...ids, a.id])} aria-label={a.name} /></td>
           <td><b>{a.name}</b></td>
           <td>{levelOf(a.id) ?? '—'}</td>
           <td>{options.length ? <select className="dp-select" disabled={running} value={pick(a.id) || ''} onChange={e => setPlan({ ...plan, [a.id]: e.target.value })}>{bosses.map(o => <option key={o.id} value={o.id} disabled={!options.some(p => p.id === o.id)}>{o.name} · {o.tier} · {levelOf(a.id) != null && levelOf(a.id) < o.levelRequired ? fill(x.pg.needs, { n: o.levelRequired }) : `Lv ${o.levelRequired}`}</option>)}</select> : <span className="muted">{bosses.length ? x.pg.noBoss : '—'}</span>}</td>
@@ -315,7 +319,7 @@ function ProTab({ state, x, toast, lang }) {
   const allOn = accounts.length > 0 && accounts.every(a => ids.includes(a.id));
   const openTeams = id => (p.info?.[id]?.teams || []).filter(t => !t.defeated && t.playable !== false);
   const target = id => p.info?.[id]?.stage === 'hof' ? (openTeams(id).some(t => t.id === picks[id]) ? picks[id] : null) : true;
-  const start = async () => { try { await api.pro.start(Object.fromEntries(ids.map(id => [id, target(id) || true]))); } catch (er) { toast(er.message, 'error'); } };
+  const start = async () => { try { addedNote(await api.pro.start(Object.fromEntries(ids.map(id => [id, target(id) || true]))), x, toast); } catch (er) { toast(er.message, 'error'); } };
   const createHof = async id => { setBusy(id); try { await api.pro.createHof(id); } catch (er) { toast(er.message, 'error'); } finally { setBusy(null); } };
   const stageText = i => {
     if (!i) return '—';
@@ -329,21 +333,21 @@ function ProTab({ state, x, toast, lang }) {
   const final = ['eliminated', 'champion', 'needPick', 'hofDone'];
   return <>
     <div className="panel pg-bar">
-      <button className="btn ghost" disabled={running} onClick={() => setIds(allOn ? [] : accounts.map(a => a.id))}>{allOn ? x.clear : x.selectAll}</button>
+      <button className="btn ghost" onClick={() => setIds(allOn ? [] : accounts.map(a => a.id))}>{allOn ? x.clear : x.selectAll}</button>
       <span className="pg-hint">{x.pf.hint}</span>
       <span className="sp" />
       <button className="btn ghost" disabled={checking || running} onClick={check}>{checking ? x.checking : x.pf.refresh}</button>
-      {running ? <button className="btn danger-soft" onClick={() => api.pro.stop().catch(er => toast(er.message, 'error'))}>{x.stop}</button>
+      {running ? <><button className="btn ghost" title={x.addRunHint} disabled={!ids.length} onClick={start}>{fill(x.addRun, { n: ids.length })}</button><button className="btn danger-soft" onClick={() => api.pro.stop().catch(er => toast(er.message, 'error'))}>{x.stop}</button></>
         : <button className="btn primary" disabled={!ids.length} onClick={start}>{fill(x.pf.start, { n: ids.length })}</button>}
     </div>
-    <div className="panel table-panel dp-table"><SortTable><thead><tr><th className="select-col"><input type="checkbox" disabled={running} checked={allOn} onChange={() => setIds(allOn ? [] : accounts.map(a => a.id))} aria-label={x.selectAll} /></th><th>{x.account}</th><th>{x.pf.stage}</th><th>{x.pf.next}</th><th>{x.pf.left}</th><th>{x.pf.cards}</th><th>{x.pf.status}</th><th>{x.pf.result}</th></tr></thead>
+    <div className="panel table-panel dp-table"><SortTable><thead><tr><th className="select-col"><input type="checkbox" checked={allOn} onChange={() => setIds(allOn ? [] : accounts.map(a => a.id))} aria-label={x.selectAll} /></th><th>{x.account}</th><th>{x.pf.stage}</th><th>{x.pf.next}</th><th>{x.pf.left}</th><th>{x.pf.cards}</th><th>{x.pf.status}</th><th>{x.pf.result}</th></tr></thead>
       <tbody>{grp(accounts, a => {
         const r = p.run?.accounts?.[a.id];
         const i = p.info?.[a.id];
         const teams = openTeams(a.id).slice().sort((m, n) => ((m.off || 0) + (m.def || 0)) - ((n.off || 0) + (n.def || 0)));
         const left = r?.left ?? i?.left;
         return <tr key={a.id} className={r?.status === 'playing' ? 'dp-live' : ''}>
-          <td><input type="checkbox" disabled={running} checked={ids.includes(a.id)} onChange={() => setIds(ids.includes(a.id) ? ids.filter(v => v !== a.id) : [...ids, a.id])} aria-label={a.name} /></td>
+          <td><input type="checkbox" checked={ids.includes(a.id)} onChange={() => setIds(ids.includes(a.id) ? ids.filter(v => v !== a.id) : [...ids, a.id])} aria-label={a.name} /></td>
           <td><b>{a.name}</b></td>
           <td className={i?.stage === 'eliminated' || i?.stage === 'error' ? 'bad-text' : i?.stage === 'champion' ? 'good-text' : ''}>{stageText(i)}</td>
           <td>{i?.stage === 'hof'
@@ -371,24 +375,24 @@ function MagicTab({ state, x, toast }) {
   const [checking, setChecking] = useState(false);
   const check = async () => { if (!api.magic) return toast(x.notReady, 'error'); setChecking(true); try { await api.magic.status(ids.length ? ids : accounts.map(a => a.id)); } catch (er) { toast(er.message, 'error'); } finally { setChecking(false); } };
   const allOn = accounts.length > 0 && accounts.every(a => ids.includes(a.id));
-  const start = async () => { if (!api.magic) return toast(x.notReady, 'error'); try { await api.magic.start(Object.fromEntries(ids.map(id => [id, 'auto']))); } catch (er) { toast(er.message, 'error'); } };
+  const start = async () => { if (!api.magic) return toast(x.notReady, 'error'); try { addedNote(await api.magic.start(Object.fromEntries(ids.map(id => [id, 'auto']))), x, toast); } catch (er) { toast(er.message, 'error'); } };
   const st = s => x.pg.magicSt[s] || x.pg.st[s] || s;
   return <>
     <div className="panel pg-bar">
-      <button className="btn ghost" disabled={running} onClick={() => setIds(allOn ? [] : accounts.map(a => a.id))}>{allOn ? x.clear : x.selectAll}</button>
+      <button className="btn ghost" onClick={() => setIds(allOn ? [] : accounts.map(a => a.id))}>{allOn ? x.clear : x.selectAll}</button>
       <span className="pg-hint">{x.pg.magicHint}</span>
       <span className="sp" />
       <button className="btn ghost" disabled={checking || running} onClick={check}>{checking ? x.checking : x.pg.refreshMagic}</button>
-      {running ? <button className="btn danger-soft" onClick={() => api.magic.stop().catch(er => toast(er.message, 'error'))}>{x.stop}</button>
+      {running ? <><button className="btn ghost" title={x.addRunHint} disabled={!ids.length} onClick={start}>{fill(x.addRun, { n: ids.length })}</button><button className="btn danger-soft" onClick={() => api.magic.stop().catch(er => toast(er.message, 'error'))}>{x.stop}</button></>
         : <button className="btn primary" disabled={!ids.length} onClick={start}>{fill(x.pg.start, { n: ids.length })}</button>}
     </div>
-    <div className="panel table-panel dp-table"><SortTable><thead><tr><th className="select-col"><input type="checkbox" disabled={running} checked={allOn} onChange={() => setIds(allOn ? [] : accounts.map(a => a.id))} aria-label={x.selectAll} /></th><th>{x.account}</th><th>{x.pg.trio}</th><th>{x.pg.beaten}</th><th>{x.pg.enemy}</th><th>{x.status}</th><th>{x.pg.result}</th></tr></thead>
+    <div className="panel table-panel dp-table"><SortTable><thead><tr><th className="select-col"><input type="checkbox" checked={allOn} onChange={() => setIds(allOn ? [] : accounts.map(a => a.id))} aria-label={x.selectAll} /></th><th>{x.account}</th><th>{x.pg.trio}</th><th>{x.pg.beaten}</th><th>{x.pg.enemy}</th><th>{x.status}</th><th>{x.pg.result}</th></tr></thead>
       <tbody>{grp(accounts, a => {
         const r = m.run?.accounts?.[a.id];
         const teams = m.info?.[a.id]?.teams || [];
         const ready = teams.find(tm => tm.status === 'REWARD') || teams.find(tm => tm.status === 'FIGHTING') || teams.slice().sort((p, q) => q.level - p.level)[0];
         return <tr key={a.id} className={r?.status === 'playing' ? 'dp-live' : ''}>
-          <td><input type="checkbox" disabled={running} checked={ids.includes(a.id)} onChange={() => setIds(ids.includes(a.id) ? ids.filter(i => i !== a.id) : [...ids, a.id])} aria-label={a.name} /></td>
+          <td><input type="checkbox" checked={ids.includes(a.id)} onChange={() => setIds(ids.includes(a.id) ? ids.filter(i => i !== a.id) : [...ids, a.id])} aria-label={a.name} /></td>
           <td><b>{a.name}</b></td>
           <td>{ready ? `${ready.team} · Lv ${ready.level}` : '—'}</td>
           <td>{r?.beaten ?? ready?.botsDefeated ?? '—'}{(r?.beaten ?? ready?.botsDefeated) != null ? '/2' : ''}</td>
@@ -417,24 +421,24 @@ function AscentTab({ state, x, toast, lang }) {
   const days = e.days || {};
   const lossIds = accounts.filter(a => (days[a.id]?.l || 0) >= lossN).map(a => a.id);
   const dayTip = d => d ? Object.keys(d.days || {}).sort().map(k => `${k}: ${d.days[k].w} / ${d.days[k].l}`).join('\n') : '';
-  const start = async () => { try { await api.ascent.start(Object.fromEntries(ids.map(id => [id, true]))); } catch (er) { toast(er.message, 'error'); } };
+  const start = async () => { try { addedNote(await api.ascent.start(Object.fromEntries(ids.map(id => [id, true]))), x, toast); } catch (er) { toast(er.message, 'error'); } };
   return <>
     <div className="panel pg-bar">
-      <button className="btn ghost" disabled={running} onClick={() => setIds(allOn ? [] : accounts.map(a => a.id))}>{allOn ? x.clear : x.selectAll}</button>
+      <button className="btn ghost" onClick={() => setIds(allOn ? [] : accounts.map(a => a.id))}>{allOn ? x.clear : x.selectAll}</button>
       <span className="pg-hint">{x.pg.ascentHint}</span>
       <span className="sp" />
       <button className="btn ghost" disabled={checking || running} onClick={check}>{checking ? x.checking : x.pg.refreshAscent}</button>
-      {running ? <button className="btn danger-soft" onClick={() => api.ascent.stop().catch(er => toast(er.message, 'error'))}>{x.stop}</button>
+      {running ? <><button className="btn ghost" title={x.addRunHint} disabled={!ids.length} onClick={start}>{fill(x.addRun, { n: ids.length })}</button><button className="btn danger-soft" onClick={() => api.ascent.stop().catch(er => toast(er.message, 'error'))}>{x.stop}</button></>
         : <button className="btn primary" disabled={!ids.length} onClick={start}>{fill(x.pg.start, { n: ids.length })}</button>}
     </div>
-    <div className="panel table-panel dp-table"><SortTable><thead><tr><th className="select-col"><input type="checkbox" disabled={running} checked={allOn} onChange={() => setIds(allOn ? [] : accounts.map(a => a.id))} aria-label={x.selectAll} /></th><th>{x.account}</th><th>{x.pg.floor}</th><th>{x.pg.enemy}</th><th>{x.pg.attempts}</th><th>{x.status}</th><th>{x.pg.result}</th><th title={x.pg.days3Tip}>{x.pg.days3}</th></tr></thead>
+    <div className="panel table-panel dp-table"><SortTable><thead><tr><th className="select-col"><input type="checkbox" checked={allOn} onChange={() => setIds(allOn ? [] : accounts.map(a => a.id))} aria-label={x.selectAll} /></th><th>{x.account}</th><th>{x.pg.floor}</th><th>{x.pg.enemy}</th><th>{x.pg.attempts}</th><th>{x.status}</th><th>{x.pg.result}</th><th title={x.pg.days3Tip}>{x.pg.days3}</th></tr></thead>
       <tbody>{grp(accounts, a => {
         const r = e.run?.accounts?.[a.id];
         const info = e.info?.[a.id];
         const d3 = days[a.id];
         const left = r?.left ?? info?.left;
         return <tr key={a.id} className={r?.status === 'playing' ? 'dp-live' : ''}>
-          <td><input type="checkbox" disabled={running} checked={ids.includes(a.id)} onChange={() => setIds(ids.includes(a.id) ? ids.filter(i => i !== a.id) : [...ids, a.id])} aria-label={a.name} /></td>
+          <td><input type="checkbox" checked={ids.includes(a.id)} onChange={() => setIds(ids.includes(a.id) ? ids.filter(i => i !== a.id) : [...ids, a.id])} aria-label={a.name} /></td>
           <td><b>{a.name}</b></td>
           <td>{r?.floor ?? info?.floor ?? '—'}{r?.floorStart != null && r?.floor > r.floorStart && <small className="cell-sub good-text">+{r.floor - r.floorStart}</small>}</td>
           <td>{r?.enemy || info?.enemy || '—'}</td>
@@ -447,7 +451,7 @@ function AscentTab({ state, x, toast, lang }) {
     <ResetProgress lang={lang} kind="ascent" ids={ids} accounts={accounts} running={running} onReset={idList => api.ascent.reset(idList)} toast={toast}
       extra={<span className="pg-hint" title={x.pg.lossTip} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>{x.pg.lossPre}
         <input type="number" min={1} max={6} value={lossN} style={{ width: 54 }} onChange={ev => setN(ev.target.value)} aria-label={x.pg.lossPre} />
-        <button className="btn ghost" disabled={running} onClick={() => setIds(lossIds)}>{fill(x.pg.lossBtn, { n: lossIds.length })}</button></span>} />
+        <button className="btn ghost" onClick={() => setIds(lossIds)}>{fill(x.pg.lossBtn, { n: lossIds.length })}</button></span>} />
     <details className="panel pvp-how"><summary>{x.howTitle}</summary><ul>{x.pg.ascentHow.map(l => <li key={l}>{l}</li>)}</ul></details>
   </>;
 }
@@ -554,15 +558,15 @@ function QuizTab({ state, x, toast }) {
   const asking = rows.filter(r => r.status === 'askUser').map(r => `${r.accountId}:${r.number}`).join('|');
   const prev = useRef('');
   useEffect(() => { if (asking && asking !== prev.current) beep(); prev.current = asking; }, [asking]);
-  const start = async () => { if (!api.quiz) return toast(x.notReady, 'error'); try { await api.quiz.start(ids); } catch (e) { toast(e.message, 'error'); } };
+  const start = async () => { if (!api.quiz) return toast(x.notReady, 'error'); try { addedNote(await api.quiz.start(ids), x, toast); } catch (e) { toast(e.message, 'error'); } };
   const report = !running ? qz.lastReport : null;
   return <>
     <div className="panel dp-controls dp-row">
       <span className="dp-note">{fill(x.qz.bank, { n: qz.bankSize ?? 0 })}</span>
-      <div className="dp-actions">{running ? <button className="btn danger-soft" onClick={() => api.quiz.stop().catch(e => toast(e.message, 'error'))}>{x.stop}</button>
+      <div className="dp-actions">{running ? <><button className="btn ghost" title={x.addRunHint} disabled={!ids.length} onClick={start}>{fill(x.addRun, { n: ids.length })}</button><button className="btn danger-soft" onClick={() => api.quiz.stop().catch(e => toast(e.message, 'error'))}>{x.stop}</button></>
         : <button className="btn primary" disabled={!ids.length} onClick={start}>{fill(x.qz.start, { n: ids.length })}</button>}</div>
     </div>
-    <div className="panel dp-section"><AccountPicks accounts={accounts} ids={ids} setIds={setIds} disabled={running} x={x} /></div>
+    <div className="panel dp-section"><AccountPicks accounts={accounts} ids={ids} setIds={setIds} x={x} /></div>
     {/* no per-account cards / table any more (user 2026-11-25: 1000+ accounts): a count, and only the
         questions waiting for the user's answer */}
     {running && (() => { const n = st => rows.filter(r => st.includes(r.status)).length; return <div className="panel dp-section"><b>{fill(x.qz.sum, { done: n(['done', 'already']), total: rows.length, working: n(['login', 'answering', 'claiming']), asking: n(['askUser']), queued: n(['queued']), errors: n(['error']) })}</b></div>; })()}
@@ -787,7 +791,7 @@ const SecretRow = ({ a, r, info, cfgDiff, running, picked, toggle, setDiff, x })
   const status = r?.status === 'waiting' ? fill(sx.waitFor, { job: sx.jobs[r.waitFor] || r.waitFor }) : r ? (sx.st[r.status] || r.status) : (info?.run?.status === 'CLEARED' ? sx.reasons.cleared : '');
   const reason = r?.reason ? (sx.reasons[r.reason] || r.reason) : '';
   return <tr className={r?.status === 'playing' ? 'dp-live' : ''}>
-    <td><input type="checkbox" disabled={running} checked={picked} onChange={toggle} aria-label={a.name} /></td>
+    <td><input type="checkbox" checked={picked} onChange={toggle} aria-label={a.name} /></td>
     <td><b>{a.name}</b></td>
     <td>{info?.level ?? r?.level ?? '—'}</td>
     <td>{stage != null ? `${stage}/${info?.stages || 10}` : '—'}</td>
@@ -814,14 +818,14 @@ function SecretTab({ state, x, toast }) {
   const setDiff = (id, d) => api.secret.config({ difficulty: { [id]: d } }).catch(fail);
   const applyTo = list => api.secret.config({ difficulty: Object.fromEntries(list.map(id => [id, bulk])) }).catch(fail);
   const setLimit = (key, v) => { const n = Math.round(Number(v)); if (n >= 1 && n <= 50) api.secret.config({ [key]: n }).catch(fail); };
-  const start = async () => { try { await api.secret.start(ids); } catch (er) { fail(er); } };
+  const start = async () => { try { addedNote(await api.secret.start(ids), x, toast); } catch (er) { fail(er); } };
   return <>
     <div className="panel pg-bar">
-      <button className="btn ghost" disabled={running} onClick={() => setIds(allOn ? [] : accounts.map(a => a.id))}>{allOn ? x.clear : x.selectAll}</button>
+      <button className="btn ghost" onClick={() => setIds(allOn ? [] : accounts.map(a => a.id))}>{allOn ? x.clear : x.selectAll}</button>
       <span className="pg-hint">{sx.hint}</span>
       <span className="sp" />
       <button className="btn ghost" title={sx.refreshHint} disabled={checking || running} onClick={check}>{checking ? x.checking : sx.refresh}</button>
-      {running ? <button className="btn danger-soft" onClick={() => api.secret.stop().catch(fail)}>{x.stop}</button>
+      {running ? <><button className="btn ghost" title={x.addRunHint} disabled={!ids.length} onClick={start}>{fill(x.addRun, { n: ids.length })}</button><button className="btn danger-soft" onClick={() => api.secret.stop().catch(fail)}>{x.stop}</button></>
         : <button className="btn primary" disabled={!ids.length} onClick={start}>{fill(x.pg.start, { n: ids.length })}</button>}
     </div>
     <div className="panel pg-bar">
@@ -833,7 +837,7 @@ function SecretTab({ state, x, toast }) {
       <label className="pg-hint" title={sx.limitsHint}>{sx.dropAfter} <input type="number" min={1} max={50} style={{ width: 54 }} disabled={running} value={cfg.dropAfter} onChange={e => setLimit('dropAfter', e.target.value)} /></label>
       <label className="pg-hint" title={sx.limitsHint}>{sx.stopAfter} <input type="number" min={1} max={50} style={{ width: 54 }} disabled={running} value={cfg.stopAfter} onChange={e => setLimit('stopAfter', e.target.value)} /></label>
     </div>
-    <div className="panel table-panel dp-table"><SortTable><thead><tr><th className="select-col"><input type="checkbox" disabled={running} checked={allOn} onChange={() => setIds(allOn ? [] : accounts.map(a => a.id))} aria-label={x.selectAll} /></th><th>{x.account}</th><th>{sx.lv}</th><th>{sx.stage}</th><th>{sx.diffCol}</th><th>{sx.streak}</th><th>{x.pg.result}</th><th>{sx.loot}</th><th>{x.status}</th></tr></thead>
+    <div className="panel table-panel dp-table"><SortTable><thead><tr><th className="select-col"><input type="checkbox" checked={allOn} onChange={() => setIds(allOn ? [] : accounts.map(a => a.id))} aria-label={x.selectAll} /></th><th>{x.account}</th><th>{sx.lv}</th><th>{sx.stage}</th><th>{sx.diffCol}</th><th>{sx.streak}</th><th>{x.pg.result}</th><th>{sx.loot}</th><th>{x.status}</th></tr></thead>
       <tbody>{grp(accounts, a => <SecretRow key={a.id} a={a} r={s.run?.accounts?.[a.id]} info={s.info?.[a.id]} cfgDiff={cfg.difficulty?.[a.id] || 'NORMAL'} running={running}
         picked={ids.includes(a.id)} toggle={() => setIds(ids.includes(a.id) ? ids.filter(i => i !== a.id) : [...ids, a.id])} setDiff={setDiff} x={x} />,
       (g, o) => groupHeadRow(g, o, { ids, setIds, disabled: running, select: true, rest: 7 }))}</tbody></SortTable></div>
@@ -864,19 +868,19 @@ function BatchTab({ state, x, toast }) {
     <div className="dp-toolbar"><div className="panel dp-controls"><b>{x.batch.title}</b>
       {running && <span className="pill ok"><i />{fill(x.batch.running, { name: (run.steps || []).filter(r => r.status === 'running').map(r => name(r.id)).join(', ') || name(run.current) })}</span>}
       {!running && run?.finishedAt && <span className="pill muted"><i />{x.batch.finished}</span>}
-      <div className="dp-actions">{running ? <button className="btn danger-soft" onClick={() => api.dailyBatch.stop().catch(e => toast(e.message, 'error'))}>{x.batch.stop}</button>
+      <div className="dp-actions">{running ? <><button className="btn ghost" title={x.addRunHint} disabled={!ids.length} onClick={() => api.dailyBatch.start({ accountIds: ids }).then(r => addedNote(r, x, toast)).catch(e => toast(e.message, 'error'))}>{fill(x.addRun, { n: ids.length })}</button><button className="btn danger-soft" onClick={() => api.dailyBatch.stop().catch(e => toast(e.message, 'error'))}>{x.batch.stop}</button></>
         : <button className="btn primary" disabled={!ready} onClick={() => api.dailyBatch.start({ accountIds: ids }).catch(e => toast(e.message, 'error'))}>{fill(x.batch.start, { n: on.length, a: total })}</button>}</div></div></div>
     <div className="panel dp-section"><small className="muted-text">{x.batch.hint}</small></div>
     <div className="panel table-panel dp-table"><SortTable><thead><tr><th>{x.batch.order}</th><th /><th>{x.batch.accs}</th><th>{x.status}</th><th /></tr></thead>
       <tbody>{cfg.order.map((id, i) => { const r = rowOf(id); return <tr key={id} className={r?.status === 'running' ? 'dp-live' : ''}>
         <td className="num">{i + 1}</td>
         <td><label className="switchline"><input type="checkbox" disabled={running} checked={Boolean(cfg.enabled[id])} onChange={e => save({ enabled: { ...cfg.enabled, [id]: e.target.checked } })} /><b>{name(id)}</b></label></td>
-        <td><button className={`btn small ${Array.isArray(by[id]) ? 'primary' : 'ghost'}`} disabled={running} onClick={() => setEditing(id)}>{fill(Array.isArray(by[id]) ? x.batch.accOwn : x.batch.accShared, { n: idsOf(id).length })}</button></td>
+        <td><button className={`btn small ${Array.isArray(by[id]) ? 'primary' : 'ghost'}`} onClick={() => setEditing(id)}>{fill(Array.isArray(by[id]) ? x.batch.accOwn : x.batch.accShared, { n: idsOf(id).length })}</button></td>
         <td className={r?.status === 'error' ? 'bad-text' : ''}>{r ? `${x.batch.st[r.status] || r.status}${r.done != null && r.accounts ? ' · ' + fill(x.batch.doneOf, { d: r.done, n: r.accounts }) : ''}${r.error ? ': ' + r.error : ''}` : '—'}</td>
         <td><button className="btn ghost small" disabled={running || i === 0} title={x.batch.up} onClick={() => move(i, -1)}>▲</button> <button className="btn ghost small" disabled={running || i === cfg.order.length - 1} title={x.batch.down} onClick={() => move(i, 1)}>▼</button></td>
       </tr>; })}</tbody></SortTable></div>
     <div className="panel dp-section"><b>{x.batch.sharedTitle}</b> <small className="muted-text">{x.batch.sharedHint}</small>
-      <AccountPicks accounts={accounts} ids={ids} setIds={next => save({ accountIds: typeof next === 'function' ? next(ids) : next })} disabled={running} x={x} /></div>
+      <AccountPicks accounts={accounts} ids={ids} setIds={next => save({ accountIds: typeof next === 'function' ? next(ids) : next })} x={x} /></div>
     {editing && <div className="modal-backdrop" onClick={() => setEditing(null)}><div className="modal dp-batch-accs" onClick={e => e.stopPropagation()}>
       <h3>{fill(x.batch.accTitle, { name: name(editing) })}</h3>
       <small className="muted-text">{x.batch.accHint}</small>

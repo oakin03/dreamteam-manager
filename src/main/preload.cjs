@@ -108,13 +108,21 @@ contextBridge.exposeInMainWorld('dreamteam', {
     start: (config) => ipcRenderer.invoke('apk:start', config),
     scan: (ids) => ipcRenderer.invoke('apk:scan', ids),
     stop: () => ipcRenderer.invoke('apk:stop'),
+    pause: (on) => ipcRenderer.invoke('apk:pause', on),
+    continue: () => ipcRenderer.invoke('apk:continue'),
     saveConfig: (config) => ipcRenderer.invoke('apk:save-config', config)
   },
   // @strip-end
   // @strip-begin(match)
   tk: {
     start: (config) => ipcRenderer.invoke('tk:start', config),
-    stop: () => ipcRenderer.invoke('tk:stop')
+    stop: () => ipcRenderer.invoke('tk:stop'),
+    loopStart: (config) => ipcRenderer.invoke('tk:loop-start', config),
+    loopStop: () => ipcRenderer.invoke('tk:loop-stop'),
+    pause: (on) => ipcRenderer.invoke('tk:pause', on),
+    continue: () => ipcRenderer.invoke('tk:continue'),
+    loopPause: (on) => ipcRenderer.invoke('tk:loop-pause', on),
+    loopContinue: () => ipcRenderer.invoke('tk:loop-continue')
   },
   // @strip-end
   pro: {
@@ -344,7 +352,10 @@ contextBridge.exposeInMainWorld('dreamteam', {
     setAccounts: (opts) => ipcRenderer.invoke('hunter:set-accounts', opts),
     setRefresh: (patch) => ipcRenderer.invoke('hunter:set-refresh', patch),
     setEndTime: (time) => ipcRenderer.invoke('hunter:set-end', time),
-    setOption: (patch) => ipcRenderer.invoke('hunter:set-option', patch)
+    setOption: (patch) => ipcRenderer.invoke('hunter:set-option', patch),
+    fillPlan: (opts) => ipcRenderer.invoke('hunter:fill-plan', opts || {}), // @strip(basic,match)
+    fillPull: (opts) => ipcRenderer.invoke('hunter:fill-pull', opts || {}), // @strip(basic,match)
+    fillSave: (fill) => ipcRenderer.invoke('hunter:fill-save', fill || {}), // @strip(basic,match)
   },
   // @strip-end
   injury: {
@@ -423,6 +434,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     moveRetry: () => ipcRenderer.invoke('market:move-retry'), // @strip(match)
     relist: (items, options) => ipcRenderer.invoke('market:relist', items, options),
     clearRelist: () => ipcRenderer.invoke('market:clear-relist'),
+    customerPick: (opts) => ipcRenderer.invoke('customer-pick:run', opts || {}), // @strip(pro,basic,match)
     removeListings: (ticketIds, options) => ipcRenderer.invoke('market:remove', ticketIds, options),
     stop: () => ipcRenderer.invoke('market:stop')
   },

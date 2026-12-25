@@ -269,6 +269,32 @@ class ScoutHunter {
     this._save(d);
     return this.snapshot();
   }
+  // "Fill to N" (user 2026-12-25): a NEW plan with only these players ticked (the other plans and
+  // their ticks are not touched); each buys `need` more than it already bought. items: [{ player:
+  // { id, name, team, rating, position }, need }] → { plan, added }
+  fillPlan(items, { name = null } = {}) {
+    const d = this._data();
+    const list = (items || []).filter(i => i?.player?.id && i.need > 0);
+    if (!list.length) throw new Error('No player is short: nothing to add.');
+    const nums = d.plans.map(p => Number(String(p.id).slice(1)) || 0);
+    const names = new Set(d.plans.map(p => p.name));
+    let n = d.plans.length + 1;
+    while (names.has(`Plan ${n}`)) n++;
+    const plan = { id: `p${Math.max(0, ...nums) + 1}`, name: String(name || '').trim().slice(0, 40) || `Plan ${n}`, enabled: {} };
+    const added = [];
+    for (const { player: p, need } of list) {
+      let w = d.watch.find(x => x.playerId === p.id);
+      if (!w) { w = { playerId: p.id, name: p.name, team: p.team || null, rating: p.rating || null, position: p.position || null, lv30: false, qty: null, bought: 0 }; d.watch.push(w); }
+      w.qty = (w.bought || 0) + need;
+      plan.enabled[p.id] = true;
+      added.push({ playerId: p.id, name: w.name, need, bought: w.bought || 0, qty: w.qty });
+    }
+    d.plans.push(plan);
+    d.activePlan = plan.id;
+    this._save(d);
+    this.activity.add({ level: 'info', accountId: null, accountName: '', taskName: 'Scout Avcısı', code: 'sh.fillPlan', params: { plan: plan.name, n: added.length, total: added.reduce((t, a) => t + a.need, 0) }, message: `${plan.name}: ${added.length} player(s) to fill` });
+    return { plan: { id: plan.id, name: plan.name }, added, snapshot: this.snapshot() };
+  }
   removeWatch(ids) {
     const d = this._data();
     const drop = new Set(ids || []);

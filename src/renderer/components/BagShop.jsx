@@ -25,7 +25,8 @@ const TEXT = {
     onRoster: 'kadroda var', onRosterN: 'kadroda var · {n} hesap', notOnRoster: 'kadroda yok', apply: 'Seçilenlere uygula ({n})',
     selectAll: 'Tümünü seç', clear: 'Seçimi kaldır', account: 'Hesap', player: 'Oyuncu', plan: 'Alınacaklar', result: 'Sonuç',
     noPlayer: 'seçilmedi', noExcl: 'exclusive yok', firstFive: 'İlk 5 (kadroda var)', noAlliance: 'loncası yok',
-    owned: 'çantada var', none: 'bu mağazalarda yok',
+    owned: 'çantada var', equipped: 'giyili', none: 'bu mağazalarda yok',
+    have: 'Sahip olunan', haveHint: '✓ oyuncunun üstünde (giyili) · 🎒 çantada, giyili değil · — eksik (alınacaklara önerilir)', haveN: '{n}/5 sahip', st: { equipped: 'giyili', bag: 'çantada', missing: 'eksik' },
     buy: 'Seçilenlerde satın al ({n} hesap · {c} parça)', buying: 'Alınıyor {done}/{total}', stop: 'Durdur',
     ask: '{n} hesapta {c} exclusive parça alınacak: {spend}. Puanlar geri gelmez. Devam edilsin mi?', yes: 'Evet, satın al', cancel: 'Vazgeç',
     done: '{b} parça alındı', fail: '{f} parça alınamadı',
@@ -36,7 +37,7 @@ const TEXT = {
       'Fiyatlar en üstte sabit durur ve her okumada oyundan gelir (oyun değiştirirse burası da değişir).',
       'Parçaları (Forma, Şort, Kolluk, Saç bandı, Ayakkabı) ve mağazaları seç. Birden çok mağaza seçiliyse her parça bir kez, puanı yeten mağazadan alınır: hesabın bütün mağazalarındaki puan aynı anda kullanılır.',
       'Her hesabın oyuncusu varsayılan olarak X oyuncusudur. Oyuncu hücresine basınca listenin üstünde hesabın ilk 5\'i "kadroda var" diye (X işaretli) görünür, altında diğer oyuncular. Toplu seçim için üstteki Oyuncu kutusundan seçip "Seçilenlere uygula"ya bas. İlk 5\'te olmayan oyuncu seçilirse satırda "kadroda yok" uyarısı çıkar.',
-      'Çantada zaten olan parça atlanır ("Çantada olan parçayı da al" açılmadıkça).',
+      'Sahip olunan sütunu seçili oyuncunun beş exclusive parçasını gösterir: ✓ oyuncunun üstünde (giyili), 🎒 çantada ama giyili değil, — eksik. Oyuncu listesinde her oyuncunun yanında kaç parçasının olduğu yazar. Alınacaklar yalnızca eksik parçalardan önerilir: giyili ya da çantada olan parça atlanır ("Çantada olan parçayı da al" açılmadıkça), böylece aynı parça iki kez alınmaz.',
       'Seçili hesapların hepsinde aynı anda alınır; bir hesapta alımlar arasında oyunun bekleme süresine uyulur (PVP 2,6 sn, Lonca 3,6 sn, Go-up 5,6 sn). Bittikten sonra puanlar yeniden okunur. Aktivite\'ye başlangıç ve tek bir özet satırı düşer; alınamayan her parça hata olarak yazılır.',
       'Puanı seçilen parçaların hiçbirine yetmeyen hesaplar alttaki açılır kapanır tabloda durur: her mağazada puan / fiyat ve ne kadar eksik olduğu görünür.'
     ]
@@ -51,7 +52,8 @@ const TEXT = {
     onRoster: 'on the roster', onRosterN: 'on the roster · {n} accounts', notOnRoster: 'not on the roster', apply: 'Apply to selected ({n})',
     selectAll: 'Select all', clear: 'Clear selection', account: 'Account', player: 'Player', plan: 'To buy', result: 'Result',
     noPlayer: 'not chosen', noExcl: 'no exclusive', firstFive: 'First five (on the roster)', noAlliance: 'no alliance',
-    owned: 'in the bag', none: 'not in these shops',
+    owned: 'in the bag', equipped: 'equipped', none: 'not in these shops',
+    have: 'Owned', haveHint: '✓ on the player (equipped) · 🎒 in the bag, not equipped · — missing (suggested to buy)', haveN: '{n}/5 owned', st: { equipped: 'equipped', bag: 'in the bag', missing: 'missing' },
     buy: 'Buy on selected ({n} accounts · {c} pieces)', buying: 'Buying {done}/{total}', stop: 'Stop',
     ask: '{c} exclusive piece(s) will be bought on {n} account(s): {spend}. Points do not come back. Go on?', yes: 'Yes, buy', cancel: 'Cancel',
     done: '{b} piece(s) bought', fail: '{f} piece(s) could not be bought',
@@ -62,7 +64,7 @@ const TEXT = {
       'The prices stay on top and come from the game at every read (if the game changes them, they change here too).',
       'Choose the pieces (Jersey, Pants, Sleeves, Headband, Shoes) and the shops. With several shops each piece is bought once, from a shop whose points cover it: the points of all the account\'s shops are used at once.',
       'Each account\'s player is its X player by default. Click the player cell: the account\'s first five are on top of the list as "on the roster" (the X player marked), the other players below. To choose for many accounts pick in the Player box on top and press "Apply to selected". A player who is not in the first five gets a "not on the roster" warning on the row.',
-      'A piece already in the bag is skipped (unless "Buy pieces already in the bag too" is on).',
+      'The Owned column shows the chosen player\'s five exclusive pieces: ✓ on the player (equipped), 🎒 in the bag but not equipped, — missing. The player list shows next to each player how many of his pieces the account has. To buy suggests only the missing pieces: a piece equipped or in the bag is skipped (unless "Buy pieces already in the bag too" is on), so the same piece is never bought twice.',
       'All selected accounts buy at the same time; on one account the buys keep the game\'s waiting time (PVP 2.6 s, Guild 3.6 s, Go-up 5.6 s). The points are read again after. Activity gets a start line and one summary line; every piece that could not be bought is written as an error.',
       'Accounts whose points reach none of the chosen pieces are in the folding table below: points / price in each shop and how much is missing.'
     ]
@@ -72,6 +74,16 @@ const TEXT = {
 
 const lower = s => String(s || '').trim().toLowerCase();
 // the catalog player of a roster player: by id, else by name
+// the account's exclusive pieces of one catalog player: type -> 'equipped' | 'bag'
+function haveOf(row, p) {
+  const out = {};
+  if (!p) return out;
+  const ids = new Set((p.ids || [p.id]).map(String));
+  for (const o of row?.owned || []) if ((o.playerIds || []).some(id => ids.has(String(id)))) out[o.type] = out[o.type] === 'equipped' || o.equipped ? 'equipped' : 'bag';
+  return out;
+}
+const HAVE_MARK = { equipped: '✓', bag: '🎒', missing: '—' };
+const HAVE_TONE = { equipped: 'ok', bag: 'info', missing: 'muted' };
 function catalogOf(players, starter) {
   return players.find(p => (p.ids || [p.id]).includes(starter.id)) || players.find(p => lower(p.name) === lower(starter.name)) || null;
 }
@@ -82,6 +94,8 @@ const Row = memo(function Row({ a, row, on, onToggle, playerId, players, plan, r
   const chosen = players.find(p => p.id === playerId) || null;
   const inFive = chosen && five.some(f => f.p?.id === chosen.id);
   const isX = chosen && five.some(f => f.p?.id === chosen.id && f.s.x);
+  const have = chosen ? haveOf(row, chosen) : null;
+  const nOf = p => Object.keys(haveOf(row, p)).length;
   return <tr className={on ? 'selected-row-soft' : ''}>
     <td className="select-col"><input type="checkbox" checked={on} onChange={() => onToggle(a.id)} aria-label={a.name} /></td>
     <td><b>{a.name}</b></td>
@@ -89,14 +103,15 @@ const Row = memo(function Row({ a, row, on, onToggle, playerId, players, plan, r
     <td title={starters.map(s => `${s.name}${s.x ? ' (X)' : ''}`).join(', ')}>
       {editing ? <select autoFocus value={playerId || ''} onChange={e => onPick(a.id, e.target.value || null)} onBlur={() => onEdit(null)}>
         <option value="">{x.noPlayer}</option>
-        <optgroup label={x.firstFive}>{five.map(({ s, p }) => <option key={s.id} value={p?.id || ''} disabled={!p}>{s.name}{s.x ? ' · X' : ''} · {p ? x.onRoster : x.noExcl}</option>)}</optgroup>
-        <optgroup label={x.others}>{players.filter(p => !five.some(f => f.p?.id === p.id)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
+        <optgroup label={x.firstFive}>{five.map(({ s, p }) => <option key={s.id} value={p?.id || ''} disabled={!p}>{s.name}{s.x ? ' · X' : ''} · {p ? `${x.onRoster} · ${fill(x.haveN, { n: nOf(p) })}` : x.noExcl}</option>)}</optgroup>
+        <optgroup label={x.others}>{players.filter(p => !five.some(f => f.p?.id === p.id)).map(p => { const n = nOf(p); return <option key={p.id} value={p.id}>{p.name}{n ? ` · ${fill(x.haveN, { n })}` : ''}</option>; })}</optgroup>
       </select> : <button className="link-btn" onClick={() => onEdit(a.id)}>{chosen ? chosen.name : <span className="muted-text">{x.noPlayer}</span>}</button>}
       {chosen && isX && <> <span className="pill info">X</span></>}
       {chosen && (inFive ? <> <span className="pill ok">{x.onRoster}</span></> : <> <span className="pill warn">{x.notOnRoster}</span></>)}
     </td>
+    <td title={x.haveHint}>{have ? GEAR.map(g => { const st = have[g] || 'missing'; return <span key={g} className={`pill ${HAVE_TONE[st]}`} style={{ marginRight: 3 }} title={`${x.piece[g]}: ${x.st[st]}`}>{x.piece[g]} {HAVE_MARK[st]}</span>; }) : null}</td>
     <td>{(plan?.buys || []).map(b => <span key={b.type} className="pill muted" style={{ marginRight: 4 }}>{x.piece[b.type]} · {x.shop[b.shop]}</span>)}
-      {(plan?.skipped || []).filter(k => k.why !== 'points').map(k => <span key={k.type} className="muted-text" style={{ marginRight: 6 }}>{x.piece[k.type]}: {k.why === 'owned' ? x.owned : x.none}</span>)}
+      {(plan?.skipped || []).filter(k => k.why !== 'points').map(k => <span key={k.type} className="muted-text" style={{ marginRight: 6 }}>{x.piece[k.type]}: {k.why === 'owned' ? x.owned : k.why === 'equipped' ? x.equipped : x.none}</span>)}
       {(plan?.skipped || []).some(k => k.why === 'points') && plan.buys.length > 0 && <span className="muted-text">+{plan.skipped.filter(k => k.why === 'points').length} ✕</span>}
     </td>
     <td>{res ? <>{res.bought?.length ? <span className="pill ok">{res.bought.length} ✓</span> : null} {res.failed?.length ? <span className="pill bad" title={res.failed.map(f => `${x.piece[f.type]} · ${x.shop[f.shop]}: ${f.error}`).join('\n')}>{res.failed.length} ✕</span> : null} {res.error && !res.failed?.length ? <span className="pill bad" title={res.error}>✕</span> : null}</> : null}</td>
@@ -199,7 +214,7 @@ export default function ShopTab({ state, t, toast }) {
         : <button className="btn primary" disabled={!pieces || sh.reading} onClick={() => setAsk(true)}>{fill(x.buy, { n: ready.length, c: pieces })}</button>}
     </div>
     <div className="panel table-panel dp-table"><SortTable>
-      <thead><tr><th className="select-col"><input type="checkbox" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(mainList.map(a => a.id)))} aria-label={x.selectAll} /></th><th>{x.account}</th>{SHOPS.map(s => <th key={s}>{x.shop[s]}</th>)}<th>{x.player}</th><th>{x.plan}</th><th>{x.result}</th></tr></thead>
+      <thead><tr><th className="select-col"><input type="checkbox" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(mainList.map(a => a.id)))} aria-label={x.selectAll} /></th><th>{x.account}</th>{SHOPS.map(s => <th key={s}>{x.shop[s]}</th>)}<th>{x.player}</th><th title={x.haveHint}>{x.have}</th><th>{x.plan}</th><th>{x.result}</th></tr></thead>
       <tbody>{grp(mainList, a => <Row key={a.id} a={a} row={rows[a.id]} on={sel.has(a.id)} onToggle={toggle} playerId={playerOf(a.id)} players={players} plan={plans[a.id]} res={sh.results?.[a.id]} x={x} editing={editing === a.id} onEdit={setEditing} onPick={onPick} />,
         (g, { open, toggle: tg }) => {
           const gi = g.accounts.map(a => a.id);
@@ -208,7 +223,7 @@ export default function ShopTab({ state, t, toast }) {
             <td className="select-col"><input type="checkbox" checked={on === gi.length} ref={el => { if (el) el.indeterminate = on > 0 && on < gi.length; }} onChange={() => setSel(s => { const n = new Set(s); for (const id of gi) on === gi.length ? n.delete(id) : n.add(id); return n; })} aria-label={g.label} /></td>
             <td className="grp-name" onClick={tg}><i className="grp-arrow">{open ? '▾' : '▸'}</i><b>{g.label}</b> <small className="muted-text">{on}/{gi.length}</small></td>
             {SHOPS.map(s => <td key={s} className="num">{num(gi.reduce((n, id) => n + (Number(rows[id]?.[s]) || 0), 0))}</td>)}
-            <td /><td className="muted-text">{gi.reduce((n, id) => n + (plans[id]?.buys?.length || 0), 0) || ''}</td><td />
+            <td /><td /><td className="muted-text">{gi.reduce((n, id) => n + (plans[id]?.buys?.length || 0), 0) || ''}</td><td />
           </tr>;
         })}</tbody>
     </SortTable></div>

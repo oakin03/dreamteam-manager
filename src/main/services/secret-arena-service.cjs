@@ -103,8 +103,8 @@ class SecretArenaService extends ProvingBase {
     const resumes = new Map();   // id -> resume() of the Auto Play paused for this account
     const free = [];
     for (const id of ids) { const b = busy.of(id); if (b) waiting.set(id, { job: b.job, release: null, checkAt: 0 }); else free.push(id); }
-    const feed = new Feed(free);
-    if (!waiting.size) feed.close();
+    // closes itself when the started accounts are over and none is waiting any more (more can be added)
+    const feed = new Feed(free, { auto: true, keep: () => waiting.size > 0 });
     const onAccountDone = id => {
       const resume = resumes.get(id);
       resumes.delete(id);
@@ -132,10 +132,9 @@ class SecretArenaService extends ProvingBase {
         if (busy.of(id)?.job === 'autoplay') { const resume = await busy.pauseAutoPlay(id); if (resume) resumes.set(id, resume); }
       } catch {}
       try { w.release?.(); } catch {}
-      if (signal.aborted || !this.run?.accounts?.[id]) { const r = resumes.get(id); resumes.delete(id); r?.(); return; }
+      if (signal.aborted || !this.run?.accounts?.[id]) { const r = resumes.get(id); resumes.delete(id); r?.(); feed.check(); return; }
       this._row(id, { status: 'queued', waitFor: null });
       feed.push([id]);
-      if (!waiting.size) feed.close();
     };
     const tick = async () => {
       if (ticking || signal.aborted) return;

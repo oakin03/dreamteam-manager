@@ -157,7 +157,29 @@ class ApkTransferService {
 
   snapshot() {
     const s = this.store.getSettings?.() || {};
-    return { running: Boolean(this.controller), run: this.run ? JSON.parse(JSON.stringify(this.run)) : null, config: s.apkTransfer || null, lastReport: s.apkTransferReport || null };
+    const lastReport = s.apkTransferReport || null;
+    // a run that did not finish (stopped, an error, the app closed) can be started again: it reads
+    // the balances again and claims what is waiting, so nothing is moved twice
+    return { running: Boolean(this.controller), paused: Boolean(this.controller) && Boolean(this.paused), run: this.run ? JSON.parse(JSON.stringify(this.run)) : null, config: s.apkTransfer || null, lastReport, canContinue: !this.controller && Boolean(lastReport) && ['stopped', 'error', 'interrupted', 'partial'].includes(lastReport.reason) };
+  }
+
+  // Pause (user 2026-12-25): the run waits at its next safe point (between rounds / sides, never in
+  // the middle of a buy + trade back) until it is resumed or stopped
+  setPaused(on) {
+    this.paused = Boolean(on) && Boolean(this.controller);
+    for (const c of this.children || []) c.setPaused(on);
+    this.onChanged();
+    return this.snapshot();
+  }
+  async _hold(signal) {
+    if (!this.paused) return;
+    const prev = [this.run?.step, this.run?.stepParams];
+    if (this.run) this._step('paused');
+    while (this.paused) {
+      if (signal?.aborted) throw abortError();
+      await sleep(500, signal);
+    }
+    if (this.run) this._step(prev[0], prev[1] || {});
   }
   stop() { this.controller?.abort(); }
   _account(id) { return this.store.getAccounts().find(a => a.id === id) || null; }
@@ -201,6 +223,8 @@ class ApkTransferService {
         before: null, after: null, claimed: { count: 0, APK: 0, TIX: 0, feeAPK: 0, feeTIX: 0 }, eligible: [], skipped: [] };
     }
     this.run = { startedAt: new Date(this.now()).toISOString(), config, accounts, sales: [], transfers: [], step: 'starting', stepParams: {}, result: null, totals: null };
+    this.paused = false;
+    { const s = this.store.getSettings?.() || {}; this.store.saveSettings?.({ ...s, apkTransferReport: { startedAt: this.run.startedAt, config, reason: 'interrupted', accounts: {}, transfers: [], sales: [], totals: null } }); }
     this._log(null, 'info', 'start', { main: this._name(config.mainId), sides: config.sideIds.length, mode: config.mode }, `APK transfer started · to ${this._name(config.mainId)} · ${config.sideIds.length} account(s) · ${config.mode}`);
     this.onChanged();
     const conns = new Map();
@@ -220,6 +244,7 @@ class ApkTransferService {
       this.run.result = result;
       this._report(result);
       this.controller = null;
+      this.paused = false;
       this.onChanged();
     }
     if (signal?.aborted) throw abortError();
@@ -362,6 +387,7 @@ class ApkTransferService {
   // ---------- the run ----------
   async _go(config, conns, signal) {
     const all = [config.mainId, ...config.sideIds];
+    await this._hold(signal);
     // 1. read every account without signing in; sign in (and claim) only main and the accounts
     // with a sale waiting; then read the balances of those again
     this._step('claiming', { n: all.length });
@@ -413,6 +439,7 @@ class ApkTransferService {
     };
     for (const t of this.run.transfers) {
       if (signal.aborted) throw abortError();
+      await this._hold(signal);
       this._step('finding', { side: t.sideName, currency: t.currency, n: this.run.transfers.indexOf(t) + 1, of: this.run.transfers.length });
       let p;
       try { p = await finder.next(); } catch (error) {
@@ -493,6 +520,7 @@ class ApkTransferService {
       }
     }
     // 5. main claims the sales
+    await this._hold(signal);
     this._step('mainClaim');
     const mine = new Set(this.run.transfers.filter(t => t.status === 'bought').map(t => t.ticketId));
     const claimed = await this._claim(config.mainId, main, { only: mine });

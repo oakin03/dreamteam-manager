@@ -13,7 +13,10 @@ const { WIDE, eachAtOnce, eachWithSocket } = require('./wide.cjs');
 //     getUserArenaMedals {userId} -> userArenaMedals {success, medals}  (PVP shop points)
 //     getGoUpData {userId} (ack) -> {success, data{goUpPoints, …}}      (Go-up shop points)
 //     getTeamOptimized {userId} (ack) -> players{starters[{id, name, rating 'X' for the X player, slot}]}
-//     getUserInventory {userId} -> userInventoryData [{itemId, quantity, item{isExclusive}}]
+//     getUserInventory {userId} -> userInventoryData [{itemId, quantity, level, isEquipped, equippedSlot,
+//       item{id, name, type, icon}}]: NO isExclusive there (live 2026-12-25), so an exclusive piece is
+//       found by its itemId in the shops' catalog; an exclusive piece fits only its own player, so
+//       isEquipped = on that player
 //   Guild shop points (MP) are read by the Lonca service (alliance:getInfo memberList, one read per
 //   alliance); an account outside an alliance has none and cannot buy there.
 //   Buying (client JS only, not tried live; on the account's registered connection):
@@ -75,7 +78,7 @@ const forPlayer = (i, playerId) => i.playerIds.includes(String(playerId));
 // buys left. `owned`: exclusive itemIds already in the bag (skipped unless allowOwned).
 function planBuys({ catalog, points, playerId, types, shops, owned = [], allowOwned = false }) {
   const left = { ...points };
-  const own = new Set(owned || []);
+  const own = new Map((owned || []).map(o => (typeof o === 'object' ? [String(o.itemId), Boolean(o.equipped)] : [String(o), false])));
   const buys = [], skipped = [];
   const offers = (types || []).filter(t => GEAR.includes(t)).map(type => ({
     type,
@@ -84,7 +87,8 @@ function planBuys({ catalog, points, playerId, types, shops, owned = [], allowOw
   offers.sort((a, b) => a.at.length - b.at.length);
   for (const o of offers) {
     if (!o.at.length) { skipped.push({ type: o.type, why: 'none' }); continue; }
-    if (!allowOwned && o.at.some(x => own.has(x.item.itemId))) { skipped.push({ type: o.type, why: 'owned' }); continue; }
+    const mine = o.at.filter(x => own.has(String(x.item.itemId)));
+    if (!allowOwned && mine.length) { skipped.push({ type: o.type, why: mine.some(x => own.get(String(x.item.itemId))) ? 'equipped' : 'owned' }); continue; }
     const can = o.at.filter(x => Number(left[x.shop]) >= x.item.price)
       .sort((a, b) => (Math.floor(left[b.shop] / b.item.price) - Math.floor(left[a.shop] / a.item.price)) || (SHOP_ORDER.indexOf(a.shop) - SHOP_ORDER.indexOf(b.shop)));
     if (!can.length) {
@@ -128,7 +132,8 @@ class ShopService {
   }
   snapshot() {
     const rows = {};
-    for (const [id, r] of Object.entries(this.rows)) { const { owned, ...rest } = r; rows[id] = { ...rest, starters: (r.starters || []).map(s => ({ ...s })) }; }
+    // owned: the exclusive pieces only (type, player, equipped or in the bag), small enough for the page
+    for (const [id, r] of Object.entries(this.rows)) { const { owned, gear, ...rest } = r; rows[id] = { ...rest, starters: (r.starters || []).map(s => ({ ...s })), owned: (owned || []).map(o => ({ type: o.type, playerIds: o.playerIds, equipped: o.equipped, level: o.level })) }; }
     return { catalog: this._catalogView(), rows, reading: this.reading, job: this.job ? { ...this.job } : null, results: JSON.parse(JSON.stringify(this.results)) };
   }
   _open() { return GameSocket.open({ createSocket: this.createSocket, path: '/socket/' }); }
@@ -155,12 +160,13 @@ class ShopService {
     const team = await gs.ack('getTeamOptimized', { userId }, { timeoutMs: TIMEOUT_MS });
     const inv = await gs.call('getUserInventory', { userId }, 'userInventoryData', { timeoutMs: TIMEOUT_MS });
     const starters = (team?.players?.starters || []).map(p => ({ id: String(p.id), name: p.visualName || p.name || '?', x: /^x$/i.test(String(p.rating || '').trim()), slot: p.slot || null }));
-    const owned = (Array.isArray(inv) ? inv : inv?.inventory || []).filter(r => r?.item?.isExclusive && Number(r.quantity ?? 1) > 0).map(r => r.itemId || r.item.id);
+    const gear = (Array.isArray(inv) ? inv : inv?.inventory || []).filter(r => GEAR.includes(r?.item?.type) && Number(r.quantity ?? 1) > 0)
+      .map(r => ({ itemId: String(r.itemId || r.item.id), equipped: Boolean(r.isEquipped), level: r.level == null ? null : Number(r.level) }));
     this.rows[id] = {
       ...(this.rows[id] || {}),
       pvp: medals?.success === false ? null : Number(medals?.medals ?? null),
       goup: goup?.success ? Number(goup.data?.goUpPoints) || 0 : null,
-      starters, owned, readAt: new Date(this.now()).toISOString(), error: null
+      starters, gear, owned: this._exclusive(gear), readAt: new Date(this.now()).toISOString(), error: null
     };
   }
 
@@ -176,10 +182,22 @@ class ShopService {
         onError: (id, error) => { this.rows[id] = { ...(this.rows[id] || {}), error: error.message, readAt: new Date(this.now()).toISOString() }; }
       });
       await cat;
+      for (const id of ids) if (this.rows[id]?.gear) this.rows[id].owned = this._exclusive(this.rows[id].gear);
       const g = await guild;
       for (const id of ids) if (this.rows[id]) Object.assign(this.rows[id], g[id] || { guild: null, alliance: null });
     } finally { this.reading = false; this.onChanged(); }
     return this.snapshot();
+  }
+
+  // the exclusive pieces among an account's gear: [{ itemId, type, playerIds, equipped, level }]
+  _exclusive(gear) {
+    if (!this.catalog) return [];
+    if (!this._byItem || this._byItemAt !== this.catalog.at) {
+      this._byItem = new Map();
+      for (const s of Object.values(this.catalog.shops)) for (const i of s.items) this._byItem.set(String(i.itemId), i);
+      this._byItemAt = this.catalog.at;
+    }
+    return (gear || []).filter(g => this._byItem.has(g.itemId)).map(g => { const i = this._byItem.get(g.itemId); return { itemId: g.itemId, type: i.type, playerIds: i.playerIds, equipped: g.equipped, level: g.level }; });
   }
 
   // accountId -> { guild (MP), alliance } from the Lonca service (its last read when it is busy)

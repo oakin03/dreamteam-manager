@@ -1380,3 +1380,17 @@ tr.b3-broken td{background:color-mix(in srgb, var(--bg-fff0ee) 70%, transparent)
 .th-mine .multi-pick-menu label{justify-content:flex-start}
 .th-group:has(.th-mine)>div{flex-wrap:wrap}.th-mine .base-only-toggle{height:34px}
 .th-mine .multi-pick-btn.arrow{height:34px}
+
+/* Müşteri seçimi / Scout fill (2026-12-25) */
+.cp-bar { display: flex; gap: 8px; margin: 0 0 8px; }
+.cp-form { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin: 8px 0; }
+.cp-order { display: flex; flex-direction: column; gap: 4px; flex: 1 1 280px; }
+.cp-order textarea { width: 100%; font-family: inherit; resize: vertical; }
+.cp-fields { display: flex; flex-direction: column; gap: 8px; min-width: 220px; }
+.cp-fields label { display: flex; flex-direction: column; gap: 2px; }
+.cp-fields label.switchline { flex-direction: row; align-items: center; gap: 6px; }
+.cp-table { max-height: 60vh; overflow: auto; }
+.cp-table tr.clickable { cursor: pointer; }
+.cp-detail table { width: 100%; font-size: 12px; }
+.cp-detail td, .cp-detail th { padding: 2px 8px; }
+.cp-fields.cp-pull{flex-direction:row;flex-wrap:wrap;margin-bottom:10px;align-items:flex-end}.cp-pull select{height:34px;min-width:180px}.cp-list-head{display:flex;gap:12px;align-items:center;margin:6px 0}.cp-pick-list{max-height:320px;overflow:auto;margin-bottom:10px}.cp-floor{width:90px;height:28px}

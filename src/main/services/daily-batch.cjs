@@ -12,6 +12,9 @@ function runBatch({ steps, sets, makeRunner, onAccountOver = () => {}, onChange 
   const runners = {};
   const arrived = Object.fromEntries(steps.map(step => [step, 0]));
   const doneSeen = new Set();
+  // accounts each system still waits for (grows when accounts are added to the running batch)
+  const expected = Object.fromEntries(steps.map(step => [step, sets[step].size]));
+  const over = new Set();
   const state = { rows, stopped: false, current: null };
   let left = ids.length;
   let finish;
@@ -19,7 +22,7 @@ function runBatch({ steps, sets, makeRunner, onAccountOver = () => {}, onChange 
   if (!left) finish();
   const current = () => { state.current = rows.find(r => r.status === 'running')?.id || null; };
 
-  const accountOver = id => { try { onAccountOver(id); } catch {} if (--left <= 0) finish(); };
+  const accountOver = id => { over.add(id); try { onAccountOver(id); } catch {} if (--left <= 0) finish(); };
   const next = (id, after) => {
     if (state.stopped) return accountOver(id);
     const list = path[id];
@@ -53,19 +56,31 @@ function runBatch({ steps, sets, makeRunner, onAccountOver = () => {}, onChange 
       for (const sid of [...entered[step]]) done(step, sid);
     });
   };
+  const fresh = async (step, id) => {
+    const row = rowOf(step);
+    const r = runners[step] = makeRunner(step);
+    r.onDoneRef = sid => done(step, sid);
+    if (row.status !== 'running') { row.status = 'running'; row.startedAt ||= new Date().toISOString(); row.finishedAt = null; }
+    current(); onChange();
+    entered[step].add(id);
+    r.ready = Promise.resolve(r.start([id], sid => done(step, sid)));
+    await r.ready;
+  };
   const enter = async (step, id) => {
     const row = rowOf(step);
-    entered[step].add(id);
     try {
-      if (!runners[step]) {
-        const r = runners[step] = makeRunner(step);
-        r.onDoneRef = sid => done(step, sid);
-        row.status = 'running'; row.startedAt = new Date().toISOString(); current(); onChange();
-        r.ready = Promise.resolve(r.start([id], sid => done(step, sid)));
+      for (;;) {
+        const r = runners[step];
+        if (!r) { await fresh(step, id); break; }
         await r.ready;
-      } else if (!(await runners[step].ready.then(() => runners[step].add([id])))) {
-        done(step, id); // its run ended a moment before: the account goes on
+        entered[step].add(id);
+        if (await r.add([id])) break;
+        entered[step].delete(id);
+        // its run is ending (an account added to the batch later): a new run of this system takes it
+        await Promise.resolve(r.promise).catch(() => {});
+        if (runners[step] === r) { await fresh(step, id); break; }
       }
+      if (row.status !== 'running') { row.status = 'running'; row.finishedAt = null; current(); onChange(); }
       watch(step);
     } catch (error) {
       row.error = error.message;
@@ -75,7 +90,7 @@ function runBatch({ steps, sets, makeRunner, onAccountOver = () => {}, onChange 
     // counted once the account is in (or passed on): when every account that will come to this
     // system is in, its run is closed and ends when they are over
     arrived[step] += 1;
-    if (arrived[step] >= sets[step].size) runners[step]?.close();
+    if (arrived[step] >= expected[step]) runners[step]?.close();
   };
 
   // started after the caller made Auto Play step aside
@@ -101,7 +116,36 @@ function runBatch({ steps, sets, makeRunner, onAccountOver = () => {}, onChange 
   // what is still to do (before a stop for a scheduled task, user 2026-12-12): per system the
   // accounts that have not finished it; an account in the middle of one does it again
   const remaining = () => Object.fromEntries(steps.map(step => [step, [...sets[step]].filter(id => !doneSeen.has(`${step}:${id}`))]).filter(([, list]) => list.length));
-  return { ids, path, state, start, stop, remaining };
+  // more accounts while the batch goes (user 2026-12-25): `bySteps` = { step: ids }. A new account,
+  // or one whose systems are all over (also after an error), goes through the given systems in the
+  // batch's order; one still in the middle of its systems is left alone. → { added, busy } | null
+  const add = bySteps => {
+    if (state.stopped || left <= 0 || !promise) return null;
+    const want = new Map();
+    for (const step of steps) for (const id of bySteps?.[step] || []) { if (!want.has(id)) want.set(id, new Set()); want.get(id).add(step); }
+    const added = [];
+    const busy = [];
+    for (const [id, list] of want) {
+      if (path[id] && !over.has(id)) { busy.push(id); continue; }
+      over.delete(id);
+      if (!ids.includes(id)) ids.push(id);
+      path[id] = steps.filter(step => list.has(step));
+      for (const step of path[id]) {
+        sets[step].add(id);
+        doneSeen.delete(`${step}:${id}`);
+        expected[step] += 1;
+        const row = rowOf(step);
+        row.accounts += 1;
+        if (row.status !== 'running') row.status = 'queued';
+      }
+      left += 1;
+      added.push(id);
+    }
+    onChange();
+    for (const id of added) next(id, null);
+    return { added, busy };
+  };
+  return { ids, path, state, start, stop, remaining, add, isOver: id => over.has(id) };
 }
 
 module.exports = { runBatch };

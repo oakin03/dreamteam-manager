@@ -94,6 +94,9 @@ function prepareScript(user) {
     'sudo systemctl disable kdump >/dev/null 2>&1 || true',
     "grep -q crashkernel /proc/cmdline && command -v grubby >/dev/null && sudo grubby --update-kernel=ALL --remove-args=crashkernel >/dev/null 2>&1 || true",
     "swapon --show --noheadings | grep -q . || { sudo fallocate -l 1G /.swapfile && sudo chmod 600 /.swapfile && sudo mkswap /.swapfile >/dev/null && sudo swapon /.swapfile && echo '/.swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null; } || true",
+    // a 1 GB server tracks at most 7680 connections (nf_conntrack_max) and keeps an idle one 5 days:
+    // the 19:00 bursts filled it and the kernel dropped packets ("table full", 2026-12-20/21/23)
+    "printf 'net.netfilter.nf_conntrack_max = 65536\\nnet.netfilter.nf_conntrack_tcp_timeout_established = 3600\\n' | sudo tee /etc/sysctl.d/90-dtproxy-conntrack.conf >/dev/null && sudo sysctl -q -p /etc/sysctl.d/90-dtproxy-conntrack.conf || true",
     'sudo systemctl daemon-reload', 'sudo systemctl enable dtproxy >/dev/null 2>&1', 'sudo systemctl restart dtproxy',
     'sleep 2', 'systemctl is-active dtproxy', ''
   ].join('\n');
