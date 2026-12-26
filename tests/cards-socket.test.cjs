@@ -121,3 +121,27 @@ test('Star Card inventory also resolves relative player portraits',()=>{
   try{assert.equal(readMyPlayerCardTiles()[0].imagePath,'/players/no-face.webp');}
   finally{global.document=oldDocument;}
 });
+
+test('a scan over the socket finishes and reads any account\'s stars (2026-12-26: the progress default called itself → "Maximum call stack size exceeded")', async () => {
+  const { GameSocket } = require('../src/main/services/game-socket.cjs');
+  const open = GameSocket.open;
+  GameSocket.open = async () => ({
+    close() {},
+    async call(event, payload) {
+      if (event === 'starcard:getTeams') return { teams: [{ id: 1, abbreviation: 'AAA', name: 'Team A' }] };
+      if (event === 'starcard:getUserStarCards') return { inventory: [{ quantity: 2, item: { level: 1, linkedPlayerId: 'p1', linkedPlayer: { id: 'p1', name: 'One' } } }] };
+      if (event === 'starcard:getTeamRoster') return { teamId: payload.teamId, players: [{ currentLevel: 3, player: { id: 'p1', name: 'One' } }] };
+      throw new Error(`unexpected ${event}`);
+    }
+  });
+  try {
+    const accounts = [{ id: 'm', name: 'Main' }, { id: 's', name: 'Side' }];
+    let cards = null;
+    const store = { getAccounts: () => accounts, getAccountProfile: () => ({ mainAccountId: 'm' }), getCards: () => cards, saveCards: v => { cards = v; }, getCardRoles: () => null, saveCardRoles: () => {}, getCardMetadata: () => null, saveCardMetadata: () => {} };
+    const svc = new CardsService({ store, activity: { add: () => {} }, accountProfile: { snapshot: () => ({ mainAccountId: 'm' }) }, sessions: { get: async a => ({ userId: a.id, cookieHeader: 'c' }) }, onChanged: () => {} });
+    const stars = await svc.readStarsOf('s');
+    assert.deepEqual(stars.map(p => [p.id, p.stars]), [['p1', 3]]);
+    await svc.refresh();
+    assert.notEqual(svc.runtime.status, 'error');
+  } finally { GameSocket.open = open; }
+});

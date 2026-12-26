@@ -540,7 +540,7 @@ class CardsService {
   }
 
   // ---------- Scan over the game's socket ----------
-  async _fetchAll(account, signal, progress = patch => progress(patch)) {
+  async _fetchAll(account, signal, progress = patch => this._setRuntime(patch)) {
     const session = await this.sessions.get(account, { owner: 'cards', log: (level, message) => this._log(account, level, message) });
     const userId = session.userId;
     const open = () => GameSocket.open({ createSocket: this.createSocket, cookie: session.cookieHeader, signal });
