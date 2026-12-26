@@ -182,7 +182,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     shuffle: (accountId, containerId) => ipcRenderer.invoke('skills:shuffle', { accountId, containerId }),
     lock: (accountId, containerId, slot, locked) => ipcRenderer.invoke('skills:lock', { accountId, containerId, slot, locked }),
     assign: (accountId, containerId, playerId) => ipcRenderer.invoke('skills:assign', { accountId, containerId, playerId }),
-    auto: (accountIds, plan) => ipcRenderer.invoke('skills:auto', { accountIds, plan }),
+    auto: (accountIds, plan, scope) => ipcRenderer.invoke('skills:auto', { accountIds, plan, scope }),
     autoStop: () => ipcRenderer.invoke('skills:auto-stop'),
     catalog: () => ipcRenderer.invoke('skills:catalog')
   },
@@ -435,6 +435,9 @@ contextBridge.exposeInMainWorld('dreamteam', {
     relist: (items, options) => ipcRenderer.invoke('market:relist', items, options),
     clearRelist: () => ipcRenderer.invoke('market:clear-relist'),
     customerPick: (opts) => ipcRenderer.invoke('customer-pick:run', opts || {}), // @strip(pro,basic,match)
+    customerScan: (opts) => ipcRenderer.invoke('customer-pick:scan', opts || {}), // @strip(pro,basic,match)
+    customerAvail: (opts) => ipcRenderer.invoke('customer-pick:avail', opts || {}), // @strip(pro,basic,match)
+    customerSave: (patch) => ipcRenderer.invoke('customer-pick:save', patch || {}), // @strip(pro,basic,match)
     removeListings: (ticketIds, options) => ipcRenderer.invoke('market:remove', ticketIds, options),
     stop: () => ipcRenderer.invoke('market:stop')
   },

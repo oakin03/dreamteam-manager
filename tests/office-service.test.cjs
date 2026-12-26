@@ -38,7 +38,7 @@ function office(answer, now = Date.parse('2026-11-05T12:00:00Z')) {
 }
 
 const coachState = over => ({
-  coaches: [{ id: 'k1', name: 'Phil Jackson', offense: { name: 'Princeton', level: 'SUPERFINE', experience: 4000, trainable: true }, defense: { name: 'Press', level: 'BASE', experience: 1, trainable: false } }],
+  coaches: [{ id: 'k1', name: 'Phil Jackson', offense: { name: 'Princeton', level: 'SUPERFINE', experience: 4000, trainable: true }, defense: { name: 'Press', level: 'MASTER', experience: 6000, trainable: false } }],
   selectedCoachId: 'k1', cards: { master: 2, change: 1 }, today: { used: 0, free: 2, max: 5, nextTicketCost: 0 }, training: null, ...over
 });
 const big3Common = (event) => {
@@ -70,6 +70,11 @@ test('Coach: never a ticket attempt, never a coach with nothing to train', async
   state = coachState({ coaches: [{ id: 'k1', name: 'Red', offense: { trainable: false }, defense: { trainable: false } }] });
   const b = office(ans);
   assert.equal(await b.svc.coachTick('a1'), 'nothing');
+  // live 2026-12-27: the game refuses a coach whose other strategy is below SUPERFINE ("… must reach SUPERFINE")
+  state = coachState({ coaches: [{ id: 'k1', name: 'Phil Jackson', offense: { level: 'SUPERFINE', experience: 4000, trainable: true }, defense: { level: 'BASE', experience: 1, trainable: false } }] });
+  const d = office(ans);
+  assert.equal(await d.svc.coachTick('a1'), 'nothing');
+  assert.ok(!d.game.calls.some(x => x.event === 'startCoachTraining'));
   state = coachState({ cards: { master: 0, change: 0 } });
   const c = office(ans);
   assert.equal(await c.svc.coachTick('a1'), 'noCard');

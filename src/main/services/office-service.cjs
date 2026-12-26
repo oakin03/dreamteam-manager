@@ -39,6 +39,9 @@ const AUTH = /auth|user id is required|not authenticated|unauthor/i;
 const LEVELS = ['BASE', 'PRIMARY', 'SUPERIOR', 'EXPERT', 'SUPERFINE', 'MASTER'];
 
 function trainable(strategy) { return Boolean(strategy?.trainable) && !strategy?.maxed; }
+const atSuperfine = x => Boolean(x) && (Boolean(x.trainable) || Boolean(x.maxed) || LEVELS.indexOf(x.level) >= LEVELS.indexOf('SUPERFINE'));
+// a coach training starts only with both strategies SUPERFINE or above and at least one still gaining XP
+function coachReady(view) { return atSuperfine(view?.offense) && atSuperfine(view?.defense) && Boolean(view.offense.trainable || view.defense.trainable); }
 
 // Tactics (strategies) gain XP from matches; at SUPERFINE (4000 XP) a match gives them nothing more.
 // setActiveStrategy {userId, strategyId} (verified live 2026-12-03 on a cookie-only socket, no register)
@@ -235,7 +238,9 @@ class OfficeService {
       }
       if (s.training) return 'training';
       if (!s.selectedCoachId) { if (manual) this._log(id, 'warning', 'noCoach', {}, 'No coach chosen yet'); return 'noCoach'; }
-      if (!(s.offense?.trainable || s.defense?.trainable)) { if (manual) this._log(id, 'info', 'coachNothing', { coach: s.coachName }, `${s.coachName}: no strategy to train (SUPERFINE needed, MASTER is the top)`); return 'nothing'; }
+      // the game trains only when BOTH strategies of the coach are SUPERFINE or above (live 2026-12-27: "Half-court
+      // Press must reach SUPERFINE (# XP) before training." every 10 min on 5 accounts with one side at BASE)
+      if (!coachReady(s)) { if (manual) this._log(id, 'info', 'coachNothing', { coach: s.coachName }, `${s.coachName}: no strategy to train (both need SUPERFINE, MASTER is the top)`); return 'nothing'; }
       if (s.cards.master < 1) { if (manual) this._log(id, 'info', 'noCard', {}, 'No Strategy Master Card left'); return 'noCard'; }
       if (s.today.used >= s.today.free || s.today.nextTicketCost > 0) return 'noFree'; // the rest costs tickets
       const r = await this._ack(c, 'startCoachTraining', { userId: c.userId }, signal);
@@ -608,4 +613,4 @@ class MagicTeamService extends ProvingBase {
   }
 }
 
-module.exports = { OfficeService, MagicTeamService, LEVELS, trainable, planTacticSwap, tacticMaxed, TACTIC_MAX_XP };
+module.exports = { OfficeService, MagicTeamService, LEVELS, trainable, coachReady, planTacticSwap, tacticMaxed, TACTIC_MAX_XP };

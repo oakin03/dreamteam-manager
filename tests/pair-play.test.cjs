@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { PairPlay } = require('../src/main/services/pair-play.cjs');
 
-function setup({ accounts, ratings, window = 150, stranger = null, alliance = {} }) {
+function setup({ accounts, ratings, window = 150, stranger = null, alliance = {}, timing = {} }) {
   const q = [];               // waiting userIds
   const match = new Map();    // userId -> { status, opponent }
   const r = new Map(Object.entries(ratings));
@@ -35,7 +35,7 @@ function setup({ accounts, ratings, window = 150, stranger = null, alliance = {}
     kind: 'pvp', store, sessions: null, createSocket: null, roleOf: id => roles[id], ops,
     pauseAccounts: async ids => { paused.push(...ids); return async () => {}; },
     rating: async ids => new Map(ids.filter(id => r.has(id)).map(id => [id, { r: r.get(id), left: 10 }])),
-    timing: { pairWaitMs: 50, pollMs: 5 }
+    timing: { pairWaitMs: 50, pollMs: 5, ...timing }
   });
   pair._ready = async p => { if (!p.inRun && !p.paused) { p.paused = true; paused.push(p.id); } p.sim = {}; return p; };
   const mainTurn = async id => {
@@ -112,4 +112,28 @@ test('pairing: partners inside the run are held until the mains are done; off in
   const off = setup({ accounts: [{ id: 'M', role: 'side' }, { id: 'D', role: 'dummy' }], ratings: { M: 700, D: 690 } });
   off.pair.store.getSettings = () => ({ pairOwnAccounts: false });
   assert.equal((await off.pair.prepare(['M'])).mains.size, 0);
+});
+
+test('pairing: a main never waits long in the line (2026-12-26: the main account sat on "searching"); no free partner → plays at once', async () => {
+  const s = setup({
+    accounts: [{ id: 'M1', role: 'side' }, { id: 'M2', role: 'side' }, { id: 'M3', role: 'side' }, { id: 'D1', role: 'dummy' }, { id: 'D2', role: 'dummy' }],
+    ratings: { M1: 500, M2: 510, M3: 520, D1: 1500, D2: 1600 }, timing: { lockWaitMs: 40 }
+  });
+  await s.pair.prepare(['M1', 'M2', 'M3']);
+  const h1 = await s.pair.before('M1');
+  assert.ok(h1, 'M1 has its turn');
+  const t0 = Date.now();
+  const h2 = await s.pair.before('M2');
+  assert.equal(h2, null, 'M2 does not wait behind M1 for long');
+  assert.ok(Date.now() - t0 < 500);
+  await s.pair.abandon(h1);
+  const h3 = await s.pair.before('M3');
+  assert.ok(h3, 'the line goes on after M1');
+  await s.pair.abandon(h3);
+  // every partner busy: no waiting at all
+  for (const p of s.pair.partners.values()) p.busyUntil = Date.now() + 60000;
+  const t1 = Date.now();
+  assert.equal(await s.pair.before('M2'), null);
+  assert.ok(Date.now() - t1 < 20);
+  assert.equal(s.pair.stats.skipped, 2);
 });

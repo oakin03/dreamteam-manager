@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useGroupedRows, groupRowOf } from './AccountGroups';
 import SortTable from './SortTable';
 import { filOf } from '../i18n-fil';
@@ -23,6 +23,7 @@ const TEXT = {
     start: 'Başlat', stop: 'Durdur', running: 'Çalışıyor', idle: 'Durdu', boards: '{n} Scout izleniyor', lastScan: 'Son tarama {t}',
     list: 'Aranan oyuncular', listSearch: 'Listede ara (oyuncu adı)', listNoMatch: 'Aramaya uyan oyuncu yok.', add: 'Oyuncu ekle…', empty: 'Listeye oyuncu ekle.', player: 'Oyuncu', value: 'Değer', price: 'Liste fiyatı', priceDisc: '%5 indirimliyse',
     lv30: 'Lv30+ hesap alsın', lv30Hint: 'Seçiliyse oyuncuyu yalnızca 30. seviye ve üstü bir hesap alır (%5 maaş indirimi şansı). Kendi hesabımızın Scout\'undaysa ve uygun arkadaş yoksa TK\'sı yeten bir Lv30+ hesap onunla arkadaş olur; başka Lv30+ hesap alamıyorsa son çare olarak ana hesap.',
+    mine: 'Pazarımda', mineHint: 'Bu oyuncunun bizim hesapların pazarındaki ilan sayısı (satışta + stokta), Pazar › Sayım’daki son taramadan. Fiyata göre dağılım için tıkla.', mineOnSale: 'satışta {n}', mineStock: 'stokta {n}', mineNone: 'Pazarda ilanı yok',
     qty: 'Adet', qtyHint: 'Boş = sınırsız', bought: 'Alınan', secretN: '{n} secret', secretHint: 'Secret olarak (gizli, fiyatından tanınarak) alınanlar', active: 'Aktif', remove: 'Sil', resetBought: 'Sıfırla', resetAll: 'Tümünü sıfırla', resetAllAsk: 'Bütün oyuncuların alınan sayısı sıfırlansın mı?', noPrice: 'Fiyat yok', fired: 'İndirimsizse kovulur',
     warnings: 'Alınamayanlar', clear: 'Temizle', noWarnings: 'Uyarı yok.',
     plans: 'Planlar', newPlan: 'Yeni plan ekle', renamePlan: 'Adını değiştir', deletePlan: 'Planı sil', deletePlanAsk: '"{name}" planı silinsin mi? Oyuncular listede kalır, yalnızca bu planın tikleri silinir.', planName: 'Plan adı', planPick: 'Aktif plan yap', tickAll: 'Tümünü seç', tickNone: 'Tümünü kaldır',
@@ -61,6 +62,7 @@ const TEXT = {
     start: 'Start', stop: 'Stop', running: 'Running', idle: 'Stopped', boards: '{n} Scouts watched', lastScan: 'Last scan {t}',
     list: 'Players wanted', listSearch: 'Search the list (player name)', listNoMatch: 'No player matches the search.', add: 'Add a player…', empty: 'Add players to the list.', player: 'Player', value: 'Value', price: 'List price', priceDisc: 'If signed 5% off',
     lv30: 'Lv30+ account signs', lv30Hint: 'When ticked only a level 30+ account signs it (5% salary cut chance). On our own account\'s Scout with no fitting friend, a Lv30+ account with the TK befriends it; Main as the last resort when no other Lv30+ account can sign it.',
+    mine: 'In my market', mineHint: 'How many listings of this player our accounts have on the market (on sale + in stock), from the last scan of Market › Count. Click for the split by price.', mineOnSale: 'on sale {n}', mineStock: 'in stock {n}', mineNone: 'No listing on the market',
     qty: 'Qty', qtyHint: 'Empty = no limit', bought: 'Signed', secretN: '{n} secret', secretHint: 'Signed as a secret player (hidden, recognised by its price)', active: 'On', remove: 'Remove', resetBought: 'Reset', resetAll: 'Reset all', resetAllAsk: 'Reset the signed count of every player?', noPrice: 'No price', fired: 'Fired if not 5% off',
     warnings: 'Not signed', clear: 'Clear', noWarnings: 'No warnings.',
     plans: 'Plans', newPlan: 'Add a new plan', renamePlan: 'Rename', deletePlan: 'Delete plan', deletePlanAsk: 'Delete the plan "{name}"? The players stay on the list; only the ticks of this plan are deleted.', planName: 'Plan name', planPick: 'Make it the active plan', tickAll: 'Select all', tickNone: 'Clear all',
@@ -166,6 +168,21 @@ export default function HunterPage({ state, t, toast, scout = null, tab: openTab
   const [ren, setRen] = useState(null);
   const [wq, setWq] = useState('');           // name search on the watch list (user 2026-12-13)         // { id, name } while a plan is renamed
   const plan = action => run(() => api.hunter.plan(action));
+  // "Pazarımda" (user 2026-12-26): our listings per player from the market scan the Count tab uses
+  // (state.market.relist.rows, LISTED + EXPIRED); follows every market refresh, no scan of its own
+  const relistRows = state.market?.relist?.rows;
+  const mine = useMemo(() => {
+    const byId = new Map(); const byName = new Map();
+    const nm = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    for (const r of Object.values(relistRows || {})) {
+      if (r.status !== 'LISTED' && r.status !== 'EXPIRED') continue;
+      const add = (map, k) => { if (!k) return; let e = map.get(k); if (!e) { e = { total: 0, listed: 0, stock: 0, prices: new Map() }; map.set(k, e); } e.total++; if (r.status === 'LISTED') e.listed++; else e.stock++; const pk = `${r.price} ${r.currency}`; e.prices.set(pk, (e.prices.get(pk) || 0) + 1); };
+      add(byId, r.playerId); add(byName, nm(r.name));
+    }
+    return w => byId.get(w.playerId) || byName.get(nm(w.name)) || null;
+  }, [relistRows]);
+  const splitOf = e => e ? [...e.prices.entries()].sort((a, b) => b[1] - a[1] || parseFloat(a[0]) - parseFloat(b[0])).map(([k, n]) => `${k} × ${n}`).join(' · ') : '';
+  const [mineOpen, setMineOpen] = useState(null);
   const wTerms = wq.toLocaleLowerCase('tr').split(',').map(v => v.trim()).filter(Boolean);
   const shownWatch = wTerms.length ? (h.watch || []).filter(w => wTerms.some(v => String(w.name || '').toLocaleLowerCase('tr').includes(v))) : (h.watch || []);
   const saveRen = () => { const r = ren; setRen(null); if (r && r.name.trim()) plan({ op: 'rename', id: r.id, name: r.name }); };
@@ -246,18 +263,19 @@ export default function HunterPage({ state, t, toast, scout = null, tab: openTab
     <div className="ab-add"><input placeholder={x.add} value={q} onChange={e => setQ(e.target.value)} />
       {suggestions.length > 0 && <div className="ab-sugg">{suggestions.map(p => <button key={p.id} onClick={() => run(async () => { await api.hunter.add([p]); setQ(''); })}><b>{p.name}</b><InjuryMark name={p.name} /><small>{p.team} · {p.position} · {p.rating} · {num(p.value)}</small></button>)}</div>}
     </div>
-    <div className="panel table-panel">{h.watch.length ? <SortTable><thead><tr><th>{x.active}</th><th>{x.player}</th><th>{x.value}</th><th>{x.price}</th><th>{x.priceDisc}</th><th title={x.lv30Hint}>{x.lv30}</th><th title={x.qtyHint}>{x.qty}</th><th>{x.bought}{h.watch.some(w => w.bought) ? <> <button className="link-btn" onClick={e => { e.stopPropagation(); if (!window.confirm(x.resetAllAsk)) return; run(async () => { for (const w of h.watch.filter(v => v.bought)) await api.hunter.update(w.playerId, { resetBought: true }); }); }}>{x.resetAll}</button></> : null}</th><th></th></tr></thead>
-      <tbody>{shownWatch.map(w => { const p = live.get(w.playerId); const pr = priceOf(w.playerId); return <tr key={w.playerId} className={w.enabled === false ? 'muted-row' : ''}>
+    <div className="panel table-panel">{h.watch.length ? <SortTable><thead><tr><th>{x.active}</th><th>{x.player}</th><th>{x.value}</th><th>{x.price}</th><th>{x.priceDisc}</th><th title={x.lv30Hint}>{x.lv30}</th><th title={x.mineHint}>{x.mine}</th><th title={x.qtyHint}>{x.qty}</th><th>{x.bought}{h.watch.some(w => w.bought) ? <> <button className="link-btn" onClick={e => { e.stopPropagation(); if (!window.confirm(x.resetAllAsk)) return; run(async () => { for (const w of h.watch.filter(v => v.bought)) await api.hunter.update(w.playerId, { resetBought: true }); }); }}>{x.resetAll}</button></> : null}</th><th></th></tr></thead>
+      <tbody>{shownWatch.map(w => { const p = live.get(w.playerId); const pr = priceOf(w.playerId); const m = mine(w); return <Fragment key={w.playerId}><tr className={w.enabled === false ? 'muted-row' : ''}>
         <td><input type="checkbox" checked={w.enabled !== false} onChange={e => run(() => api.hunter.update(w.playerId, { enabled: e.target.checked }))} /></td>
         <td><b>{w.name}</b><InjuryMark name={w.name} /> <span className="muted-text">{p?.team || w.team} · {p?.position || w.position}</span> <RatingBadge grade={p?.rating || w.rating} mini /></td>
         <td className="num">{num(p?.value)}</td>
         <td>{pr.fireNoDisc ? <span className="muted-text">{x.fired}</span> : fmtPrice(pr.price, pr.currency) || <span className="warn-text">{x.noPrice}</span>} <button className="link-btn" title={x.editPrice} onClick={() => openEdit(w)}>✎</button></td>
         <td>{fmtPrice(pr.discPrice, pr.discCurrency || pr.currency) || '—'} <button className="link-btn" title={x.editPrice} onClick={() => openEdit(w)}>✎</button></td>
         <td title={x.lv30Hint}><input type="checkbox" checked={Boolean(w.lv30)} onChange={e => run(() => api.hunter.update(w.playerId, { lv30: e.target.checked }))} /></td>
+        <td className="num">{m ? <button type="button" className="link-btn hunter-mine" title={`${splitOf(m)}\n${fill(x.mineOnSale, { n: m.listed })} · ${fill(x.mineStock, { n: m.stock })}`} onClick={() => setMineOpen(mineOpen === w.playerId ? null : w.playerId)}>{m.total}</button> : <span className="muted-text" title={x.mineNone}>0</span>}</td>
         <td><input className="eq-small" type="number" min="1" placeholder="∞" defaultValue={w.qty ?? ''} onBlur={e => { const v = e.target.value; if (String(v) !== String(w.qty ?? '')) run(() => api.hunter.update(w.playerId, { qty: v })); }} /></td>
         <td className="num">{w.bought || 0}{w.secretBought ? <span className="muted-text" title={x.secretHint}> ({x.secretN.replace('{n}', w.secretBought)})</span> : null}{w.bought ? <> <button className="link-btn" onClick={() => run(() => api.hunter.update(w.playerId, { resetBought: true }))}>{x.resetBought}</button></> : null}</td>
         <td className="actions"><button className="btn ghost small" onClick={() => run(() => api.hunter.remove([w.playerId]))}>{x.remove}</button></td>
-      </tr>; })}</tbody></SortTable> : <div className="empty">{x.empty}</div>}{h.watch.length > 0 && !shownWatch.length && <div className="empty">{x.listNoMatch}</div>}</div>
+      </tr>{mineOpen === w.playerId && m && <tr className="hunter-mine-row"><td colSpan={10}><b>{w.name}</b> · {x.mine}: {splitOf(m)} <span className="muted-text">({fill(x.mineOnSale, { n: m.listed })} · {fill(x.mineStock, { n: m.stock })})</span></td></tr>}</Fragment>; })}</tbody></SortTable> : <div className="empty">{x.empty}</div>}{h.watch.length > 0 && !shownWatch.length && <div className="empty">{x.listNoMatch}</div>}</div>
 
     <WaitTable x={x} rows={h.waiting || []} opened={h.opened || []} onClear={() => run(() => api.hunter.clearWaiting())} />
 

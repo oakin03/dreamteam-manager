@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { filOf } from '../i18n-fil';
 import SortTable from './SortTable';
-import { useGroupedRows } from './AccountGroups';
+import { useGroupedRows, RolePick } from './AccountGroups';
 import Big3AutoTab from './Big3AutoTab';
 import AllianceTab from './AllianceTab';
 
@@ -30,7 +30,7 @@ const TEXT = {
       change: '{name} seçilecek. Koçu değiştirmek 1 Change Coach Card harcar ve eğitimdeki stratejileri 4000 XP\'ye düşürür. Elinde {n} kart var. Devam edilsin mi?',
       tactics: 'Bu hesabın taktikleri', tOffense: 'Hücum taktikleri', tDefense: 'Savunma taktikleri', tName: 'Taktik', tLevel: 'Seviye', tXp: 'XP', tBoost: 'Uyum bonusu', tBeats: 'Yener', tLoses: 'Yenilir', tActive: 'Aktif', tNotLearned: 'öğrenilmedi',
       noTactics: 'Taktik ayrıntıları için "Durumu oku" (uygulama yeniden başlatıldıktan sonra).',
-      how: ['Antrenman 3 saat sürer, 1 Strategy Master Card harcar ve koçun iki stratejisine +20 XP verir.', 'XP yalnızca SUPERFINE (4000 XP) ve üstü stratejilere yazılır; MASTER (6000) en üst seviye. Eğitilecek strateji yoksa kart harcanmaz.', 'Günde 2 ücretsiz hak var; sonrakiler bilet ister, uygulama onları hiç kullanmaz.', 'Koç yalnızca "Koçları incele" içindeki "Bu koçu seç" düğmesiyle ve onayınla seçilir.'],
+      how: ['Antrenman 3 saat sürer, 1 Strategy Master Card harcar ve koçun iki stratejisine +20 XP verir.', 'Oyun antrenmanı yalnızca koçun İKİ stratejisi de SUPERFINE (4000 XP) ve üstündeyken başlatır; biri altındaysa uygulama denemez, kart harcanmaz (o strateji maçlarla 4000 XP\'ye ulaşınca başlar). MASTER (6000) en üst seviye.', 'Günde 2 ücretsiz hak var; sonrakiler bilet ister, uygulama onları hiç kullanmaz.', 'Koç yalnızca "Koçları incele" içindeki "Bu koçu seç" düğmesiyle ve onayınla seçilir.'],
       results: { started: 'Antrenman başladı', training: 'Antrenman sürüyor', noCoach: 'Önce koç seç', nothing: 'Eğitilecek strateji yok (SUPERFINE gerekir)', noCard: 'Master kart yok', noFree: 'Bugünkü ücretsiz haklar bitti' }
     },
     big3: {
@@ -64,7 +64,7 @@ const TEXT = {
       change: '{name} will be chosen. Changing the coach uses 1 Change Coach Card and drops the strategies in training back to 4000 XP. You have {n} card(s). Continue?',
       tactics: 'Tactics of this account', tOffense: 'Offense tactics', tDefense: 'Defense tactics', tName: 'Tactic', tLevel: 'Level', tXp: 'XP', tBoost: 'Match bonus', tBeats: 'Beats', tLoses: 'Loses to', tActive: 'Active', tNotLearned: 'not learned',
       noTactics: 'For the tactic details use "Read status" (after the app is restarted).',
-      how: ['A training takes 3 hours, uses 1 Strategy Master Card and gives +20 XP to both strategies of the coach.', 'XP only goes to strategies at SUPERFINE (4000 XP) or above; MASTER (6000) is the top. With nothing to train no card is used.', 'There are 2 free attempts a day; the next ones cost tickets and the app never uses them.', 'A coach is only chosen with the "Choose this coach" button in "Inspect coaches", after you confirm.'],
+      how: ['A training takes 3 hours, uses 1 Strategy Master Card and gives +20 XP to both strategies of the coach.', 'The game starts a training only when BOTH strategies of the coach are SUPERFINE (4000 XP) or above; with one below, the app does not try and no card is used (it starts once that strategy reaches 4000 XP from matches). MASTER (6000) is the top.', 'There are 2 free attempts a day; the next ones cost tickets and the app never uses them.', 'A coach is only chosen with the "Choose this coach" button in "Inspect coaches", after you confirm.'],
       results: { started: 'Training started', training: 'Training in progress', noCoach: 'Choose a coach first', nothing: 'No strategy to train (SUPERFINE needed)', noCard: 'No Master Card', noFree: "Today's free attempts are used" }
     },
     big3: {
@@ -307,6 +307,7 @@ export default function OfficePage({ state, t, toast }) {
         <th className="select-col" title={x.tactics.autoTitle}>{x.autoShort}</th><th>{x.account}</th><th>{x.tactics.offense}</th><th>{x.tactics.defense}</th><th /></tr></thead>
         <tbody>{grp(accounts, tacticRow, tacticGroupRow)}</tbody></SortTable></div>
     </>}
+    {tab === 'coach' && <div className="panel role-pick-bar"><RolePick accounts={accounts} onSet={setCoachAuto} /></div>}
     {tab === 'coach' && <div className="panel table-panel dp-table"><SortTable><thead><tr><th className="select-col" title={x.autoHint}>{x.autoShort}</th><th>{x.account}</th><th>{x.coach.coach}</th><th>{x.coach.offense}</th><th>{x.coach.defense}</th><th>{x.coach.cards}</th><th>{x.coach.today}</th><th>{x.coach.training}</th><th /></tr></thead>
       <tbody>{grp(accounts, coachRow, groupRow(9, id => coachAuto.includes(id), setCoachGroup))}</tbody></SortTable></div>}
     {tab === 'big3' && <>

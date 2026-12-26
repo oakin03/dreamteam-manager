@@ -588,7 +588,7 @@ class CardsService {
     const account = this._accountById(accountId);
     const { teams, inventory, rosters } = await this._fetchAll(account, signal, () => {});
     return buildCardPlayers(teams, inventory, rosters).filter(p => !p.noTeam && p.playerId)
-      .map(p => ({ id: p.playerId, name: p.name, stars: p.stars, team: p.team }));
+      .map(p => ({ id: p.playerId, name: p.name, stars: p.stars, team: p.team, cards: p.cards || {}, x: Boolean(p.x) }));
   }
 
   async refresh() {

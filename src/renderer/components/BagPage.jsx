@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import SortTable from './SortTable';
 import { filOf } from '../i18n-fil';
-import { useGroupedRows } from './AccountGroups';
+import { useGroupedRows, RolePick } from './AccountGroups';
 import { Drafted, DRAFT_TEXT } from './DraftPage';
 import LaborTab from './BagLabor';
 import InjuryTab from './BagInjury';
@@ -166,7 +166,7 @@ function XpTab({ state, t, toast, x, b }) {
 
   return <>
     <div className="panel pg-bar">
-      <button className="chip" onClick={() => setSel(allOn ? new Set() : new Set(accounts.map(a => a.id)))}>{allOn ? x.clear : x.selectAll}</button>
+      <button className="chip" onClick={() => setSel(allOn ? new Set() : new Set(accounts.map(a => a.id)))}>{allOn ? x.clear : x.selectAll}</button><RolePick accounts={accounts} onSet={ids => setSel(new Set(ids))} />
       <span className="sp" />
       <button className="btn primary" disabled={!picked.length} onClick={() => run(picked)}>{fill(x.useSel, { n: picked.length })}</button>
     </div>
@@ -245,7 +245,7 @@ function CardsTab({ state, t, toast, x, b }) {
       <div className="modal-actions"><button className="btn ghost" onClick={() => setAsk(null)}>{x.cancel}</button><button className="btn primary" autoFocus onClick={() => go(ask)}>{x.yes}</button></div>
     </div></div>}
     <div className="panel pg-bar bag-cards-bar">
-      <button className="chip" onClick={() => setSel(allOn ? new Set() : new Set(accounts.map(a => a.id)))}>{allOn ? x.clear : x.selectAll}</button>
+      <button className="chip" onClick={() => setSel(allOn ? new Set() : new Set(accounts.map(a => a.id)))}>{allOn ? x.clear : x.selectAll}</button><RolePick accounts={accounts} onSet={ids => setSel(new Set(ids))} />
       <span className="muted-text">{x.kinds}:</span>
       {kinds.length ? kinds.map(k => <label key={k.id} className="check-row"><input type="checkbox" checked={!off.has(k.id)} onChange={() => setOff(s => { const n = new Set(s); n.has(k.id) ? n.delete(k.id) : n.add(k.id); return n; })} />{k.name}</label>) : <span className="muted-text">{x.noCards}</span>}
       <label className="check-row" title={x.perAccHint}>{x.perAcc} <input className="eq-small" type="number" min="1" placeholder={x.all} value={max} onChange={e => setMax(e.target.value)} /></label>
@@ -327,7 +327,7 @@ function FundsTab({ state, t, toast, x, b, mode = 'funds' }) {
       <div className="modal-actions"><button className="btn ghost" onClick={() => setAsk(null)}>{x.cancel}</button><button className="btn primary" autoFocus onClick={() => go(ask)}>{gifts ? x.giftsYes : x.fundsYes}</button></div>
     </div></div>}
     <div className="panel pg-bar bag-cards-bar">
-      <button className="chip" onClick={() => setSel(allOn ? new Set() : new Set(accounts.map(a => a.id)))}>{allOn ? x.clear : x.selectAll}</button>
+      <button className="chip" onClick={() => setSel(allOn ? new Set() : new Set(accounts.map(a => a.id)))}>{allOn ? x.clear : x.selectAll}</button><RolePick accounts={accounts} onSet={ids => setSel(new Set(ids))} />
       <span className="muted-text">{x.kinds}:</span>
       {kinds.length ? kinds.map(k => <label key={k.id} className="check-row" title={inside[k.id] ? `${x.inside}: ${inside[k.id]}` : undefined}><input type="checkbox" checked={!off.has(k.id)} onChange={() => setOff(s => { const n = new Set(s); n.has(k.id) ? n.delete(k.id) : n.add(k.id); return n; })} />{k.name}</label>) : <span className="muted-text">{gifts ? x.noGifts : x.noFunds}</span>}
       <label className="check-row" title={x.perAccHint}>{x.perAcc} <input className="eq-small" type="number" min="1" placeholder={x.all} value={max} onChange={e => setMax(e.target.value)} /></label>

@@ -45,7 +45,7 @@ import { BulkRole, bulkRoleText, roleDefs, roleOf, RolePill, RoleSelect, RoleMan
 import { SignupModal, SignupProgress, SIGNUP_TEXT } from './components/SignupPanel'; // @strip(basic)
 import MarketCountTab from './components/MarketCountTab'; // @strip(match)
 import { CustomerPickButton } from './components/CustomerPick'; // @strip(pro,basic,match)
-import { GroupedPicks, useGroupedRows, sumOf, groupAccounts, setAccountOrder, byAccountOrder, useAccountDrag } from './components/AccountGroups';
+import { GroupedPicks, useGroupedRows, sumOf, groupAccounts, setAccountOrder, byAccountOrder, useAccountDrag, setRoleSource, RolePick } from './components/AccountGroups';
 import { MultiPick } from './components/MultiPick'; // @strip(match)
 import { Icon, Modal, StarValue, RoleBadge, MultiSelectFilter, filterPasses, progressText, ProgressValue, fmtNumber, fmtTime, starText, roleStyle, ROLE_COLOR_PALETTE, GRADE_ORDER, gradeRank } from './components/ui';
 import CardsBook from './components/CardsBook';
@@ -626,7 +626,7 @@ const MSG = {
     "of.coachClaimed":"Koç antrenmanı alındı · {coach}",
     "of.coachStarted":"Koç antrenmanı başladı · {coach} · 3 saat",
     "of.noCoach":"Henüz koç seçilmedi",
-    "of.coachNothing":"{coach}: eğitilecek strateji yok (SUPERFINE gerekir, MASTER en üst)",
+    "of.coachNothing":"{coach}: antrenman yok (iki strateji de SUPERFINE olmalı, MASTER en üst)",
     "of.noCard":"Strategy Master Card kalmadı",
     "of.tacticOffNext":"Hücum taktiği {from} doldu → {to}",
     "of.tacticDefNext":"Savunma taktiği {from} doldu → {to}",
@@ -822,7 +822,7 @@ const MSG = {
     "pvp.resultCut":"PVP sonucu · yarıda kesildi ({reason}) · {played} maç oynandı · {left} hak kaldı",
     "pvp.summary":"PVP sonucu · {done}/{total} hesap tamamladı · toplam {played} maç",
     "pair.plan":"Kendi hesaplarla eşleşme · {mains} asıl hesap · {partners} olası rakip",
-    "pair.summary":"Kendi hesaplarla eşleşme · {ours} maç kendi hesabımıza karşı · {other} maç başkasına karşı · {none} kez buluşamadı",
+    "pair.summary":"Kendi hesaplarla eşleşme · {ours} maç kendi hesabımıza karşı · {other} maç başkasına karşı · {none} kez buluşamadı · {skipped} maç eşsiz (boşta eş yoktu ya da sıra uzundu)",
     "pair.partnerTaken":"Rakip hesap başka biriyle eşleşti",
     "lm.start":"Hesaba taşıma başladı · {n} oyuncu → {target}",
     "lm.done":"Hesaba taşıma bitti · {moved}/{total} oyuncu {target} hesabına taşındı{failed}",
@@ -1617,7 +1617,7 @@ const MSG = {
     "of.coachClaimed":"Coach training claimed · {coach}",
     "of.coachStarted":"Coach training started · {coach} · 3 h",
     "of.noCoach":"No coach chosen yet",
-    "of.coachNothing":"{coach}: no strategy to train (SUPERFINE needed, MASTER is the top)",
+    "of.coachNothing":"{coach}: no training (both strategies need SUPERFINE, MASTER is the top)",
     "of.noCard":"No Strategy Master Card left",
     "of.tacticOffNext":"Offense tactic {from} is at max → {to}",
     "of.tacticDefNext":"Defense tactic {from} is at max → {to}",
@@ -1813,7 +1813,7 @@ const MSG = {
     "pvp.resultCut":"PVP result · interrupted ({reason}) · {played} match(es) played · {left} attempt(s) left",
     "pvp.summary":"PVP result · {done}/{total} account(s) completed · {played} match(es) in total",
     "pair.plan":"Own-account pairing · {mains} main account(s) · {partners} possible partner(s)",
-    "pair.summary":"Own-account pairing · {ours} match(es) against our own accounts · {other} against others · {none} not met",
+    "pair.summary":"Own-account pairing · {ours} match(es) against our own accounts · {other} against others · {none} not met · {skipped} without a partner (none free or the line too long)",
     "pair.partnerTaken":"The partner was paired with someone else",
     "lm.start":"Listing move started · {n} player(s) → {target}",
     "lm.done":"Listing move finished · {moved}/{total} moved to {target}{failed}",
@@ -2649,7 +2649,7 @@ function Market({ state, t, refresh, toast }) {
 
     {tab==='listings'&&<>
       {report&&!busy&&<div className={`panel market-report ${report.removedNotListed?'danger':''}`}><b>{t.marketRelistReport}</b><span className="pill ok"><i/>{report.listed} {t.marketRelistListed}</span>{report.owned>0&&<span className="pill bad"><i/>{report.owned} {t.marketRelistOwned}</span>}{report.failed>0&&<span className="pill bad"><i/>{report.failed} {t.marketRelistFailed}</span>}{report.removedNotListed>0&&<span className="pill bad"><i/>{report.removedNotListed} {t.marketRelistRemovedNotListed}</span>}{report.stopped>0&&<span className="pill muted"><i/>{report.stopped} {t.tradeStopped}</span>}</div>}
-      <div className="cp-bar"><CustomerPickButton lang={t.lang} settings={state.settings} disabled={busy||!relistRows.length} toast={toast} onPick={ids=>setEdits(prev=>{const next={};for(const [k,v] of Object.entries(prev))next[k]={...v,selected:false};for(const id of ids){const row=relist.rows[id];if(row)next[id]={price:row.price,currency:row.currency,...prev[id],selected:true}}return next})}/></div>{/* @strip(pro,basic,match) */}
+      <div className="cp-bar"><CustomerPickButton lang={t.lang} settings={state.settings} accounts={state.accounts} disabled={busy||!relistRows.length} toast={toast} onPick={ids=>setEdits(prev=>{const next={};for(const [k,v] of Object.entries(prev))next[k]={...v,selected:false};for(const id of ids){const row=relist.rows[id];if(row)next[id]={price:row.price,currency:row.currency,...prev[id],selected:true}}return next})}/></div>{/* @strip(pro,basic,match) */}
       <BulkPrice t={t} chosen={chosen} edits={edits} edit={edit} busy={busy}/>
       <ListingMove t={t} state={state} chosen={chosen} busy={busy} toast={toast} onDone={()=>setEdits({})}/>
       <ListingTable t={t} playerIndex={playerIndex} title={t.marketListedTitle} rows={listed} edits={edits} edit={edit} busy={busy} actionable/>
@@ -2855,6 +2855,7 @@ function TournamentRegister({ state, t, refresh, toast, tabs }) {
   return <div className="page"><div className="page-title"><div><h1>{t.tournament}</h1><span className="subtitle">{t.tournamentSubtitle}</span></div><div className="toolbar"><button className="btn ghost" onClick={reload}><Icon name="refresh"/> {t.tournamentReload}</button><button className="btn primary" disabled={running||!valid.length} onClick={start}><Icon name="play"/> {t.tournamentStart} ({valid.length})</button><button className="btn danger-soft" disabled={!running} onClick={stop}><Icon name="stop"/> {t.stop}</button></div></div>
     {tabs}<div className="trade-status"><span className={`pill ${running?'ok':rt.status==='error'?'bad':rt.status==='stopped'?'warn':'muted'}`}><i/>{running?t.tradeRunning:rt.status==='done'?t.completed:rt.status==='error'?t.tradeFailed:rt.status==='stopped'?t.tradeStopped:t.idle}</span>{rt.message&&<span className="trade-message">{rt.step?msgText(t,`trun.${rt.step}`,rt.stepParams,rt.message):rt.message}</span>}</div>
     {!running&&<TournamentReport report={tn.lastReport} t={t}/>}
+    <div className="panel role-pick-bar"><RolePick accounts={state.accounts} onSet={setSelectedIds} disabled={running}/></div>
     <div className="panel table-panel"><SortTable><thead><tr><th className="select-col"><input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={running} aria-label={t.selectAll}/></th><th>{t.account}</th><th>{t.level}</th><th>{t.status}</th><th>{t.tournamentDetail}</th><th>{t.tournamentJoined}</th></tr></thead><tbody>{tnGroupRows(state.accounts,a=>{const s=accStates[a.id];const level=s?.level??profile.accounts?.[a.id]?.level;return <tr key={a.id}><td className="select-col"><input type="checkbox" checked={valid.includes(a.id)} disabled={running} onChange={()=>toggle(a.id)} aria-label={a.name}/></td><td><b>{a.name}</b>{profile.mainAccountId===a.id&&<span className="main-dot">{t.mainBadge}</span>}</td><td>{level??'—'}</td><td>{s?<span className={`pill ${TOURNAMENT_TONE[s.status]||'muted'}`}><i/>{statusLabel(s.status)}</span>:'—'}</td>{(()=>{const text=s?(s.step?msgText(t,`tstep.${s.step}`,s.stepParams,s.message):s.message):'—';return <td className="tournament-detail" title={text}>{text}</td>})()}<td>{(s?.joined||[]).map(j=><span key={j.id} className="chip tournament-chip">{j.name}</span>)}</td></tr>},(g,{open,toggle})=>{const gi=g.accounts.map(a=>a.id);const on=gi.filter(id=>valid.includes(id)).length;return <tr key={g.key} className="grp-row"><td className="select-col"><input type="checkbox" disabled={running} checked={on===gi.length} ref={el=>{if(el)el.indeterminate=on>0&&on<gi.length}} onChange={()=>setSelectedIds(ids=>on===gi.length?ids.filter(id=>!gi.includes(id)):[...new Set([...ids,...gi])])} aria-label={g.label}/></td><td className="grp-name" onClick={toggle}><i className="grp-arrow">{open?'▾':'▸'}</i><b>{g.label}</b> <small className="muted-text">{on}/{gi.length}</small></td><td colSpan={4} onClick={toggle}/></tr>})}</tbody></SortTable></div>
     <h3 className="section-title">{t.tournamentList} <small>{tn.eventsAt?new Date(tn.eventsAt).toLocaleTimeString():''}</small></h3>
     <div className="panel table-panel"><SortTable><thead><tr><th>{t.name}</th><th>{t.level}</th><th>{t.status}</th><th>{t.tournamentPlayers}</th><th>{t.tournamentStarts}</th><th>{t.tournamentOurAccounts}</th></tr></thead><tbody>{events.map(e=>{const [label,tone]=eventState(e);return <tr key={e.id}><td><b>{e.name}</b></td><td>{e.minLevel}-{e.maxLevel}</td><td><span className={`pill ${tone}`}><i/>{label}</span></td><td>{e.count}/{e.maxPlayers}</td><td>{fmtTrTime(e.startsAt,LOCALE[t.lang])}</td><td>{(e.accountIds||[]).map(id=><span key={id} className="chip tournament-chip">{accountName(id)}</span>)}</td></tr>})}</tbody></SortTable>{!events.length&&<div className="empty">—</div>}</div>
@@ -3067,7 +3068,7 @@ return()=>{active=false;off?.();offHotkey?.();clearTimeout(heldTimer);document.r
   // Auto Buy found a listing no account could buy (user 2026-12-13): a window and a sound
   useEffect(()=>{const list=state.buy?.missed||[];const ids=new Set(list.map(m=>`${m.id}|${m.at}`));if(abSeen.current===null){abSeen.current=ids;return}const fresh=list.filter(m=>!abSeen.current.has(`${m.id}|${m.at}`));abSeen.current=ids;if(!fresh.length)return;alertSound();setAbMissed(prev=>[...fresh,...(prev||[]).filter(p=>!fresh.some(f=>f.id===p.id))].slice(0,30));},[state.buy?.missed]);
   const sysLocale=String(state.systemLocale||'').toLowerCase();
-  const lang=['tr','en','fil'].includes(state.settings.language)?state.settings.language:sysLocale.startsWith('tr')?'tr':/^(fil|tl)/.test(sysLocale)?'fil':'en'; const t=TEXT[lang]; setInjuryData(state.injuries,lang);
+  const lang=['tr','en','fil'].includes(state.settings.language)?state.settings.language:sysLocale.startsWith('tr')?'tr':/^(fil|tl)/.test(sysLocale)?'fil':'en'; const t=TEXT[lang]; setInjuryData(state.injuries,lang); const quickRoleDefs=React.useMemo(()=>roleDefs(state.settings),[state.settings?.accountRoleDefs]); setRoleSource({accounts:state.accounts,defs:quickRoleDefs,profile:state.accountProfile,roleOf,lang});
   const theme=state.settings.theme==='light'?'light':'dark';
   if(document.documentElement.dataset.theme!==theme){document.documentElement.dataset.theme=theme;try{localStorage.setItem('dtm-theme',theme)}catch{}}
   hotkeyStatus.current=state.autoTrade?.runtime?.status;

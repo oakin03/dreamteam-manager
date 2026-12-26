@@ -72,3 +72,22 @@ test('per-player salary floor: that salary and above are picked (also under the 
   assert.deepEqual(r.players[0].items.map(i => i.salary), [1500, 1400]);
   assert.equal(r.players[0].floor, 1400);
 });
+
+test('auto-fill: cards to a target star, usable listings and the clamp', () => {
+  const { cardsToStar, availableFor, starFill, orderFromCounts } = require('../src/main/services/customer-pick.cjs');
+  // 0★ → 2★ needs one L2 card = 4 L1; a 1★ player's used card counts for nothing
+  assert.equal(cardsToStar({ stars: 0, cards: {} }, 2), 4);
+  assert.equal(cardsToStar({ stars: 1, cards: { 1: 1 } }, 2), 3);
+  assert.equal(cardsToStar({ stars: 2, cards: { 1: 2, 2: 1 } }, 3), 16 - 6);
+  assert.equal(cardsToStar({ stars: 2, cards: { 3: 1 } }, 3), 0); // a card of the target level is held
+  assert.equal(cardsToStar({ stars: 4, cards: {} }, 3), 0);
+  assert.equal(cardsToStar({ stars: 0, cards: {} }, 1), 1);
+  // usable = what the pick could take: no BASE, no customer account, nothing under the floor
+  const rows = [row('Jayson Tatum', 's1', 1900), row('Jayson Tatum', 's2', 1500), row('Jayson Tatum', 'cu', 2000), row('Jayson Tatum', 's1', 900, { base: 1000 }), row('Jayson Tatum', 's1', 1200)];
+  const avail = availableFor({ names: ['Jayson Tatum', 'Nobody Here'], rows, players, isCustomer: id => id === 'cu', minPct: 70 });
+  assert.deepEqual(avail, { 'Jayson Tatum': 2, 'Nobody Here': 0 }); // 1200 < 70 % of 2000, 900 is BASE
+  assert.equal(availableFor({ names: ['Jayson Tatum'], rows, players, isCustomer: id => id === 'cu', minPct: 70, minSalary: { 'Jayson Tatum': 1100 } })['Jayson Tatum'], 3);
+  // Doldur: the star need, never more than the market gives
+  assert.deepEqual(starFill({ players: [{ name: 'Jayson Tatum', stars: 0, cards: {} }, { name: 'Nobody Here', stars: 0, cards: {} }], target: 2, avail }), { 'Jayson Tatum': 2, 'Nobody Here': 0 });
+  assert.deepEqual(orderFromCounts({ 'Jayson Tatum': 9, 'Nobody Here': 3, X: 0 }, avail), [{ name: 'Jayson Tatum', left: 2 }]);
+});

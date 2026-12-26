@@ -20,6 +20,41 @@ export const orderOf = r => ORDER.byId.get(r?.accountId) ?? ORDER.byId.get(r?.id
 // stable: rows of one account keep their own order
 export const byAccountOrder = list => (list || []).map((r, i) => [r, i]).sort((a, b) => (orderOf(a[0]) - orderOf(b[0])) || (a[1] - b[1])).map(x => x[0]);
 
+// Account roles for the quick picks (user 2026-12-26: every account choice can also pick by role,
+// e.g. "only the Alliance accounts" or "every account but the Alliance ones"). App sets the source
+// on every render; it is worked out again only when the accounts, the roles or the profile change.
+let ROLES = { key: null, byId: new Map(), defs: [], lang: 'tr' };
+export function setRoleSource({ accounts, defs, profile, roleOf, lang }) {
+  const l = lang === 'en' || lang === 'fil' ? lang : 'tr';
+  if (ROLES.key && ROLES.key[0] === accounts && ROLES.key[1] === defs && ROLES.key[2] === profile) { ROLES.lang = l; return; }
+  const byId = new Map();
+  for (const a of accounts || []) byId.set(a.id, roleOf(a, profile, defs || []));
+  ROLES = { key: [accounts, defs, profile], byId, defs: (defs || []).map(d => ({ id: d.id, name: d.name, color: d.color })), lang: l };
+}
+export const roleIdOf = id => ROLES.byId.get(id) || null;
+const ROLE_PICK_TEXT = {
+  tr: { role: 'Rol', only: 'Sadece bu rol', except: 'Bu rol hariç', onlyTitle: 'Seçimi bu roldeki hesaplar yapar', exceptTitle: 'Seçimi bu rol dışındaki bütün hesaplar yapar' },
+  en: { role: 'Role', only: 'Only this role', except: 'All but this role', onlyTitle: 'The selection becomes the accounts in this role', exceptTitle: 'The selection becomes every account outside this role' },
+  fil: { role: 'Role', only: 'Ito lang na role', except: 'Lahat maliban sa role na ito', onlyTitle: 'Ang pipiliin ay ang mga account sa role na ito', exceptTitle: 'Ang pipiliin ay lahat ng account sa labas ng role na ito' }
+};
+// A role menu and two buttons: the selection becomes the accounts of that role, or every account
+// but them. `accounts` = the accounts this choice can take (only those are ever picked).
+export function RolePick({ accounts, onSet, disabled = false }) {
+  const x = ROLE_PICK_TEXT[ROLES.lang] || ROLE_PICK_TEXT.tr;
+  const counts = new Map();
+  for (const a of accounts || []) { const r = roleIdOf(a.id); if (r) counts.set(r, (counts.get(r) || 0) + 1); }
+  const roles = ROLES.defs.filter(d => counts.has(d.id));
+  const [pick, setPick] = useState('');
+  const role = roles.some(d => d.id === pick) ? pick : (roles[0]?.id || '');
+  if (!roles.length) return null;
+  const go = only => onSet((accounts || []).filter(a => (roleIdOf(a.id) === role) === only).map(a => a.id));
+  return <span className="role-pick">
+    <select value={role} disabled={disabled} onChange={e => setPick(e.target.value)} aria-label={x.role}>{roles.map(d => <option key={d.id} value={d.id}>{d.name} ({counts.get(d.id)})</option>)}</select>
+    <button type="button" className="chip" disabled={disabled} title={x.onlyTitle} onClick={() => go(true)}>{x.only}</button>
+    <button type="button" className="chip" disabled={disabled} title={x.exceptTitle} onClick={() => go(false)}>{x.except}</button>
+  </span>;
+}
+
 // [{ key, label, accounts:[...] } | { key, account }] in the order the accounts come in
 // (a group sits where its first account is).
 export function groupAccounts(accounts) {
@@ -49,9 +84,9 @@ function useOpenGroups(storeKey) {
 // Pick lists (chips / buttons): `render(account)` draws one account as before; a group is a
 // chip with a tri-state box (all of the group on / off) and an arrow that opens it.
 // `multi = false` (one account at a time, e.g. Social): the group has no box.
-export function GroupedPicks({ accounts, selected = [], onSet, render, storeKey = 'picks', disabled = false, isPickable = () => true, multi = true }) {
+export function GroupedPicks({ accounts, selected = [], onSet, render, storeKey = 'picks', disabled = false, isPickable = () => true, multi = true, roles = true }) {
   const [open, toggleOpen] = useOpenGroups(storeKey);
-  return <>{groupAccounts(byAccountOrder(accounts)).map(item => {
+  return <>{multi && roles && <RolePick accounts={(accounts || []).filter(isPickable)} onSet={onSet} disabled={disabled} />}{groupAccounts(byAccountOrder(accounts)).map(item => {
     if (item.account) return <Fragment key={item.key}>{render(item.account)}</Fragment>;
     const pickable = item.accounts.filter(isPickable);
     const on = pickable.filter(a => selected.includes(a.id)).length;

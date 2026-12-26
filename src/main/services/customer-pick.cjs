@@ -54,27 +54,75 @@ function findPlayer(name, players) {
 
 const order = (a, b) => (b.salary - a.salary) || ((a.status === 'EXPIRED' ? 0 : 1) - (b.status === 'EXPIRED' ? 0 : 1));
 
+// the player's salary floor: its own (user's per-player floor) or minPct % of its current value
+const floorsOf = minSalary => new Map(Object.entries(minSalary || {}).filter(([, v]) => Number(v) > 0).map(([k, v]) => [norm(k), Number(v)]));
+function floorFor(name, player, floors, minPct) {
+  const own = floors.get(norm(player?.name || name)) ?? floors.get(norm(name)) ?? null;
+  const value = Number(player?.value) || null;
+  return { own, value, floor: own != null ? own : value ? (minPct / 100) * value : 0 };
+}
+// a listing the pick may take for this player: not BASE, not a customer account, salary at the floor or above
+const usable = (r, key, floor, isCustomer) => norm(r.name) === key && RETRY.has(r.state || 'ready') && !isBase(r) && !isCustomer(r.accountId) && !(r.salary != null && r.salary < floor);
+
+// "Pazarımda" for the auto-fill table (user 2026-12-26): per name, how many of our listings the pick
+// could take (the same rules as pickForCustomer: no BASE, no customer account, nothing under the floor)
+function availableFor({ names, rows, players, isCustomer = () => false, minPct = 85, minSalary = {} }) {
+  const floors = floorsOf(minSalary);
+  const out = {};
+  for (const name of names || []) {
+    const player = findPlayer(name, players);
+    const key = norm(player?.name || name);
+    const { floor } = floorFor(name, player, floors, minPct);
+    out[name] = (rows || []).filter(r => usable(r, key, floor, isCustomer)).length;
+  }
+  return out;
+}
+
+// Star cards in L1 cards (L1 = 1, L2 = 4, L3 = 16 …; 4 cards of a player make its next level card).
+// Cards a player still needs to reach `target` stars: one card of the target level is activated, so
+// the cards held below that level count toward it, the card already used for the current stars does
+// not (cards-service rules). Already there, or a card of that level or higher held → 0. Synthesis
+// can fail from 2★ up; that is not counted (the user can raise a number by hand).
+const LEVEL_W = l => 4 ** (Math.max(1, Number(l)) - 1);
+function cardsToStar({ stars = 0, cards = {} } = {}, target) {
+  const t = Math.min(5, Math.floor(Number(target)) || 0);
+  if (!(t >= 1) || (Number(stars) || 0) >= t) return 0;
+  const held = Object.entries(cards || {}).map(([l, q]) => [Number(l), Math.max(0, Number(q) || 0)]).filter(([l, q]) => l >= 1 && q > 0);
+  if (held.some(([l]) => l >= t)) return 0;
+  return Math.max(0, LEVEL_W(t) - held.reduce((s, [l, q]) => s + LEVEL_W(l) * q, 0));
+}
+// "Doldur": every scanned player's count for the target star, never more than Pazarımda
+function starFill({ players, target, avail = {} }) {
+  const out = {};
+  for (const p of players || []) out[p.name] = Math.min(cardsToStar(p, target), Math.max(0, Number(avail[p.name]) || 0));
+  return out;
+}
+// the counts as the order of the pick: only > 0, each at most what is usable on the market
+function orderFromCounts(counts, avail = null) {
+  return Object.entries(counts || {}).map(([name, n]) => ({ name, left: Math.max(0, Math.floor(Number(n)) || 0) }))
+    .map(o => (avail && avail[o.name] != null ? { ...o, left: Math.min(o.left, Math.max(0, Number(avail[o.name]) || 0)) } : o))
+    .filter(o => o.left > 0);
+}
+
 // rows: Market › Listings rows ({ ticketId, accountId, name, salary, base, price, currency, status, state })
 // accountName(id), isCustomer(id), isPriority(id), tkOf(id) → number | null
 // players: Players page list ({ id, name, value }); rule: { extra, over } (extra for kalan > over, never Wembanyama)
 function pickForCustomer({ order: list, rows, players, accountName = id => id, isCustomer = () => false, isPriority = () => false, tkOf = () => null, rule = { extra: 12, over: 25 }, minPct = 85, minSalary = {} }) {
   // per-player lowest salary (user 2026-12-25): that salary and above are picked, below never;
   // a player without one keeps the minPct % of value floor
-  const floors = new Map(Object.entries(minSalary || {}).filter(([, v]) => Number(v) > 0).map(([k, v]) => [norm(k), Number(v)]));
+  const floors = floorsOf(minSalary);
   const used = new Set();
   const out = [];
   let totalTk = 0;
   for (const { name, left } of list || []) {
     const player = findPlayer(name, players);
     const key = norm(player?.name || name);
-    const value = Number(player?.value) || null;
+    const { own, value, floor } = floorFor(name, player, floors, minPct);
     if (value) totalTk += left * value;
     const extra = Math.max(0, Math.floor(Number(rule?.extra) || 0));
     const over = Math.floor(Number(rule?.over));
     const need = key !== WEMBY && extra > 0 && left > (Number.isFinite(over) ? over : Infinity) ? left + extra : left;
-    const own = floors.get(key) ?? floors.get(norm(name)) ?? null;
-    const floor = own != null ? own : value ? (minPct / 100) * value : 0;
-    const pool = (rows || []).filter(r => norm(r.name) === key && RETRY.has(r.state || 'ready') && !used.has(r.ticketId) && !isBase(r) && !isCustomer(r.accountId) && !(r.salary != null && r.salary < floor));
+    const pool = (rows || []).filter(r => !used.has(r.ticketId) && usable(r, key, floor, isCustomer));
     // a priority listing under PRIORITY_PCT % of the value goes with the rest (user 2026-12-24)
     const prio = r => (isPriority(r.accountId) && !(own == null && value && r.salary != null && r.salary < (PRIORITY_PCT / 100) * value) ? 1 : 0);
     let picked;
@@ -128,4 +176,4 @@ function fillCounts({ names, rows, players, isCustomer = () => false, target = 8
   return out;
 }
 
-module.exports = { parseOrder, findPlayer, pickForCustomer, fillCounts, norm, WEMBY_SALARY };
+module.exports = { parseOrder, findPlayer, pickForCustomer, fillCounts, norm, WEMBY_SALARY, availableFor, cardsToStar, starFill, orderFromCounts };

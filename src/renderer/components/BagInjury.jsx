@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import SortTable from './SortTable';
 import { filOf } from '../i18n-fil';
 import RatingBadge from './RatingBadge';
-import { useGroupedRows, orderOf } from './AccountGroups';
+import { useGroupedRows, orderOf, RolePick } from './AccountGroups';
 
 // Çanta → Anestezi (user 2026-11-18): the injured players of every roster, Anesthesia on the ticked
 // ones (every account at once), the bench swap, and the automatic fixes of the injury guard.
@@ -222,7 +222,7 @@ export default function InjuryTab({ state, t, toast }) {
     {picker && <div className="modal-backdrop" onClick={() => setPicker(null)}><div className="modal" style={{ maxWidth: 460 }} onClick={e => e.stopPropagation()}>
       <h3>{x.pickTitle}</h3>
       <input className="ab-list-search" placeholder={x.search} value={pq} onChange={e => setPq(e.target.value)} />
-      <div className="toolbar"><button className="chip" onClick={() => setPicker(new Set(accounts.map(a => a.id)))}>{x.selectAll}</button><button className="chip" onClick={() => setPicker(new Set())}>{x.none}</button></div>
+      <div className="toolbar"><button className="chip" onClick={() => setPicker(new Set(accounts.map(a => a.id)))}>{x.selectAll}</button><button className="chip" onClick={() => setPicker(new Set())}>{x.none}</button><RolePick accounts={accounts} onSet={ids => setPicker(new Set(ids))} /></div>
       <div className="check-list" style={{ maxHeight: 320, overflow: 'auto', display: 'grid', gap: 4 }}>{accounts.filter(a => !pq || a.name.toLowerCase().includes(pq.toLowerCase())).map(a => <label key={a.id} className="check-row"><input type="checkbox" checked={picker.has(a.id)} onChange={() => setPicker(s => { const n = new Set(s); n.has(a.id) ? n.delete(a.id) : n.add(a.id); return n; })} />{a.name}{inj.teams?.[a.id] ? <small className="muted-text"> · {inj.teams[a.id].anesthesia || 0}</small> : null}</label>)}</div>
       <div className="modal-actions"><button className="btn ghost" onClick={() => setPicker(null)}>{x.cancel}</button><button className="btn primary" onClick={() => { const ids = [...picker]; set({ autoHeal: ids.length > 0, healAccounts: ids }); setPicker(null); }}>{x.save}</button></div>
     </div></div>}

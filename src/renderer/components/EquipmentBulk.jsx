@@ -32,7 +32,7 @@ const TEXT = {
     rosterHint: 'Bir slotta çantadaki aynı türden ekipmanı seçince takılır, × ile çıkarılır. “Hızlı kuşan” oyundaki Quick Equip ile aynıdır (en iyi ekipmanları takar).',
     planTitle: 'Ortak yetenek planı (toplu)', planHint: 'Her mevki için 1., 2. ve 3. seçenek. Buton seçili hesapların hepsinde aynı anda: önce her oyuncuya mevkisine en uygun konteyneri verir (1. yoksa 2., o da yoksa 3.; aynı seçenekte üst renk önce: 🔴 > 🟣 > 🔵; hiçbiri yoksa herhangi biri). Sonra günlük 2 ücretsiz shuffle\'ı kimsenin kullanmadığı çöp konteynerlerde kullanır ve daha iyisi çıkarsa oyuncudan eskisini söküp yenisini verir. Ücretli shuffle ve bilet asla kullanılmaz.',
     planNote: 'Bütün yetenekler her seviyede çıkabilir; renk (derece) rastgele gelir. Ücretsiz shuffle 🔴 SUPERIOR vermez, en fazla 🟣. Bir konteynerin açık bütün slotları sayılır (40. seviyede biletle açılan 2. slot dahil).',
-    choice: '{n}. seçenek', noSkill: '—', planRun: 'Seçili hesaplarda uygula ({n})', planSave: 'Planı kaydet', saved: 'Plan kaydedildi', only30: 'Sadece 30. seviye ve üstü hesaplar listelenir.',
+    choice: '{n}. seçenek', noSkill: '—', planRun: 'Seçili hesaplarda uygula ({n})', scope: 'Kimlere:', scopeAll: 'İlk 5 + yedekler', scopeStarters: 'Sadece ilk 5', planSave: 'Planı kaydet', saved: 'Plan kaydedildi', only30: 'Sadece 30. seviye ve üstü hesaplar listelenir.',
     autoRes: { queued: 'sırada', running: 'çalışıyor', done: 'tamam', error: 'hata', lowLevel: '30. seviye altı', noPlayers: 'oyuncu yok', stopped: 'durduruldu' },
     player: 'Oyuncu', pos: 'Mevki', skill: 'Yetenek', got: '{hit}/{total} oyuncu seçtiğin yetenekte · {shuffles} shuffle · {changes} değişiklik',
     outTitle: 'İlk 5\'i donat', outHint: 'Seçili hesapların hepsinde aynı anda: ilk 5\'in her ekipman yuvası için (5 yuva × 5 oyuncu = 25 parça) seçtiğin kalitede ya da daha üstünde parça yoksa o kalitede üretilir, sonra en iyi ekipmanlar ilk 5\'e kuşanılır. Takılı ya da çantada duran aynı veya üst kalitedeki parçalar sayılır, onlar için üretim yapılmaz. Kalite sırası: Mythic > Exclusive > Legendary > Epic > Rare > Uncommon > Common.',
@@ -60,7 +60,7 @@ const TEXT = {
     rosterHint: 'Pick a bag item of the same type in a slot to put it on; × takes it off. “Quick equip” is the game\'s Quick Equip (puts on the best gear).',
     planTitle: 'Common skill plan (bulk)', planHint: 'A 1st, 2nd and 3rd choice for each position. The button, on every chosen account at the same time: first gives each player the container that fits his position best (the 1st, else the 2nd, else the 3rd; within a choice the higher colour first: 🔴 > 🟣 > 🔵; with none of them any container). Then it uses the 2 free daily shuffles on spare containers nobody uses and, when something better comes up, takes the old one off the player and gives him the new one. Paid shuffles and tickets are never used.',
     planNote: 'Every skill can come at any level; the colour (tier) is random. A free shuffle never gives 🔴 SUPERIOR, at most 🟣. All open slots of a container count (the 2nd slot opened with tickets at level 40 too).',
-    choice: 'Choice {n}', noSkill: '—', planRun: 'Apply on the chosen accounts ({n})', planSave: 'Save plan', saved: 'Plan saved', only30: 'Only accounts at level 30 and above are listed.',
+    choice: 'Choice {n}', noSkill: '—', planRun: 'Apply on the chosen accounts ({n})', scope: 'For:', scopeAll: 'Starting five + bench', scopeStarters: 'Starting five only', planSave: 'Save plan', saved: 'Plan saved', only30: 'Only accounts at level 30 and above are listed.',
     autoRes: { queued: 'queued', running: 'running', done: 'done', error: 'error', lowLevel: 'below level 30', noPlayers: 'no players', stopped: 'stopped' },
     player: 'Player', pos: 'Position', skill: 'Skill', got: '{hit}/{total} player(s) on a chosen skill · {shuffles} shuffle(s) · {changes} change(s)',
     outTitle: 'Outfit the first five', outHint: 'On every chosen account at the same time: for each gear slot of the first five (5 slots × 5 players = 25 pieces) with no piece at the chosen quality or better, one is crafted at that quality, then the best gear is put on the first five. Pieces worn or in the bag at that quality or better count and are not crafted again. Quality order: Mythic > Exclusive > Legendary > Epic > Rare > Uncommon > Common.',
@@ -184,6 +184,7 @@ export function SkillPlan({ state, t, toast }) {
   const [catalog, setCatalog] = useState([]);
   const [plan, setPlan] = useState(() => sk.plan || Object.fromEntries(POSITIONS.map(p => [p, [null, null, null]])));
   const [ids, setIds] = useState([]);
+  const [scope, setScope] = useState('all'); // the bench too by default (user 2026-12-26)
   useEffect(() => { api.skills?.catalog?.().then(c => setCatalog(c.skills || [])).catch(() => {}); }, []);
   useEffect(() => { if (sk.plan) setPlan(sk.plan); }, [JSON.stringify(sk.plan || null)]);
   const set = (pos, i, g) => setPlan(p => { const row = [...(p[pos] || [null, null, null])]; row[i] = g || null; return { ...p, [pos]: row }; });
@@ -203,9 +204,10 @@ export function SkillPlan({ state, t, toast }) {
       <AccountPicker accounts={accounts} ids={ids.filter(id => accounts.some(a => a.id === id))} setIds={setIds} x={x} storeKey="sk-plan" disabled={running} />
       <small className="muted-text">{x.only30}</small>
       <span className="sp" />
+      <label className="muted-text">{x.scope} <select value={scope} disabled={running} onChange={e => setScope(e.target.value)}><option value="all">{x.scopeAll}</option><option value="starters">{x.scopeStarters}</option></select></label>
       <button className="btn ghost" disabled={running} onClick={() => api.settings.update({ skillPlan: plan }).then(() => toast(x.saved, 'success')).catch(e => toast(e.message, 'error'))}>{x.planSave}</button>
       {running ? <button className="btn danger-soft" onClick={() => api.skills.autoStop()}>{x.stop}</button>
-        : <button className="btn primary" disabled={!ids.length} onClick={() => api.skills.auto(ids, plan).catch(e => toast(e.message, 'error'))}>{fill(x.planRun, { n: ids.length })}</button>}
+        : <button className="btn primary" disabled={!ids.length} onClick={() => api.skills.auto(ids, plan, scope).catch(e => toast(e.message, 'error'))}>{fill(x.planRun, { n: ids.length })}</button>}
     </div>
     {sk.auto?.rows?.length > 0 && <div className="table-panel"><SortTable><thead><tr><th>{x.player}</th><th>{x.result}</th></tr></thead>
       <tbody>{grpSk(asAccounts(sk.auto.rows), r => <tr key={r.accountId}>

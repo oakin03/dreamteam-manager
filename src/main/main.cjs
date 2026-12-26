@@ -1303,6 +1303,16 @@ function stopDailyBatch() {
 // @strip-begin(basic,match)
 // ---------- Müşteri seçimi / Scout Avcısı "fill to N" (user 2026-12-25) ----------
 // the customer's order (pasted from the sheet) and the last choices are kept for both pages
+// Players' ratings from low to high (Scout Avcısı fill: rating limit, user 2026-12-26)
+const RATINGS = ['D-', 'D', 'D+', 'C-', 'C', 'C+', 'B-', 'B', 'B+', 'A-', 'A', 'A+', 'S-', 'S', 'S+'];
+const ratingOf = v => { const r = String(v ?? '').trim().toUpperCase(); return RATINGS.includes(r) ? r : null; };
+// within [lo, hi] (either may be null = open); a player with no known rating is out when a limit is set
+const ratingIn = (rating, lo, hi) => {
+  if (!lo && !hi) return true;
+  const i = RATINGS.indexOf(ratingOf(rating));
+  if (i < 0) return false;
+  return (!lo || i >= RATINGS.indexOf(lo)) && (!hi || i <= RATINGS.indexOf(hi));
+};
 function customerPickSettings(patch = null) {
   const cur = { text: '', extra: 12, over: 25, minPct: 85, priority: '', target: 80, skipStars: 4, ...(store.getSettings()?.customerPick || {}) };
   if (!patch) return cur;
@@ -1311,6 +1321,12 @@ function customerPickSettings(patch = null) {
   for (const k of ['extra', 'over', 'minPct', 'target']) if (patch[k] != null && Number.isFinite(Number(patch[k]))) next[k] = Math.max(0, Math.floor(Number(patch[k])));
   if ('skipStars' in patch) next.skipStars = patch.skipStars == null || patch.skipStars === '' ? null : Math.max(1, Math.floor(Number(patch.skipStars)) || 4);
   if (typeof patch.priority === 'string') next.priority = patch.priority.slice(0, 40);
+  // auto-fill from a scanned account's cards (user 2026-12-26): the account, its scan, the target star
+  // and the count per player (name -> n)
+  if (typeof patch.scanAccountId === 'string') next.scanAccountId = patch.scanAccountId;
+  if (patch.targetStar != null && Number.isFinite(Number(patch.targetStar))) next.targetStar = Math.min(5, Math.max(1, Math.floor(Number(patch.targetStar))));
+  if (patch.counts && typeof patch.counts === 'object') next.counts = Object.fromEntries(Object.entries(patch.counts).filter(([k, v]) => k && Number(v) > 0).slice(0, 1000).map(([k, v]) => [String(k).slice(0, 80), Math.floor(Number(v))]));
+  if (patch.scan && typeof patch.scan === 'object') next.scan = { accountId: String(patch.scan.accountId || ''), at: patch.scan.at || null, players: (patch.scan.players || []).slice(0, 1000) };
   if (patch.minSalary && typeof patch.minSalary === 'object') next.minSalary = Object.fromEntries(Object.entries(patch.minSalary).filter(([k, v]) => k && Number(v) > 0).slice(0, 500).map(([k, v]) => [String(k).slice(0, 80), Math.floor(Number(v))]));
   // fill to N: the account and star range it was pulled from and the player list (ticks kept)
   if (patch.fill && typeof patch.fill === 'object') {
@@ -1319,7 +1335,10 @@ function customerPickSettings(patch = null) {
       accountId: typeof f.accountId === 'string' ? f.accountId : (cur.fill?.accountId || null),
       minStars: star(f.minStars ?? cur.fill?.minStars, 3), maxStars: star(f.maxStars ?? cur.fill?.maxStars, 3),
       pulledAt: f.pulledAt ?? cur.fill?.pulledAt ?? null,
-      list: Array.isArray(f.list) ? f.list.filter(p => p && p.id != null && p.name).slice(0, 500).map(p => ({ id: p.id, name: String(p.name).slice(0, 80), stars: Number.isFinite(Number(p.stars)) && p.stars !== null ? Number(p.stars) : null, on: p.on !== false })) : (cur.fill?.list || [])
+      // rating limit (user 2026-12-26): D- … S+, empty = no limit
+      minRating: 'minRating' in f ? ratingOf(f.minRating) : (cur.fill?.minRating ?? null),
+      maxRating: 'maxRating' in f ? ratingOf(f.maxRating) : (cur.fill?.maxRating ?? null),
+      list: Array.isArray(f.list) ? f.list.filter(p => p && p.id != null && p.name).slice(0, 1000).map(p => ({ id: p.id, name: String(p.name).slice(0, 80), stars: Number.isFinite(Number(p.stars)) && p.stars !== null ? Number(p.stars) : null, on: p.on !== false })) : (cur.fill?.list || [])
     };
   }
   store.saveSettings({ ...store.getSettings(), customerPick: next });
@@ -1348,25 +1367,58 @@ async function runHunterFill(opts) {
   return { rows: list.map(({ player: _p, ...x }) => x), plan: res?.plan || null, added: res?.added || [] };
 }
 // pulls the players of one account whose star level is in the range; the list is kept and can be edited
-async function pullHunterFill({ accountId, minStars = 3, maxStars = 3 } = {}) {
+async function pullHunterFill({ accountId, minStars = 3, maxStars = 3, minRating = null, maxRating = null, byRating = false } = {}) {
+  let rLo = ratingOf(minRating), rHi = ratingOf(maxRating);
+  if (rLo && rHi && RATINGS.indexOf(rLo) > RATINGS.indexOf(rHi)) [rLo, rHi] = [rHi, rLo];
+  const ratingById = new Map((players.snapshot().players || []).map(p => [p.id, p.rating]));
+  // "Rating ile doldur": no account's cards are read, the Players list within the rating range
+  if (byRating) {
+    if (!rLo && !rHi) throw new Error('Choose a rating range first.');
+    const order = r => RATINGS.indexOf(ratingOf(r));
+    const list = (players.snapshot().players || []).filter(p => p.id && p.name && ratingIn(p.rating, rLo, rHi))
+      .sort((a, b) => order(b.rating) - order(a.rating) || a.name.localeCompare(b.name)).map(p => ({ id: p.id, name: p.name, stars: null, on: true }));
+    if (!list.length) throw new Error('No player on the Players list in this rating range (read the Players page first).');
+    const cfg = customerPickSettings({ fill: { minRating: rLo, maxRating: rHi, pulledAt: new Date().toISOString(), list } });
+    emitState();
+    return cfg.fill;
+  }
   if (!accountId) throw new Error('Choose an account.');
   const lo = Math.max(0, Math.floor(Number(minStars)) || 0), hi = Math.max(lo, Math.floor(Number(maxStars)) || lo);
   const all = await cards.readStarsOf(accountId);
-  const list = all.filter(p => p.stars >= lo && p.stars <= hi).sort((a, b) => a.stars - b.stars || a.name.localeCompare(b.name)).map(p => ({ id: p.id, name: p.name, stars: p.stars, on: true }));
-  const cfg = customerPickSettings({ fill: { accountId, minStars: lo, maxStars: hi, pulledAt: new Date().toISOString(), list } });
+  const list = all.filter(p => p.stars >= lo && p.stars <= hi && ratingIn(ratingById.get(p.id), rLo, rHi)).sort((a, b) => a.stars - b.stars || a.name.localeCompare(b.name)).map(p => ({ id: p.id, name: p.name, stars: p.stars, on: true }));
+  const cfg = customerPickSettings({ fill: { accountId, minStars: lo, maxStars: hi, minRating: rLo, maxRating: rHi, pulledAt: new Date().toISOString(), list } });
   emitState();
   return cfg.fill;
 }
 // @strip-end
 // @strip-begin(pro,basic,match)
 // Müşteri seçimi: which of our listings to tick for the customer's order (the Market page ticks them)
+// "Tabloyu otomatik doldur" (user 2026-12-26): read one account's cards; the table gets each player's
+// stars and cards, and a count to pick that the market can give (customerPickAvail)
+async function scanCustomerCards({ accountId } = {}) {
+  if (!accountId) throw new Error('Choose an account.');
+  const list = (await cards.readStarsOf(accountId)).filter(p => !p.x).map(p => ({ id: p.id, name: p.name, stars: p.stars, cards: p.cards || {} }))
+    .sort((a, b) => a.stars - b.stars || a.name.localeCompare(b.name));
+  const cfg = customerPickSettings({ scanAccountId: accountId, scan: { accountId, at: new Date().toISOString(), players: list } });
+  emitState();
+  return cfg.scan;
+}
+// how many listings the pick could take per name (the floors / % rule of `opts` when given)
+function customerPickAvail(opts = {}) {
+  const cfg = customerPickSettings();
+  const cp = require('./services/customer-pick.cjs');
+  const names = Array.isArray(opts.names) ? opts.names : (cfg.scan?.players || []).map(p => p.name);
+  return cp.availableFor({ names, rows: Object.values(market.snapshot().relist.rows || {}), players: players.snapshot().players, isCustomer: isCustomerAccount,
+    minPct: Number.isFinite(Number(opts.minPct)) ? Number(opts.minPct) : cfg.minPct, minSalary: opts.minSalary || cfg.minSalary || {} });
+}
 async function runCustomerPick(opts) {
   const cfg = customerPickSettings(opts);
   const cp = require('./services/customer-pick.cjs');
-  const order = cp.parseOrder(cfg.text);
-  if (!order.length) throw new Error('Paste the players first (one per line).');
   const rows = Object.values(market.snapshot().relist.rows || {});
   if (!rows.length) throw new Error('No listings yet: choose the accounts and press "Scan selected".');
+  // the counts of the scanned table (clamped to what the market can give), or the old pasted list
+  const order = opts.mode === 'paste' ? cp.parseOrder(cfg.text) : cp.orderFromCounts(cfg.counts, customerPickAvail({ names: Object.keys(cfg.counts || {}), minPct: cfg.minPct, minSalary: cfg.minSalary }));
+  if (!order.length) throw new Error(opts.mode === 'paste' ? 'Paste the players first (one per line).' : 'Enter a count for at least one player (or fill them by a target star).');
   const accounts = new Map(store.getAccounts().map(a => [a.id, a.name]));
   const prefix = cfg.priority.trim().toLowerCase();
   const prof = store.getAccountProfile()?.accounts || {};
@@ -1920,8 +1972,12 @@ function initServices() {
   const pausedAtBoot = restoreGlobalPause();
   setTimeout(() => { if (!globalPause) hunter.resumeIfRunning(); }, 15000).unref?.(); // @strip(basic)
   if (pausedAtBoot) activity.add({ level: 'warning', accountId: null, accountName: '', taskName: 'Automations', code: 'gp.stillPaused', params: {}, message: 'All automations are still stopped (stopped before the app was closed)' });
-  pvp = new PvpService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState, roleOf: accountRoleOf, pauseAccounts: ids => pauseTasksFor(ids, 'PVP', 'pvp') });
-  goup = new GoUpService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState, roleOf: accountRoleOf, pauseAccounts: ids => pauseTasksFor(ids, 'Go-up', 'gu') });
+  // own-account pairing tells Dummies by the role id 'dummy'; the user's Dummy role may have an id
+  // of its own (found by its name, like everywhere else): 2026-12-26 the 1000 Dummies (id
+  // 'rmwv…') counted as main accounts, 508 / 1016 "mains" stood in the pairing line
+  const pairRoleOf = id => { const r = accountRoleOf(id); return r !== 'dummy' && isDummyRoleId(r) ? 'dummy' : r; };
+  pvp = new PvpService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState, roleOf: pairRoleOf, pauseAccounts: ids => pauseTasksFor(ids, 'PVP', 'pvp') });
+  goup = new GoUpService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState, roleOf: pairRoleOf, pauseAccounts: ids => pauseTasksFor(ids, 'Go-up', 'gu') });
   dailyBoss = new DailyBossService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
   eliteAscent = new EliteAscentService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
   office = new OfficeService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState }); // @strip(match)
@@ -2350,6 +2406,9 @@ function registerIpc() {
   ipcMain.handle('market:move-retry', async () => { if (market.job) throw new Error('Another Market operation is running. Wait for it or press Stop.'); return listingMove.retry(); }); // @strip(match)
   ipcMain.handle('market:clear-relist', async () => { market.clearRelist(); return true; });
   ipcMain.handle('customer-pick:run', async (_event, opts) => runCustomerPick(opts || {})); // @strip(pro,basic,match)
+  ipcMain.handle('customer-pick:scan', async (_event, opts) => scanCustomerCards(opts || {})); // @strip(pro,basic,match)
+  ipcMain.handle('customer-pick:avail', async (_event, opts) => customerPickAvail(opts || {})); // @strip(pro,basic,match)
+  ipcMain.handle('customer-pick:save', async (_event, patch) => { const c = customerPickSettings(patch || {}); emitState(); return c; }); // @strip(pro,basic,match)
   ipcMain.handle('market:remove', async (_event, ticketIds, options) => market.removePlayers(ticketIds, options || {}));
   ipcMain.handle('market:stop', async () => market.stop());
 
@@ -2826,7 +2885,7 @@ function registerIpc() {
   ipcMain.handle('skills:shuffle', async (_event, { accountId, containerId }) => skills.shuffle(accountId, containerId));
   ipcMain.handle('skills:lock', async (_event, { accountId, containerId, slot, locked }) => skills.toggleLock(accountId, containerId, slot, locked));
   ipcMain.handle('skills:assign', async (_event, { accountId, containerId, playerId }) => skills.assign(accountId, containerId, playerId || null));
-  ipcMain.handle('skills:auto', async (_event, { accountIds, plan }) => skills.autoMany(accountIds || [], plan || null));
+  ipcMain.handle('skills:auto', async (_event, { accountIds, plan, scope }) => skills.autoMany(accountIds || [], plan || null, scope || 'all'));
   ipcMain.handle('skills:auto-stop', async () => skills.stopAuto());
   ipcMain.handle('skills:catalog', async () => skills.catalog());
   // @strip-begin(match)

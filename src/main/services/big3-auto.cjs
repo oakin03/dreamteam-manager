@@ -44,6 +44,11 @@ const RECHECK_MS = 6 * 60 * 60 * 1000;   // no Big 3 active: look again later
 const ERROR_RETRY_MS = 15 * 60 * 1000;
 const AFTER_END_MS = 30 * 1000;
 const RESET_AFTER_MS = 2 * 60 * 1000;
+// The active Big 3 can change during the day (Super Big 3 -> team Big 3, by hand or by another
+// service): an account waiting for tomorrow's attempts or with no Big 3 looks again this often, so
+// the new trio trains the same day (2026-12-26: the trios activated that day waited for the next day).
+const TYPE_RECHECK_MS = 30 * 60 * 1000;
+const waitUntil = (now, at) => Math.min(at, now + TYPE_RECHECK_MS);
 const READ_TIMEOUT_MS = 10000;
 const GRADES = ['D-', 'D', 'D+', 'C-', 'C', 'C+', 'B-', 'B', 'B+', 'A-', 'A', 'A+', 'S-', 'S', 'S+', 'X'];
 
@@ -304,7 +309,7 @@ class Big3Auto {
   async _one(id, gs) {
     const userId = this._userId(id);
     const t = await this._target(gs, userId);
-    if (!t) { this._set(id, { type: null, status: 'inactive', nextAt: this.now() + RECHECK_MS, message: null }); return; }
+    if (!t) { this._set(id, { type: null, status: 'inactive', nextAt: this.now() + Math.min(RECHECK_MS, TYPE_RECHECK_MS), message: null }); return; }
     const view = () => ({ type: t.kind, teamName: t.name, level: Number(t.progress.level) || 0, xp: Number(t.progress.xp) || 0, points: Number(t.progress.availablePoints) || 0, offense: Number(t.progress.offenseBonus) || 0, defense: Number(t.progress.defenseBonus) || 0, attemptsLeft: Number(t.attempts?.attemptsRemaining ?? 0), trainingEnd: t.progress.trainingEnd || null });
     const end = Date.parse(t.progress.trainingEnd || '');
     if (Number.isFinite(end) && end > this.now()) { this._set(id, { ...view(), status: 'training', nextAt: end + AFTER_END_MS, message: null }); return; }
@@ -346,8 +351,8 @@ class Big3Auto {
     const v = view();
     const e2 = Date.parse(v.trainingEnd || '');
     if (Number.isFinite(e2) && e2 > this.now()) this._set(id, { ...v, status: 'training', nextAt: e2 + AFTER_END_MS, message: null });
-    else if (v.level >= maxTrain(t.kind)) this._set(id, { ...v, status: 'max', nextAt: nextReset(this.now()) + RESET_AFTER_MS, message: null });
-    else this._set(id, { ...v, status: 'noAttempts', nextAt: nextReset(this.now()) + RESET_AFTER_MS, message: null });
+    else if (v.level >= maxTrain(t.kind)) this._set(id, { ...v, status: 'max', nextAt: waitUntil(this.now(), nextReset(this.now()) + RESET_AFTER_MS), message: null });
+    else this._set(id, { ...v, status: 'noAttempts', nextAt: waitUntil(this.now(), nextReset(this.now()) + RESET_AFTER_MS), message: null });
   }
 
   async tick() {

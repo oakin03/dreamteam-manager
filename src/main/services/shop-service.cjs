@@ -159,7 +159,9 @@ class ShopService {
     const goup = await gs.ack('getGoUpData', { userId }, { timeoutMs: TIMEOUT_MS });
     const team = await gs.ack('getTeamOptimized', { userId }, { timeoutMs: TIMEOUT_MS });
     const inv = await gs.call('getUserInventory', { userId }, 'userInventoryData', { timeoutMs: TIMEOUT_MS });
-    const starters = (team?.players?.starters || []).map(p => ({ id: String(p.id), name: p.visualName || p.name || '?', x: /^x$/i.test(String(p.rating || '').trim()), slot: p.slot || null }));
+    // rating: the card's letter (X, S+, S, S-, A+ …); power: its offense + defense, for the page's default pick
+    const starters = (team?.players?.starters || []).map(p => ({ id: String(p.id), name: p.visualName || p.name || '?', x: /^x$/i.test(String(p.rating || '').trim()), slot: p.slot || null,
+      rating: String(p.rating || '').trim() || null, power: (Number(p.totalOffense ?? p.offense) || 0) + (Number(p.totalDefense ?? p.defense) || 0) }));
     const gear = (Array.isArray(inv) ? inv : inv?.inventory || []).filter(r => GEAR.includes(r?.item?.type) && Number(r.quantity ?? 1) > 0)
       .map(r => ({ itemId: String(r.itemId || r.item.id), equipped: Boolean(r.isEquipped), level: r.level == null ? null : Number(r.level) }));
     this.rows[id] = {

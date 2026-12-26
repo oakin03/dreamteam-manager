@@ -19,6 +19,10 @@ const { eachWithSocket } = require('./wide.cjs');
 // Play paused while it is a partner and resumed at the end. Partners inside the run are held back
 // (they play their own matches after the mains are done), only the ones that may be needed.
 const PAIR_WAIT_MS = 12000;
+// A main waits at most this long for its turn (one pair at a time); then it plays without a
+// partner (2026-12-26: 508 mains waited in one line behind every pairing, the main account sat on
+// "searching" for minutes)
+const LOCK_WAIT_MS = 10000;
 const POLL_MS = 1000;
 const TRIES = 3;
 const PARTNER_REST_MS = 6 * 60 * 1000;  // a partner that got a match of its own: busy this long
@@ -41,7 +45,7 @@ class PairPlay {
   // Map id → { r: number (MMR / league level), left: attempts | null }.
   constructor({ kind, store, sessions, createSocket, roleOf, pauseAccounts = null, log = () => {}, ops, rating, now = () => Date.now(), timing = {} }) {
     Object.assign(this, { kind, store, sessions, createSocket, roleOf, pauseAccounts, log, ops, rating, now });
-    this.timing = { pairWaitMs: PAIR_WAIT_MS, pollMs: POLL_MS, restMs: PARTNER_REST_MS, ...timing };
+    this.timing = { pairWaitMs: PAIR_WAIT_MS, pollMs: POLL_MS, restMs: PARTNER_REST_MS, lockWaitMs: LOCK_WAIT_MS, ...timing };
     this.partners = new Map();   // id → { id, userId, sim, left, busyUntil, kind: 'dummy' | 'spender', r, inRun }
     this.mains = new Set();
     this.tooFar = new Map();     // main → smallest gap that did not meet
@@ -142,10 +146,18 @@ class PairPlay {
   // time: the lock is held until after() (or released here when no partner went in).
   async before(mainId, signal) {
     if (!this.mains.has(mainId)) return null;
+    // no free partner right now (all busy / resting): no waiting in the line, the main plays at once
+    if (!this._ordered(mainId).length) { this.stats.skipped = (this.stats.skipped || 0) + 1; return null; }
     let release;
+    const mine = new Promise(r => { release = r; });
     const prev = this.lock;
-    this.lock = new Promise(r => { release = r; });
-    await prev;
+    this.lock = prev.then(() => mine);
+    // its turn, but not for ever: after lockWaitMs it plays without a partner
+    let timer = null;
+    const turn = await Promise.race([prev.then(() => true), new Promise(r => { timer = setTimeout(() => r(false), this.timing.lockWaitMs); })]);
+    clearTimeout(timer);
+    if (!turn) { release(); this.stats.skipped = (this.stats.skipped || 0) + 1; return null; }
+    if (signal?.aborted) { release(); throw Object.assign(new Error('Aborted'), { name: 'AbortError' }); }
     try {
       for (let tries = 0; tries < TRIES; tries++) {
         const p = this._ordered(mainId)[0];
@@ -234,7 +246,7 @@ class PairPlay {
     this.release();
     for (const p of this.partners.values()) { try { p.sim?.close(); } catch {} p.sim = null; }
     for (const r of this.resumes.splice(0)) await r().catch(() => {});
-    if (this.mains.size) this.log('info', 'pair.summary', { ...this.stats }, `Own-account pairing · ${this.stats.ours} match(es) against our own accounts · ${this.stats.other} against others · ${this.stats.none} not met`);
+    if (this.mains.size) this.log('info', 'pair.summary', { skipped: 0, ...this.stats }, `Own-account pairing · ${this.stats.ours} match(es) against our own accounts · ${this.stats.other} against others · ${this.stats.none} not met · ${this.stats.skipped || 0} without a partner (none free or the line too long)`);
   }
 }
 

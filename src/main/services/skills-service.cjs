@@ -251,7 +251,9 @@ SkillsService.prototype._apply = async function _apply(gs, userId, view, players
   return n;
 };
 
-SkillsService.prototype._autoOne = async function _autoOne(id, plan, signal) {
+// scope (user 2026-12-26): 'all' = the starting five and the bench with the same plan (default; a
+// bench player by his first listed position), 'starters' = only the starting five.
+SkillsService.prototype._autoOne = async function _autoOne(id, plan, signal, scope = 'all') {
   return this._with(id, async (gs, userId) => {
     let view = await this._read(gs, userId);
     if (view.level != null && view.level < 30) return { result: 'lowLevel', level: view.level };
@@ -263,7 +265,7 @@ SkillsService.prototype._autoOne = async function _autoOne(id, plan, signal) {
       this._log(id, 'success', 'learned', {}, 'Skills learned · 11 containers');
       view = await this._read(gs, userId);
     }
-    const players = await this._players(gs, userId);
+    const players = (await this._players(gs, userId)).filter(p => scope !== 'starters' || p.slot);
     if (!players.length) return { result: 'noPlayers' };
     let target = planAssign(view.containers, players, plan);
     let changes = await this._apply(gs, userId, view, players, target);
@@ -306,7 +308,8 @@ SkillsService.prototype._autoOne = async function _autoOne(id, plan, signal) {
   });
 };
 
-SkillsService.prototype.autoMany = async function autoMany(accountIds, plan) {
+SkillsService.prototype.autoMany = async function autoMany(accountIds, plan, scope = 'all') {
+  const sc = scope === 'starters' ? 'starters' : 'all';
   if (this.auto?.running) throw new Error('The skill plan is already running.');
   const settings = this.store.getSettings?.() || {};
   const p = validPlan(plan || settings.skillPlan);
@@ -316,7 +319,7 @@ SkillsService.prototype.autoMany = async function autoMany(accountIds, plan) {
   if (!ids.length) throw new Error('Choose at least one account.');
   const ctrl = new AbortController();
   const rows = ids.map(id => ({ accountId: id, name: this._account(id)?.name || id, status: 'queued' }));
-  this.auto = { running: true, rows, ctrl, startedAt: new Date().toISOString() };
+  this.auto = { running: true, rows, ctrl, scope: sc, startedAt: new Date().toISOString() };
   this.onChanged();
   const { eachAtOnce } = require('./wide.cjs');
   await eachAtOnce(rows, async row => {
@@ -324,7 +327,7 @@ SkillsService.prototype.autoMany = async function autoMany(accountIds, plan) {
     const lv = Number(prof[row.accountId]?.level);
     if (Number.isFinite(lv) && lv < 30) { row.status = 'lowLevel'; row.level = lv; this.onChanged(); return; }
     row.status = 'running'; this.onChanged();
-    try { Object.assign(row, await this._autoOne(row.accountId, p, ctrl.signal)); row.status = row.result; }
+    try { Object.assign(row, await this._autoOne(row.accountId, p, ctrl.signal, sc)); row.status = row.result; }
     catch (error) { row.status = 'error'; row.error = error.message; this._log(row.accountId, 'error', 'autoFailed', { error: error.message }, `Skills plan failed: ${error.message}`); }
     this.onChanged();
   });
