@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { EquipmentService, outfitPlan, outfitNeed, starterEnhanceOrder } = require('../src/main/services/equipment-service.cjs');
+const { EquipmentService, outfitPlan, outfitNeed, outfitNeeds, starterEnhanceOrder } = require('../src/main/services/equipment-service.cjs');
 
 // The first five (user 2026-12-11): craft what they miss at a quality, best gear from the highest
 // Price down (X first, exclusives on their owner), bulk enhance with a lowest quality.
@@ -111,4 +111,22 @@ test('first five outfit: crafts only the missing pieces, Legendary takes a +12 A
   const r2 = await eq._outfit('LEGENDARY', { base: 'ready', worn: false }, new AbortController().signal);
   assert.equal(r2.crafted, 0);
   assert.ok(r2.short.every(t => /\+12/.test(t)), JSON.stringify(r2.short));
+});
+
+// user 2026-12-27: the bench too; the game: "An EPIC item requires level 20+ and rating A- or above"
+test('bench: the first five keep their pieces; a player below A- is outfitted at Rare', () => {
+  const raw = { players: [pl('star', 'PG', 900, 'S', { JERSEY: 'e1' }), pl('low', null, 50, 'C-'), pl('good', null, 60, 'A-')], inventory: [g('e1', 'JERSEY', 'EPIC'), g('e2', 'JERSEY', 'EPIC'), g('r1', 'PANTS', 'RARE')] };
+  const { five, slots } = outfitPlan(raw, new Set(), 'bench');
+  assert.deepEqual(five.map(p => p.playerId), ['good', 'low'], 'only the bench, highest Price first');
+  const on = (type, who) => slots.find(s => s.type === type && s.player.playerId === who)?.piece?.id || null;
+  assert.equal(on('JERSEY', 'good'), 'e2', 'the free Epic, not the one the first five wears');
+  assert.equal(on('JERSEY', 'low'), null, 'a C- player cannot wear Epic');
+  assert.equal(on('PANTS', 'good'), 'r1');
+  const need = outfitNeeds(raw, 'EPIC', new Set(), 'bench');
+  const n = (type, r) => need.find(x => x.type === type && x.rarity === r)?.n || 0;
+  assert.equal(n('JERSEY', 'RARE'), 1, 'the C- player gets a Rare jersey');
+  assert.equal(n('JERSEY', 'EPIC'), 0, 'the A- player already has the free Epic');
+  assert.equal(n('PANTS', 'EPIC'), 1, 'a Rare pants is below Epic for the A- player');
+  assert.equal(n('PANTS', 'RARE'), 1);
+  assert.equal(outfitPlan(raw, new Set(), 'all').five.map(p => p.playerId).join(), 'star,good,low', 'the first five first');
 });

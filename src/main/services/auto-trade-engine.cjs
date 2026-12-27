@@ -275,7 +275,8 @@ class AutoTradeEngine {
             id: account.id, name: account.name, userId, funds: Number(info?.funds) || null,
             total: roster.total, starters: roster.starters.length,
             // the List price comes from the Auto Trade pricing (user 2026-11-09), like a spender's
-            bench: roster.bench.map(p => { const lp = this._listPrice(p, account.id); return { ...this._row(p, cfg, roleMap, roleNames, { status: 'existing', block: R.tradeBlock(p), fireOnly: R.fireOnly(p) }), listPrice: lp.fire ? null : { price: lp.price, currency: lp.currency } }; })
+            // gear: pieces the player wears (getTeamOptimized equippedItems {jersey, pants, …}), for 'hide equipped' (user 2026-12-27)
+            bench: roster.bench.map(p => { const lp = this._listPrice(p, account.id); return { ...this._row(p, cfg, roleMap, roleNames, { status: 'existing', block: R.tradeBlock(p), fireOnly: R.fireOnly(p) }), gear: Object.values(p.equippedItems || {}).filter(Boolean).length, listPrice: lp.fire ? null : { price: lp.price, currency: lp.currency } }; })
           };
         }
       } finally { try { anon?.close(); } catch {} }

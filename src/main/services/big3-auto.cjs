@@ -42,6 +42,11 @@ const TICK_MS = 30 * 1000;
 const PARALLEL = WIDE; // every account at once (user 2026-11-11)
 const RECHECK_MS = 6 * 60 * 60 * 1000;   // no Big 3 active: look again later
 const ERROR_RETRY_MS = 15 * 60 * 1000;
+// The game's database refusing under load (live 2026-12-27 00:26 / 03:27: 21 and 16 accounts, "Transaction API error:
+// Unable to start a transaction in the given time.", prisma.userBig3Progress): not the account's fault; it is tried
+// again in 2-6 min (spread so the accounts do not come back together) and only counted, not written as an error.
+const SERVER_BUSY = /Transaction API error|Unable to start a transaction|prisma\./i;
+const BUSY_RETRY_MS = () => (2 + Math.random() * 4) * 60 * 1000;
 const AFTER_END_MS = 30 * 1000;
 const RESET_AFTER_MS = 2 * 60 * 1000;
 // The active Big 3 can change during the day (Super Big 3 -> team Big 3, by hand or by another
@@ -374,6 +379,9 @@ class Big3Auto {
               const was = this.accounts[id]?.status === 'broken';
               this._set(id, { status: 'broken', message: error.message, nextAt: this.now() + RECHECK_MS });
               if (!was) this._log(id, 'warning', 'broken', { error: error.message }, `Big 3 is broken (players left the roster) · rebuild it on the Big 3 tab: ${error.message}`);
+            } else if (SERVER_BUSY.test(error.message)) {
+              this._set(id, { status: 'error', message: error.message, nextAt: this.now() + BUSY_RETRY_MS() });
+              this._log(id, 'info', 'busy', {}, 'Big 3 training: the game server was busy, tried again in a few minutes');
             } else {
               this._set(id, { status: 'error', message: error.message, nextAt: this.now() + ERROR_RETRY_MS });
               this._log(id, 'warning', 'failed', { error: error.message }, `Big 3 training: ${error.message}`);

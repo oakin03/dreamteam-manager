@@ -70,6 +70,7 @@ const TEXT = {
     wrapStop: 'Durduruluyor: {cheap} ucuz oyuncu main\'e veriliyor (TK yetmezse kovuluyor), harcayıcılar oyuncularını pazara koyuyor',
     wrapPause: 'Duraklatıldı: harcayıcılar oyuncularını pazara koyuyor (ucuz oyunculara dokunulmuyor)',
     wrapLeft: '{done}/{total} işlem · kalan ~{t}',
+    hideGear: 'Ekipmanlıları gizle', showGear: 'Ekipmanlıları göster ({n})', gearN: '{n}/5 ekipman', gearHint: 'Oyuncunun üstünde takılı ekipman var (satmadan önce çıkarılması gerekir)',
     prepBtn: 'Sadece hazırlık yap', prepTop: 'Hazırlık', prepTopHint: 'Bench\'teki oyunculara karar verip sadece bunları yaptırır (Auto Trade başlamaz)', prepRun: 'Hazırlık', prepNoDecision: 'Önce en az bir oyuncu için karar seç.', prepAllNone: 'Hepsi “hiçbir şey yapma”: bu hesaplar yalnızca incelendi olarak işaretlenir (1 saat tekrar sorulmaz).', prepHint: 'Bench kararlarını şimdi uygular: pazara koyulacaklar listelenir, kovulacaklar kovulur, Trade\'e dahil et / Karta çevir oyuncuları main\'e verilir (main karta çevirir), Satılabilir\'ler harcayıcıya gider. Auto Trade\'i başlatmaz. 1 saat içinde Auto Trade başlatırsan bu hesaplar tekrar kontrol edilmez.',
     prepRunning: 'Hazırlık sürüyor · {done}/{total} hesap', prepStop: 'Hazırlığı durdur', prepDone: 'Hazırlık yapıldı ({time}) · {n} hesap tekrar kontrol edilmeyecek', prepClear: 'Hazırlığı unut',
     prepared: 'Hazırlık yapıldı ({time}) · tekrar kontrol edilmedi', prepFailed: 'Hazırlık yarıda kaldı: {error}',
@@ -134,6 +135,7 @@ const TEXT = {
     wrapStop: 'Stopping: {cheap} cheap player(s) go to main (fired if its TK is not enough), the spenders list their players',
     wrapPause: 'Paused: the spenders list their players (cheap players are left alone)',
     wrapLeft: '{done}/{total} steps · ~{t} left',
+    hideGear: 'Hide equipped players', showGear: 'Show equipped players ({n})', gearN: '{n}/5 gear', gearHint: 'The player wears equipment (it must come off before a sale)',
     prepBtn: 'Only prepare', prepTop: 'Prepare', prepTopHint: 'Decide on the bench players and only carry that out (Auto Trade does not start)', prepRun: 'Preparation', prepNoDecision: 'Choose a decision for at least one player first.', prepAllNone: 'All “do nothing”: these accounts are just marked as reviewed (not asked again for an hour).', prepHint: 'Carries out the bench decisions now: players to list are listed, players to fire are fired, Include in trade / Turn into card players go to main (main turns them into cards), Satılabilir go to a spender. Auto Trade does not start. Started within an hour, these accounts are not checked again.',
     prepRunning: 'Preparing · {done}/{total} accounts', prepStop: 'Stop preparing', prepDone: 'Prepared ({time}) · {n} accounts are not checked again', prepClear: 'Forget the preparation',
     prepared: 'Prepared ({time}) · not checked again', prepFailed: 'Preparation stopped: {error}',
@@ -452,7 +454,11 @@ function RoleRules({ state, x, form, set, selected, roles }) {
 }
 
 function Preflight({ pre, x, decisions, setDecisions, onCancel, onStart, onPrepare, playerIndex, starting = false }) {
-  const withBench = pre.accounts.filter(a => a.bench.length);
+  // hide / show the bench players who wear equipment (user 2026-12-27); the bulk buttons only touch the shown ones
+  const [hideGear, setHideGear] = useState(() => { try { return localStorage.getItem('at.prep.hideGear') === '1'; } catch { return false; } });
+  const toggleGear = () => setHideGear(v => { try { localStorage.setItem('at.prep.hideGear', v ? '0' : '1'); } catch {} return !v; });
+  const geared = pre.accounts.reduce((n, a) => n + a.bench.filter(p => p.gear > 0).length, 0);
+  const withBench = pre.accounts.map(a => (hideGear ? { ...a, bench: a.bench.filter(p => !(p.gear > 0)) } : a)).filter(a => a.bench.length);
   const prepared = pre.accounts.filter(a => a.prepared);
   const anyDecision = Object.values(decisions || {}).some(d => Object.values(d || {}).some(v => v?.action && v.action !== 'none'));
   const setD = (aid, pid, patch) => setDecisions(d => ({ ...d, [aid]: { ...d[aid], [pid]: { ...d[aid][pid], ...patch } } }));
@@ -468,12 +474,13 @@ function Preflight({ pre, x, decisions, setDecisions, onCancel, onStart, onPrepa
   return <div className="at2-pre">
     {pre.conflicts.length > 0 && <div className="at2-conflicts"><b>{x.conflictsTitle}</b><ul>{pre.conflicts.map((c, i) => <li key={i}>{x.conflict[c.kind] || c.kind}{c.name ? ` · ${c.name}` : ''}{c.accounts ? ` · ${c.accounts.join(', ')}` : ''}{c.startAt ? ` · ${new Date(c.startAt).toLocaleString()}` : ''}</li>)}</ul></div>}
     {prepared.length > 0 && <p className="muted-text at2-prepared">{fill(x.prepared, { time: new Date(prepared[0].prepared).toLocaleTimeString() })} · {prepared.map(a => a.name).join(', ')}</p>}
+    {geared > 0 && <div className="at2-bulk"><button type="button" className="btn ghost small" onClick={toggleGear}>{hideGear ? fill(x.showGear, { n: geared }) : x.hideGear}</button></div>}
     {withBench.length ? <><b>{x.benchTitle}</b><small className="muted-text">{x.benchHint}</small>
       {bulkBar(withBench, x.bulkAll)}<small className="muted-text">{x.bulkHint}</small>
       {withBench.map(a => <div key={a.id} className="at2-bench"><h5>{a.name} · {num(a.funds)} TK</h5>{withBench.length > 1 && bulkBar([a], x.bulkAcc)}
         <SortTable className="at2-bench-table"><colgroup><col className="c-name" /><col className="c-num" /><col className="c-num" /><col className="c-num" /><col className="c-role" /><col className="c-dir" /><col className="c-act" /></colgroup><tbody>{a.bench.map(p => {
           const d = decisions[a.id]?.[p.id] || { action: 'none' };
-          return <tr key={p.id}><td><b>{p.name}</b><InjuryMark name={p.name} /> <span className="muted-text">{p.position}</span> <RatingBadge grade={p.rating} mini />{isAtBase(moneyOf(p, playerIndex)) && <span className="base-badge">BASE</span>}</td><Money r={p} playerIndex={playerIndex} x={x} /><td>{p.roles.join(', ') || '—'}</td>
+          return <tr key={p.id}><td><b>{p.name}</b><InjuryMark name={p.name} /> <span className="muted-text">{p.position}</span> <RatingBadge grade={p.rating} mini />{isAtBase(moneyOf(p, playerIndex)) && <span className="base-badge">BASE</span>}{p.gear > 0 && <> <span className="pill muted" title={x.gearHint}>{fill(x.gearN, { n: p.gear })}</span></>}</td><Money r={p} playerIndex={playerIndex} x={x} /><td>{p.roles.join(', ') || '—'}</td>
             <td>{p.fireOnly ? <span className="pill muted" title={x.fireOnlyHint}><i />{x.fireOnly}</span> : p.block ? <span className="pill muted"><i />{x.blocked[p.block]}</span> : <span className={`muted-text ${p.dir ? '' : 'bad-text'}`}>{p.dir === 'main' ? x.fitsMain : p.dir === 'side' ? x.fitsSide : x.fitsNone}</span>}</td>
             <td>{p.fireOnly ? <div className="at2-actions" title={x.fireOnlyHint}>{[['fire', x.actFire], ['none', x.actNone]].map(([k, label]) => <label key={k} className={k === 'fire' ? 'at2-fire' : ''}><input type="radio" name={`${a.id}-${p.id}`} checked={d.action === k} onChange={() => setD(a.id, p.id, { action: k })} />{label}</label>)}</div> : p.block ? null : <div className="at2-actions">
               {[['list', x.actList], ['trade', x.actTrade], ['card', x.actCard], ['fire', x.actFire], ['none', x.actNone]].map(([k, label]) => <label key={k} className={k === 'fire' ? 'at2-fire' : ''} title={k === 'card' ? x.cardHint : undefined}><input type="radio" name={`${a.id}-${p.id}`} checked={d.action === k} disabled={k === 'trade' && !p.dir} onChange={() => setD(a.id, p.id, { action: k })} />{label}</label>)}

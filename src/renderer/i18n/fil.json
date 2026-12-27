@@ -5357,5 +5357,16 @@
   "no set in the shops": "walang set sa mga shop",
   "set in the shops · {n}/5 on the account": "may set sa mga shop · {n}/5 sa account",
   "The game starts a training only when BOTH strategies of the coach are SUPERFINE (4000 XP) or above; with one below, the app does not try and no card is used (it starts once that strategy reaches 4000 XP from matches). MASTER (6000) is the top.": "Sinisimulan lang ng laro ang training kapag PAREHONG strategy ng coach ay SUPERFINE (4000 XP) o mas mataas; kung may isang mas mababa, hindi ito sinusubukan ng app at walang card na nagagamit (magsisimula kapag umabot na sa 4000 XP ang strategy na iyon mula sa mga laban). MASTER (6000) ang pinakamataas.",
-  "{coach}: no training (both strategies need SUPERFINE, MASTER is the top)": "{coach}: walang training (parehong strategy ay kailangang SUPERFINE, MASTER ang pinakamataas)"
+  "{coach}: no training (both strategies need SUPERFINE, MASTER is the top)": "{coach}: walang training (parehong strategy ay kailangang SUPERFINE, MASTER ang pinakamataas)",
+  "Big 3 training: the game server was busy, tried again in a few minutes": "Big 3 training: abala ang server ng laro, sinubukan ulit makalipas ang ilang minuto",
+  "On the {n} chosen account(s) the missing {r} gear for {w} will be crafted and put on (materials are used). Go on?": "Sa {n} napiling account, gagawin at isusuot ang kulang na {r} gear para sa {w} (gagamit ng materials). Ituloy?",
+  "For": "Para sa",
+  "the first five": "ang first five",
+  "the bench": "ang bench",
+  "the first five + bench": "ang first five + bench",
+  "For: the first five, the bench, or the first five + bench. With the bench alone the first five keep their pieces; with both the best pieces go to the first five first. The game does not let a player below A- wear Epic or above (\"An EPIC item requires level 20+ and rating A- or above\"): such a player gets Rare (Pro) instead of the chosen quality.": "Para sa: ang first five, ang bench, o ang first five + bench. Kapag bench lang, hindi ginagalaw ang mga piraso ng first five; kapag pareho, napupunta muna sa first five ang pinakamagagandang piraso. Hindi pinapayagan ng laro na magsuot ng Epic o mas mataas ang player na mas mababa sa A- (\"An EPIC item requires level 20+ and rating A- or above\"): ang ganitong player ay binibigyan ng Rare (Pro) sa halip na ang napiling kalidad.",
+  "Hide equipped players": "Itago ang mga player na may equipment",
+  "Show equipped players ({n})": "Ipakita ang mga player na may equipment ({n})",
+  "{n}/5 gear": "{n}/5 gear",
+  "The player wears equipment (it must come off before a sale)": "May suot na equipment ang player (kailangang tanggalin bago ibenta)"
 }
