@@ -504,10 +504,26 @@ class ProfessionalService extends ProvingBase {
     this.strength = {}; // teamUserId -> { off, def, name, at }
   }
 
+  // Game update 2026-12-28: season / playoff / HOF / Honor / Legacy events answer "Invalid user ID"
+  // unless the socket is registered for the account (prof:load still answers any socket). A live
+  // connection another service registered is used as it is (registering again signs that one out);
+  // otherwise this socket registers. `close` leaves a borrowed connection open.
   async _read(account, signal) {
     const session = await this.sessions.get(account, { owner: 'professional' });
+    const borrowed = GameSocket.borrow?.(session.userId);
+    if (borrowed) return { gs: borrowed, session, close() {} };
     const gs = await GameSocket.open({ createSocket: this.createSocket, cookie: session.cookieHeader, signal });
-    return { gs, session };
+    try { await gs.register(session.userId, { signal, owner: 'Professional' }); } catch (error) { try { gs.close(); } catch {} throw error; }
+    return { gs, session, close() { try { gs.close(); } catch {} } };
+  }
+
+  // The page's read (no sign-in): the lane socket registers for one account after another.
+  async _readAs(gs, id, signal) {
+    const userId = this._userId(id);
+    const borrowed = GameSocket.borrow?.(userId);
+    if (borrowed && borrowed !== gs) return this._stage(id, borrowed, userId, signal);
+    await gs.register(userId, { signal, owner: 'Professional read', brief: true });
+    try { return await this._stage(id, gs, userId, signal); } finally { gs.releaseUser?.(userId); }
   }
 
   _q(gs, event, payload, ok, signal, timeoutMs = 12000) {
@@ -643,7 +659,7 @@ class ProfessionalService extends ProvingBase {
     // anonymous: no sign-in for a read (live 2026-11-13, user: "read them all at once"), a socket per lane
     const known = ids.filter(id => this.store.getAccounts().some(a => a.id === id) && this._userId(id));
     await eachWithSocket(known, () => GameSocket.open({ createSocket: this.createSocket }), async (gs, id) => {
-      try { await this._stage(id, gs, this._userId(id)); }
+      try { await this._readAs(gs, id); }
       catch (error) { this.info[id] = { stage: 'error', error: error.message, readAt: new Date(this.now()).toISOString() }; throw error; }
     });
     this.onChanged();
@@ -662,8 +678,9 @@ class ProfessionalService extends ProvingBase {
     await eachAtOnce(ids, async id => {
       const account = this.store.getAccounts().find(a => a.id === id);
       let gs = null;
+      let c = null;
       try {
-        const c = await this._read(account);
+        c = await this._read(account);
         gs = c.gs;
         const userId = c.session.userId;
         let r = await call(gs, 'season:reset', userId);
@@ -678,7 +695,7 @@ class ProfessionalService extends ProvingBase {
       } catch (error) {
         out[id] = { ok: false, error: error.message };
         this._log(id, 'warning', 'resetFailed', { error: error.message }, `Professional could not be reset: ${error.message}`);
-      } finally { try { gs?.close(); } catch {} }
+      } finally { c?.close(); }
     });
     this.onChanged();
     return { results: out, ...this.snapshot() };
@@ -688,13 +705,14 @@ class ProfessionalService extends ProvingBase {
   async createHof(id) {
     const account = this.store.getAccounts().find(a => a.id === id);
     if (!account) throw new Error('Account not found.');
-    const { gs, session } = await this._read(account);
+    const c = await this._read(account);
+    const { gs, session } = c;
     try {
       const r = await gs.call('createHOFSeason', { userId: session.userId }, 'playoff:createHOFSeasonSuccess', { timeoutMs: 20000, errorEvents: ['playoff:createHOFSeasonError'] });
       if (r?.success === false && !/already has an active HOF/i.test(String(r.error))) throw new Error(r.error || 'Hall of Fame could not be created.');
       this._log(id, 'success', 'hofCreated', {}, 'Hall of Fame season created');
       await this._stage(id, gs, session.userId);
-    } finally { try { gs.close(); } catch {} this.onChanged(); }
+    } finally { c.close(); this.onChanged(); }
     return this.snapshot();
   }
 
@@ -752,7 +770,8 @@ class ProfessionalService extends ProvingBase {
   async _account(id, signal) {
     const account = this.store.getAccounts().find(a => a.id === id);
     this._row(id, { status: 'login' });
-    const { gs, session } = await this._read(account, signal);
+    const conn = await this._read(account, signal);
+    const { gs, session } = conn;
     const userId = session.userId;
     let sim = null;
     let failures = 0;
@@ -826,7 +845,7 @@ class ProfessionalService extends ProvingBase {
       }
     } finally {
       try { sim?.close(); } catch {}
-      try { gs.close(); } catch {}
+      conn.close();
     }
     this._row(id, { status: this.run.accounts[id].played ? 'done' : 'noAttempts', left: 0 });
   }

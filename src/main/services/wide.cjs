@@ -96,7 +96,9 @@ class Feed {
 // every 10-second scan and the app's RAM climbed): `sockets` connections, each with `perSocket`
 // requests in flight, so the same speed with 8 sockets instead of 200. A socket that drops is
 // replaced for the lane's next item. Only for ack()-style requests (several may share a socket).
-async function eachOnFewSockets(items, open, fn, { sockets = 8, perSocket = 25, onError = null } = {}) {
+// 2026-12-28: the game refuses more than ~30 requests in 10 s on one connection; each connection now
+// paces itself (~1.8/s), so more lanes keep the speed
+async function eachOnFewSockets(items, open, fn, { sockets = 32, perSocket = 25, onError = null } = {}) {
   const list = [...(items || [])];
   if (!list.length) return;
   let next = 0;

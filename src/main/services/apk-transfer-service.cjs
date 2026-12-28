@@ -34,10 +34,14 @@ const CONCURRENCY = 200;
 // The balances, listings and rosters are read WITHOUT signing in (anonymous reads by userId, checked
 // live 2026-12-06) on READ_SOCKETS shared sockets; only main, the accounts with a sale to claim and
 // the eligible sides sign in (before: all 1145 signed in first, user: "the start takes too long").
-const READ_SOCKETS = 20;
+const READ_SOCKETS = 40; // 2026-12-28: ~1.8 requests a second per connection (game-socket pace)
 const ACCEPT_WAIT_MS = 7000;
 const ACCEPT_TRIES = 3;
 const TRADE_BATCH = 5;
+// a trade the game did not answer for (room list / room / selection / connection) is tried again
+const TRADE_TRANSIENT = /no tradeRoomList|no joinedRoomData|no tradeSelectionUpdate|no acceptTradeUpdate|timed out|disconnected|closed this connection|transaction|slow down|server error/i;
+const TRADE_RETRIES = 3;
+const TRADE_RETRY_MS = process.env.NODE_TEST_CONTEXT ? 5 : 5000;
 const CURRENCIES = { APK: { mode: 'APK_TICKET', key: 'apk' }, TIX: { mode: 'TICKET', key: 'tix' } };
 
 const int = (v, d) => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : d);
@@ -731,7 +735,13 @@ class ApkTransferService {
         const room = R.ROSTER_MAX - R.rosterOf(await main.roster()).total;
         if (Number.isFinite(tk) && tk < salary) { broke = true; tally.failed += list.length - i; this._log(config.mainId, 'warning', 'cardNoTk', { have: tk, need: salary }, `${this._name(config.mainId)} has ${tk} TK, the salaries need ${salary}: the rest stays on the sides`); break; }
         if (room < part.length) { tally.failed += part.length; this._log(config.mainId, 'warning', 'cardNoRoom', { name: part[0].player }, `${this._name(config.mainId)} has no free roster place for the players coming back`); continue; }
-        const traded = await this._trade(main, side, part.map(t => ({ id: t.playerId })), signal);
+        // a trade room the game did not answer for is tried again after a pause (2026-12-28: 3 of 26
+        // sides "No tradeRoomList" → the players stayed on alliance accounts over the salary cap)
+        let traded = await this._trade(main, side, part.map(t => ({ id: t.playerId })), signal);
+        for (let k = 1; !traded.success && k <= TRADE_RETRIES && TRADE_TRANSIENT.test(traded.message || ''); k++) {
+          await sleep(TRADE_RETRY_MS * k, signal);
+          traded = await this._trade(main, side, part.map(t => ({ id: t.playerId })), signal);
+        }
         if (!traded.success) { tally.failed += part.length; this._log(sideId, 'warning', 'cardTradeFailed', { error: traded.message }, `Trade back to ${this._name(config.mainId)} failed: ${traded.message}`); continue; }
         let r = null;
         for (let k = 0; k < 6; k++) {

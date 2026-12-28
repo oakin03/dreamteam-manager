@@ -18,6 +18,9 @@ function fakeGame({ season = 'none', played = 0, left = 2, propsUsed = 0, cards 
     s.emit = (event, p) => {
       state.emitted.push(event);
       setImmediate(() => {
+        if (event === 'register') { s.reg = p.userId; state.registers = (state.registers || 0) + 1; return local('registrationSuccess', { success: true }); }
+        // game update 2026-12-28: everything but prof:load answers only a registered socket
+        if (event !== 'prof:load' && event !== 'getTeamInfo' && /^(season|playoff|playoffs|hof|honorway|legacyway):/.test(event) && s.reg !== p.userId) { state.invalid = (state.invalid || 0) + 1; return local(`${event}Error`, { success: false, error: 'Invalid user ID' }); }
         if (event === 'prof:load') local('professionalUserData', { success: true, dailyProfessionalMatches: state.left, propsRefillsUsed: state.propsUsed, profMatchCards: state.cards, refillsUsed: 0, professionalSeasonCompleted: state.season !== 'none' && state.played >= 82 });
         if (event === 'hof:loadTeams') return state.hof ? local('hof:loadTeamsSuccess', { hofSeason: { isCompleted: state.hof.every(t => t.defeated) }, teams: state.hof.map(t => ({ teamUserId: t.id, displayName: t.name, status: t.defeated ? 'DEFEATED' : 'AVAILABLE' })), attempts: { dailyProfessionalMatches: state.left } }) : local('hof:loadTeamsError', { error: 'No active HOF season found for user' });
         if (event === 'honorway:loadTeams' || event === 'legacyway:loadTeams') {

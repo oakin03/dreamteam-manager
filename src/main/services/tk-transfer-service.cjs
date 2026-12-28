@@ -5,7 +5,7 @@ const { eachWithSocket } = require('./wide.cjs');
 // The sides' TK and listings are read WITHOUT signing in (anonymous reads by userId, checked live
 // 2026-12-06) on a few shared sockets. Signing every side in at once (1000 sockets) made 277 of them
 // time out ("Game socket connection timed out", 2026-12-06); now only the side being used signs in.
-const READ_SOCKETS = 20;
+const READ_SOCKETS = 40; // 2026-12-28: ~1.8 requests a second per connection (game-socket pace)
 const R = require('./trade-rules.cjs');
 
 // TK transfer (user rules 2026-10-25): moves TK from side accounts to the main account

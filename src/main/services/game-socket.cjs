@@ -57,9 +57,11 @@ class GameSocket {
   static async open(options = {}) {
     const tries = options.retries ?? GameSocket.retries;
     for (let attempt = 0; ; attempt++) {
-      try { return await GameSocket._openOnce(options); }
-      catch (error) {
-        if (error?.name === 'AbortError' || attempt >= tries || !/could not connect|websocket error|xhr poll|transport/i.test(error?.message || '')) throw error;
+      try {
+        await connectSlot(options.signal);
+        try { return await GameSocket._openOnce(options); } finally { connectDone(); }
+      } catch (error) {
+        if (error?.name === 'AbortError' || attempt >= tries || !/could not connect|websocket error|xhr poll|transport|timed out/i.test(error?.message || '')) throw error;
         await new Promise((resolve, reject) => {
           const t = setTimeout(resolve, 1000 * (attempt + 1) + Math.floor(Math.random() * 1000));
           options.signal?.addEventListener('abort', () => { clearTimeout(t); reject(abortError()); }, { once: true });
@@ -89,7 +91,7 @@ class GameSocket {
         socket.off('connect', onConnect);
         socket.off('connect_error', onError);
         signal?.removeEventListener('abort', onAbort);
-        if (error) { socket.close(); reject(error); } else { const conn = new GameSocket(socket); conn.cookie = cookie; resolve(conn); }
+        if (error) { socket.close(); reject(error); } else { const conn = new GameSocket(socket); conn.cookie = cookie; conn.path = path; resolve(conn); }
       }
       socket.on('connect', onConnect);
       socket.on('connect_error', onError);
@@ -109,11 +111,19 @@ class GameSocket {
       reply = await this._call(event, payload, replyEvent, options);
     }
     if (rateLimited(reply)) throw rateError(event, reply);
+    // 2026-12-28: "Player must unequip all items before selling" (Draft: 11 times on one player, he
+    // stayed on the account and pushed it over the salary cap). Every listing goes through here:
+    // the items come off once and the listing is sent again.
+    if (event === 'market:sellPlayer' && reply?.success === false && /unequip/i.test(String(reply.message || reply.error || '')) && payload?.playerId) {
+      await this._call('equipment:unequipSelected', { userId: payload.userId, playerId: payload.playerId }, 'equipment:unequipSelectedResult', { ...options, timeoutMs: 20000 }).catch(() => null);
+      await delay(GameSocket.unequipGapMs, options.signal);
+      reply = await this._call(event, payload, replyEvent, options);
+    }
     return reply;
   }
 
   _call(event, payload, replyEvent, { timeoutMs = DEFAULT_TIMEOUT_MS, signal = null, errorEvents = [] } = {}) {
-    const run = () => new Promise((resolve, reject) => {
+    const run = () => this._pace(signal).then(() => new Promise((resolve, reject) => {
       if (signal?.aborted) return reject(abortError());
       const timer = setTimeout(() => finish(new Error(`No reply to ${event}.`)), timeoutMs);
       const onReply = data => finish(null, data);
@@ -138,7 +148,7 @@ class GameSocket {
       socket.on('disconnect', onDisconnect);
       signal?.addEventListener('abort', onAbort, { once: true });
       if (payload === undefined) socket.emit(event); else socket.emit(event, payload);
-    });
+    }));
     const result = this.queue.then(run, run);
     this.queue = result.catch(() => {});
     return result;
@@ -163,8 +173,22 @@ class GameSocket {
     return reply;
   }
 
+  // 2026-12-28 the game allows ~30 fast requests per connection, then "Please slow down" (a new
+  // connection is not limited; ~3 a second never is): every connection keeps under it by itself
+  // Only /socket/ is limited (live 12-28: 120 getUserActiveMatch at once on /simulation-socket/ all
+  // answered in 0.4 s), so the shared match-end polls of 200 accounts are never slowed.
+  _pace(signal) {
+    const p = GameSocket.pace;
+    if (!p || (this.path && this.path !== '/socket/')) return Promise.resolve();
+    const now = Date.now();
+    this._tokens = Math.min(p.burst, (this._tokens ?? p.burst) + ((now - (this._tokAt ?? now)) / 1000) * p.perSec);
+    this._tokAt = now;
+    this._tokens -= 1;
+    return this._tokens >= 0 ? Promise.resolve() : delay((-this._tokens / p.perSec) * 1000, signal);
+  }
+
   _ack(event, payload, { timeoutMs = DEFAULT_TIMEOUT_MS, signal = null } = {}) {
-    return new Promise((resolve, reject) => {
+    return this._pace(signal).then(() => new Promise((resolve, reject) => {
       if (signal?.aborted) return reject(abortError());
       const onAbort = () => reject(abortError());
       signal?.addEventListener('abort', onAbort, { once: true });
@@ -172,7 +196,7 @@ class GameSocket {
         signal?.removeEventListener('abort', onAbort);
         if (error) reject(new Error(`No reply to ${event}.`)); else { noteReply(this, data); resolve(data); }
       });
-    });
+    }));
   }
 
   // Writes on /socket/ (market remove/sell/claim) are tied to the user the
@@ -313,6 +337,22 @@ let kickListener = null;
 // ("Too many requests. Try again in N seconds" after syntheses is not this: those services wait N s.)
 const rateLimited = r => Boolean(r && typeof r === 'object' && r.success === false && (r.rateLimited === true || /please slow down/i.test(String(r.message || r.error || ''))));
 
+// at most GameSocket.connectMax connections are being opened at once (2026-12-28: a relist of ~360
+// accounts opened them all together; ~300 failed with "timed out" / "websocket error" and Quick Play
+// and TK Transfer could not connect in those minutes either). Open ones are not limited.
+let connecting = 0;
+const connectWaiters = [];
+function connectSlot(signal) {
+  if (connecting < GameSocket.connectMax) { connecting++; return Promise.resolve(); }
+  return new Promise((resolve, reject) => {
+    const w = () => { signal?.removeEventListener('abort', onAbort); resolve(); };
+    const onAbort = () => { const i = connectWaiters.indexOf(w); if (i >= 0) connectWaiters.splice(i, 1); reject(abortError()); };
+    connectWaiters.push(w);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+function connectDone() { const next = connectWaiters.shift(); if (next) next(); else connecting = Math.max(0, connecting - 1); }
+
 // still refused after the waits: an error, never an answer a service could take for "nothing there"
 function rateError(event, reply) { const e = new Error(`${reply.message || reply.error || 'Too many requests.'} (${event})`); e.code = 'RATE_LIMITED'; return e; }
 
@@ -348,5 +388,12 @@ GameSocket.registerWaitMs = 1500;
 // a "Too many requests. Please slow down." answer: wait rateWaitMs, 2x, 4x … and ask again
 GameSocket.rateRetries = 5;
 GameSocket.rateWaitMs = 1000;
+// per connection: a burst, then this many requests a second (measured: ~30 in 10 s, then refused; 2.5/s still refused after ~28, ~1.9/s never);
+// the tests run without it
+GameSocket.pace = process.env.NODE_TEST_CONTEXT ? null : { burst: 10, perSec: 1.8 };
+// connections being opened at the same time
+GameSocket.connectMax = 100;
+// after an unequip the game is still busy with the items for a moment ("being processed by another operation")
+GameSocket.unequipGapMs = process.env.NODE_TEST_CONTEXT ? 0 : 1500;
 
 module.exports = { GameSocket, SOCKET_URL, autoRegister, noteSession, notLoggedIn };

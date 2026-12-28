@@ -5406,5 +5406,6 @@
  "chosen automatically": "kusang napili",
  "own Exclusive": "sariling Exclusive",
  "None of the scanned accounts has enough Essence for a piece.": "Wala sa mga nasuring account ang may sapat na Essence para sa isang piraso.",
- "Pieces that can be crafted": "Mga pirasong puwedeng gawin"
+ "Pieces that can be crafted": "Mga pirasong puwedeng gawin",
+ "The bench list of {count} account(s) could not be read ({names}): {error}": "Hindi mabasa ang listahan ng bench ng {count} account ({names}): {error}"
 }

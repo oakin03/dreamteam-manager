@@ -31,7 +31,7 @@ const ACCOUNT_TIMEOUT_MS = 2 * 60 * 1000; // a scan / claim of one account is gi
 // user nor the page and come back out of order when several are in flight (56-76 of 80 mismatched
 // live), so each socket has ONE request in flight; READ_SOCKETS sockets share all accounts.
 // Live 2026-12-03, 300 accounts / 342 pages: 24 sockets 5.0 s, 40 sockets 4.0 s (incl. ~1 s connect).
-const READ_SOCKETS = 40;
+const READ_SOCKETS = 80; // 2026-12-28: ~1.8 requests a second per connection (game-socket pace)
 const READ_ATTEMPTS = 3;
 const MAX_ATTEMPTS = 5;
 const CURRENCY = { APK_TICKET: 'APK', TICKET: 'TIX' };

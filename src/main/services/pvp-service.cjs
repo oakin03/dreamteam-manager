@@ -32,7 +32,7 @@ const ARENA_POLL_MS = 60 * 1000;          // besides the game's open/close broad
 // those reads go over READ_SOCKETS connections, and the end of a match is watched on the
 // account's own simulation socket, polled only after MATCH_MIN_MS (matches last 260-310 s).
 const ARENA_TTL_MS = 20 * 1000;
-const READ_SOCKETS = 8;
+const READ_SOCKETS = 16; // 2026-12-28: ~1.8 requests a second per connection (game-socket pace)
 const MATCH_MIN_MS = 240 * 1000;
 const REGISTER_WAIT_MS = 2000;            // a fresh sim socket's first find may beat its register
 

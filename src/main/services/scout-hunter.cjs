@@ -659,6 +659,10 @@ class ScoutHunter {
     // right after, and a team over the cap is fine for that moment. The check had left players
     // unsigned ("no account could take it · cap 3").
     const fitsCap = () => true;
+    // ...but an account with cap room for the player is picked first (user 2026-12-28: alliance
+    // accounts at the cap edge went over it with every signing and Tower / Quick Play / Ascent
+    // stopped until the player had left); over the cap only when no account with room can sign it.
+    const roomFirst = (a, b) => ((info.get(b).room >= price) - (info.get(a).room >= price)) || info.get(b).funds - info.get(a).funds;
     const can = async id => {
       if (this.isBusy(id)) { why.busy++; return false; }
       if (lv30 && this._level(id) < 30) return false;
@@ -677,7 +681,7 @@ class ScoutHunter {
     if (!buyer) {
       const friends = [...this.friendsBy.entries()].filter(([, set]) => set.has(f.ownerUser)).map(([id]) => id).filter(id => id !== ownerAcc);
       for (const id of friends) await can(id);
-      const ok = friends.filter(id => info.get(id) && info.get(id).funds >= price && !info.get(id).ids.has(f.agent.id) && info.get(id).total < 11 && fitsCap(info.get(id)) && fits(id)).sort((a, b) => info.get(b).funds - info.get(a).funds);
+      const ok = friends.filter(id => info.get(id) && info.get(id).funds >= price && !info.get(id).ids.has(f.agent.id) && info.get(id).total < 11 && fitsCap(info.get(id)) && fits(id)).sort(roomFirst);
       if (ok.length) { buyer = ok[0]; via = 'friend'; }
     }
     // 3. a new friendship (only when the owner is our account; never with Main)
@@ -688,7 +692,7 @@ class ScoutHunter {
         const pool = await this._richest(pool0, price);
         for (const [id, st] of await this._stats(pool)) info.set(id, st);
         for (const id of pool) await can(id);
-        const ok = pool.filter(id => info.get(id) && info.get(id).funds >= price && !info.get(id).ids.has(f.agent.id) && info.get(id).total < 11 && fitsCap(info.get(id)) && fits(id)).sort((a, b) => info.get(b).funds - info.get(a).funds);
+        const ok = pool.filter(id => info.get(id) && info.get(id).funds >= price && !info.get(id).ids.has(f.agent.id) && info.get(id).total < 11 && fitsCap(info.get(id)) && fits(id)).sort(roomFirst);
         const befriend = async id => {
           await this.friendNet._befriend(id, ownerAcc);
           if (!this.friendsBy.has(id)) this.friendsBy.set(id, new Set());

@@ -77,3 +77,28 @@ test('a brief hold is waited for at most a few seconds; a stop ends the wait', a
   await assert.rejects(p, /Aborted/);
   brief.close();
 });
+
+test('2026-12-28: a listing refused for equipped items takes the items off and is sent once more', async () => {
+  const sent = [];
+  let equipped = true;
+  const createSocket = () => {
+    const s = new EventEmitter();
+    const local = EventEmitter.prototype.emit.bind(s);
+    s.off = s.removeListener; s.connected = true; s.close = () => { s.connected = false; }; s.connect = () => {};
+    s.emit = (event, p) => {
+      sent.push(event);
+      setImmediate(() => {
+        if (event === 'equipment:unequipSelected') { equipped = false; local('equipment:unequipSelectedResult', { success: true, playerId: p.playerId }); }
+        if (event === 'market:sellPlayer') local('market:sellResult', equipped ? { success: false, message: 'Player must unequip all items before selling.' } : { success: true });
+      });
+      return true;
+    };
+    setImmediate(() => local('connect'));
+    return s;
+  };
+  const gs = await GameSocket.open({ createSocket });
+  const r = await gs.call('market:sellPlayer', { userId: 'u', playerId: 'p', price: 10, paymentMode: 'TICKET' }, 'market:sellResult', { timeoutMs: 2000 });
+  gs.close();
+  assert.equal(r.success, true);
+  assert.deepEqual(sent, ['market:sellPlayer', 'equipment:unequipSelected', 'market:sellPlayer']);
+});

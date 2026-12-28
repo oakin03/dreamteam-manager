@@ -82,9 +82,9 @@ const MAKE_GAP_MS = 5300;
 // one, ~4 min, inside the claim lock, so the sides waited for each other): read over a few anonymous
 // connections at once and kept a while (a trade updates its own numbers).
 const FUNDS_TTL_MS = 3 * 60 * 1000;
-const FUNDS_SOCKETS = 20;
+const FUNDS_SOCKETS = 40;
 // Sides with nothing to do are not signed in (user 2026-12-14); their boards are read without a sign-in.
-const IDLE_SOCKETS = 20;
+const IDLE_SOCKETS = 40;
 const MAKE_RETRY_MS = [5000, 10000, 20000, 40000, 60000];
 const PREFLIGHT_PARALLEL = WIDE; // every account at once (user 2026-11-11)
 const ACCEPT_TRIES = 3;
@@ -266,10 +266,13 @@ class AutoTradeEngine {
           const account = accounts[i];
           // prepared a moment ago (Hazırlık): its bench decisions are done, nothing is asked again
           if (prep?.accounts?.[account.id]) { out[i] = { id: account.id, name: account.name, prepared: prep.at, funds: null, total: null, starters: null, bench: [] }; continue; }
+          try {
           let userId = this._userIdOf(account.id);
           if (!userId) userId = (await this.sessions.get(account, { owner: 'auto-trade' })).userId;
           anon ||= await GameSocket.open({ createSocket: this.createSocket });
-          const roster = R.rosterOf(await anon.ack('getTeamOptimized', { userId }));
+          const team = await anon.ack('getTeamOptimized', { userId });
+          if (!team?.players) throw new Error(team?.message || team?.error || 'The roster could not be read.');
+          const roster = R.rosterOf(team);
           const info = await anon.call('getUserBasicInfo', { userId }, 'userBasicInfo').catch(() => null);
           out[i] = {
             id: account.id, name: account.name, userId, funds: Number(info?.funds) || null,
@@ -278,9 +281,18 @@ class AutoTradeEngine {
             // gear: pieces the player wears (getTeamOptimized equippedItems {jersey, pants, …}), for 'hide equipped' (user 2026-12-27)
             bench: roster.bench.map(p => { const lp = this._listPrice(p, account.id); return { ...this._row(p, cfg, roleMap, roleNames, { status: 'existing', block: R.tradeBlock(p), fireOnly: R.fireOnly(p) }), gear: Object.values(p.equippedItems || {}).filter(Boolean).length, listPrice: lp.fire ? null : { price: lp.price, currency: lp.currency } }; })
           };
+          } catch (error) {
+            if (error?.name === 'AbortError') throw error;
+            // one unreadable account does not fail the whole read (user 2026-12-28: "with every account the
+            // preparation errors"); its row says why, and a broken connection is opened again
+            out[i] = { id: account.id, name: account.name, error: error.message, funds: null, total: null, starters: null, bench: [] };
+            if (/socket|connect|disconnected|timed out/i.test(error.message)) { try { anon?.close(); } catch {} anon = null; }
+          }
         }
       } finally { try { anon?.close(); } catch {} }
     }));
+    const failed = out.filter(x => x?.error);
+    if (failed.length) this._log('warning', 'at2.preflightFailed', { count: failed.length, names: failed.slice(0, 10).map(x => x.name).join(', '), error: failed[0].error }, `${failed.length} account(s) could not be read for the bench list (${failed.slice(0, 10).map(x => x.name).join(', ')}): ${failed[0].error}`);
     return { accounts: out.filter(Boolean) };
   }
 
