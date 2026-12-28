@@ -1,4 +1,5 @@
 const { GameSocket } = require('./game-socket.cjs');
+const { OwnedSwap, isFiveError } = require('./owned-swap.cjs');
 const customer = require('./customer-guard.cjs');
 const { isNetError } = require('./game-health.cjs');
 const { TradeGameAccount, sleep } = require('./trade-game-client.cjs');
@@ -430,10 +431,18 @@ class DraftService {
       await conn.register(session.userId, { owner: 'Draft' });
       for (const it of items) {
         let r = null;
-        for (let attempt = 0; attempt < 4; attempt++) {
+        let benched = false;
+        for (let attempt = 0; attempt < 5; attempt++) {
           r = await conn.call('market:sellPlayer', { userId: session.userId, playerId: it.id, price: Number(it.price), paymentMode: it.currency === 'TIX' ? 'TICKET' : 'APK_TICKET' }, 'market:sellResult', { timeoutMs: 20000 });
           const wait = r?.retryAfter ?? Number(String(r?.message || '').match(/please wait (\d+)/i)?.[1]);
           if (r?.success === false && Number.isFinite(wait)) { await new Promise(res => setTimeout(res, wait * 1000 + 250)); continue; }
+          // he sits in the starting five of a 5-player roster: to the bench (a filler comes in when needed), then again
+          if (r?.success === false && !benched && isFiveError(r?.message || r?.error)) {
+            benched = true;
+            const b = await this._benchFor(accountId, conn, session.userId, it.id);
+            if (b?.ok) continue;
+            r = { success: false, message: `${r.message || r.error} · ${b?.message || b?.reason || ''}` };
+          }
           break;
         }
         const row = (drafted[accountId] || []).find(p => p.id === it.id);
@@ -447,6 +456,12 @@ class DraftService {
       this.onChanged();
     }
     return this.snapshot();
+  }
+
+  // the player out of the starting five before a sale / trade / fire (see OwnedSwap.benchFor)
+  async _benchFor(accountId, conn, userId, playerId) {
+    const os = new OwnedSwap({ gs: conn, userId, log: (level, code, params, message) => this._log(level, code, params, message, accountId) });
+    return os.benchFor(playerId).catch(error => ({ ok: false, reason: 'failed', message: error.message }));
   }
 
   // the player ids on an account's roster, read without logging in
@@ -499,7 +514,11 @@ class DraftService {
     try {
       for (const id of ids) {
         const name = this._rowName(accountId, id);
-        const r = await t.fire(id).catch(error => ({ success: false, error: error.message }));
+        let r = await t.fire(id).catch(error => ({ success: false, error: error.message }));
+        if (!r?.success && isFiveError(r?.error || r?.message)) {
+          const b = await this._benchFor(accountId, t.conn, t.userId, id);
+          if (b?.ok) r = await t.fire(id).catch(error => ({ success: false, error: error.message }));
+        }
         // already off the roster (fired by hand / sold) counts as gone
         const ok = r?.success || /not (found|in)/i.test(String(r?.error || r?.message || ''));
         if (ok) gone.push(id); else failed = r?.error || r?.message || 'Fire refused';
@@ -520,6 +539,12 @@ class DraftService {
     const s = await TradeGameAccount.open({ owner: 'Draft', account: from, sessions: this.sessions, createSocket: this.createSocket });
     let roomId = null;
     try {
+      // the game trades away only bench players and keeps 5 (a drafted player in the starting five of a 4+1 roster)
+      const first5 = new Set(((await s.roster().catch(() => null))?.players?.starters || []).map(p => p.id));
+      for (const id of ids.filter(id => first5.has(id))) {
+        const b = await this._benchFor(fromId, s.conn, s.userId, id);
+        if (b && !b.ok && b.reason !== 'notInRoster') throw new Error(`The player could not be moved to the bench: ${b.message || b.reason}`);
+      }
       const password = String(Math.floor(100000 + Math.random() * 900000));
       roomId = await s.createRoom('Draft', password);
       const sideJoined = s.expect('joinedRoomData', d => d?.roomId === roomId);
@@ -589,7 +614,13 @@ class DraftService {
       else if (fallback?.price) items.push({ id: r.id, price: fallback.price, currency: fallback.currency || 'APK' });
       else this._log('warning', 'df.noPrice', { name: r.name }, `${r.name}: no price to list at · left on the list`, spenderId);
     }
-    if (items.length) await this.listPlayers(spenderId, items);
+    if (items.length) {
+      await this.listPlayers(spenderId, items);
+      // a refused listing stays on the list: thrown, so Auto Draft tries again in 30 s (it used to count as
+      // done and waited for the room's end or the next start, user 2026-12-28)
+      const left = (this._drafted()[spenderId] || []).filter(r => items.some(it => it.id === r.id));
+      if (left.length) throw Object.assign(new Error(`${left.map(r => r.name).join(', ')} could not be listed`), { listOn: spenderId, ids: left.map(r => r.id) });
+    }
     if (fire.length) {
       this._log('info', 'df.fireNoDisc', { names: fire.map(r => r.name).join(', ') }, `${fire.map(r => r.name).join(', ')}: not signed at the 5% cut · fired (Auto Trade price list: fire when not cut)`, spenderId);
       await this.firePlayers(spenderId, fire.map(r => r.id));

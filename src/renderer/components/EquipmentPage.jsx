@@ -1,6 +1,6 @@
 import useDismiss from './useDismiss';
 import SkillsTab from './SkillsTab';
-import { MaterialBatch, ManyPanel, RosterTab, SkillPlan, DismantleBatch, OutfitBatch, StarterEnhanceBatch, levelOf } from './EquipmentBulk';
+import { MaterialBatch, ManyPanel, RosterTab, SkillPlan, DismantleBatch, OutfitBatch, StarterEnhanceBatch, RefineBatch, ConvertBatch, ExclusiveBatch, levelOf } from './EquipmentBulk';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import SortTable from './SortTable';
 import { filOf } from '../i18n-fil';
@@ -143,7 +143,10 @@ export default function EquipmentPage({ state, t, toast, msgText }) {
       {tab === 'skills' && <SkillsTab accountId={eq.accountId} accounts={state.accounts || []} t={t} toast={toast} />}
       {tab === 'dismantle' && <DismantleBatch state={state} t={t} toast={toast} accountId={eq.accountId} batch={eq.batch} busy={busy} gear={eq.gear || []} />}
       {tab === 'outfit' && <OutfitBatch state={state} t={t} toast={toast} accountId={eq.accountId} batch={eq.batch} busy={busy} />}
+      {tab === 'outfit' && <ExclusiveBatch state={state} t={t} toast={toast} accountId={eq.accountId} batch={eq.batch} busy={busy} />}
       {tab === 'enhance' && <StarterEnhanceBatch state={state} t={t} toast={toast} accountId={eq.accountId} batch={eq.batch} busy={busy} />}
+      {tab === 'convert' && <ConvertBatch state={state} t={t} toast={toast} accountId={eq.accountId} batch={eq.batch} busy={busy} />}
+      {tab === 'refine' && <RefineBatch state={state} t={t} toast={toast} accountId={eq.accountId} batch={eq.batch} busy={busy} />}
       {!m || tab === 'skills' || tab === 'dismantle' || tab === 'outfit' ? null : <>
         {tab === 'roster' && <RosterTab roster={eq.roster || []} gear={gear} t={t} busy={busy} toast={toast} />}
         {tab === 'gear' && <GearTab gear={gear} x={x} onSelect={id => { setSelected(id); }} selected={selected} />}

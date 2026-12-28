@@ -60,8 +60,15 @@ class TaskRegistry {
     const entry = this.tasks.get(id);
     if (!entry) throw new Error(`Task not found: ${id}`);
     if (entry.loadError) throw new Error(entry.loadError);
-    delete require.cache[require.resolve(entry.codePath)];
-    const plugin = require(entry.codePath);
+    // compiled again only when the file changed (2026-12-28: every account's start compiled the task
+    // anew; "Start all" on 1146 accounts froze the app, 60 % of the main thread in the compiler)
+    const mtime = fs.statSync(entry.codePath).mtimeMs;
+    if (!entry.plugin || entry.mtime !== mtime) {
+      delete require.cache[require.resolve(entry.codePath)];
+      entry.plugin = require(entry.codePath);
+      entry.mtime = mtime;
+    }
+    const plugin = entry.plugin;
     if (!plugin || typeof plugin.prepare !== 'function' || typeof plugin.run !== 'function') throw new Error('Task plugin must export prepare(ctx) and run(ctx, prepared).');
     return { plugin, manifest: entry };
   }

@@ -33,6 +33,8 @@ const isOwnedError = message => /already own/i.test(String(message || ''));
 // the game never lets a temporary player be sold, so it can never be parked (2026-11-19, Trophy)
 const isTemporaryError = message => /temporary player/i.test(String(message || ''));
 const FILLER_TRIES = 5;
+// "You must have at least 5 players on your team" (sell / trade) / "Team must have more than 5 players" (fire)
+const isFiveError = message => /at least 5 players|more than 5 players/i.test(String(message || ''));
 const BUSY_RE = /being processed|another operation/i;
 const BUSY_RETRIES = [1500, 3000, 5000, 8000];
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
@@ -122,6 +124,38 @@ class OwnedSwap {
     const r = await this.gs.call('getUserBasicInfo', { userId: this.userId }, 'userBasicInfo', { timeoutMs: TIMEOUT_MS }).catch(() => null);
     return { cap: Number(r?.salaryCap), used: Number(r?.totalSalaryUsed) };
   }
+  // The game sells, trades away and fires only bench players and never lets the roster drop under 5.
+  // An account left with 4 players (the rest sold or listed) puts a new signing straight into the
+  // empty starting slot, and then the sale is refused: drafted and Scout players stayed on Harcayıcı
+  // accounts (user 2026-12-28: two Harcayıcı accounts had a drafted PG in the starting five, nobody on the bench).
+  // Before the sale: a bench player takes his slot; with no one on the bench the cheapest Scout
+  // player the account can pay is signed first. That filler stays (the roster is at 5 again, so the
+  // next sale on the account works at once).
+  async benchFor(playerId) {
+    let squad = await this.squad();
+    if (!squad.some(p => p.playerId === playerId)) return { ok: false, reason: 'notInRoster' };
+    let filler = null;
+    if (squad.length <= ROSTER_MIN) {
+      filler = await this._signFiller(squad);
+      if (!filler?.playerId) return { ok: false, reason: 'noFiller', message: 'No Scout player the account\'s TK covers' };
+      this.log('info', 'os.fillerKept', { name: filler.name }, `${filler.name} signed from the Scout so the roster stays at 5 (kept)`);
+      squad = await this.squad();
+    }
+    const me = squad.find(p => p.playerId === playerId);
+    if (!me) return { ok: false, reason: 'notInRoster' };
+    if (!me.slot) return { ok: true, filler };
+    const bench = squad.filter(p => !p.slot && p.playerId !== playerId).sort((a, b) => (a.benchSlot ?? 99) - (b.benchSlot ?? 99));
+    const sub = (filler && bench.find(p => p.playerId === filler.playerId)) || bench[0];
+    if (!sub) return { ok: false, reason: 'noBench', message: 'Nobody on the bench to take the slot' };
+    const starters = squad.filter(p => p.slot).map(p => ({ playerId: p.playerId === playerId ? sub.playerId : p.playerId, slot: p.slot }));
+    const rest = [...bench.filter(p => p !== sub), me].map((p, i) => ({ playerId: p.playerId, benchSlot: i + 1 }));
+    this.onActivity();
+    const r = await this.gs.ack('updatePlayerPositions', { userId: this.userId, starters, bench: rest }, { timeoutMs: TIMEOUT_MS }).catch(e => ({ success: false, message: e.message }));
+    if (!r?.success) return { ok: false, reason: 'lineup', message: `lineup: ${r?.message || r?.error || '?'}` };
+    await sleep(this.gapMs);
+    return { ok: true, filler, swapped: sub.playerId };
+  }
+
   sell(playerId, price, currency) { return this._call('market:sellPlayer', { userId: this.userId, playerId, price: Number(price), paymentMode: PAYMENT_MODE[currency] || 'TICKET' }, 'market:sellResult'); }
   cancel(ticketId) { return this._call('market:cancelPlayerListing', { userId: this.userId, ticketId }, 'cancelResult'); }
 
@@ -273,4 +307,4 @@ class OwnedSwap {
   }
 }
 
-module.exports = { OwnedSwap, pickFiller, lineupFor, isOwnedError, isTemporaryError, PARK_PRICE };
+module.exports = { OwnedSwap, pickFiller, lineupFor, isOwnedError, isTemporaryError, isFiveError, PARK_PRICE };

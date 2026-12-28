@@ -2,7 +2,7 @@ import useDismiss from './useDismiss';
 import { useEffect, useMemo, useState } from 'react';
 import SortTable from './SortTable';
 import { filOf } from '../i18n-fil';
-import { GroupedPicks, useGroupedRows, groupRowOf, asAccounts } from './AccountGroups';
+import { GroupedPicks, useGroupedRows, groupRowOf, asAccounts, RolePick } from './AccountGroups';
 
 // Equipment page additions (user 2026-11-13): materials upgraded on many accounts at once,
 // several pieces strengthened in a row, gear put on / taken off roster players, and one skill
@@ -39,9 +39,17 @@ const TEXT = {
     outRarity: 'Kalite', outRun: 'Üret ve kuşan ({n} hesap)', outAsk: 'Seçili {n} hesapta {w} için eksik {r} ekipmanlar üretilip kuşanılacak (malzeme harcanır). Devam edilsin mi?', outWho: 'Kimlere', who: { five: 'İlk 5', bench: 'Yedekler', all: 'İlk 5 + yedekler' }, outYes: 'Evet, başlat',
     outBaseWarn: '{r} üretmek için aynı yuvanın +12 olan {b} parçası gerekir (oyun bunu tüketir). Hesapta yoksa:', outBaseMake: '{b} üret ve +12\'ye bas ({s} taşı harcanır)', outBaseReady: 'Sadece hazır +12 olanları kullan', outWorn: 'Oyunculara takılı +12 parçaları da kullan (önce oyuncudan çıkarılır)',
     outRes: { done: 'tamam', error: 'hata', stopped: 'durduruldu', skipped: 'atlandı' }, outRow: '{c} üretildi · {e} kuşanıldı', outShort: 'eksik: {s}', outNoPlayers: 'ilk 5 yok',
-    howOutfit: ['Kuşanma sırası en yüksek Price\'lı oyuncudan en düşüğe doğrudur; X oyuncu her zaman en üsttedir.', 'Exclusive ekipmanı yalnızca kendi oyuncusu giyebilir: oyuncusu ilk 5\'teyse önce ona takılır, değilse sayılmaz.', 'Yedeklerde takılı olan ya da ilk 5\'te daha düşük bir parçanın yerine geçecek ekipmanlar yeniden dağıtılır (önce eski yerinden çıkarılır).', 'Kimlere: İlk 5, Yedekler ya da İlk 5 + yedekler. Yedekler seçiliyse ilk 5\'e takılı parçalara dokunulmaz; ikisi birlikte seçiliyse en iyi parçalar önce ilk 5\'e gider. Oyun A- altındaki oyuncuya Epic ve üstünü taktırmaz ("An EPIC item requires level 20+ and rating A- or above"): böyle bir oyuncuya seçilen kalite yerine Rare (Pro) üretilir ve takılır.', 'Malzemesi yetmeyen yuva yarım kalır; sonuçta "eksik" olarak görünür. İş bitince Aktivite\'ye tek özet satırı düşer.'],
+    howOutfit: ['Kuşanma sırası en yüksek Price\'lı oyuncudan en düşüğe doğrudur; X oyuncu her zaman en üsttedir.', 'Exclusive ekipmanı yalnızca kendi oyuncusu giyebilir: oyuncusu ilk 5\'teyse önce ona takılır, değilse sayılmaz.', 'Yedeklerde takılı olan ya da ilk 5\'te daha düşük bir parçanın yerine geçecek ekipmanlar yeniden dağıtılır (önce eski yerinden çıkarılır).', 'Kimlere: İlk 5, Yedekler ya da İlk 5 + yedekler. Yedekler seçiliyse ilk 5\'e takılı parçalara dokunulmaz; ikisi birlikte seçiliyse en iyi parçalar önce ilk 5\'e gider. Oyun A- altındaki oyuncuya Epic ve üstünü taktırmaz ("An EPIC item requires level 20+ and rating A- or above"): böyle bir oyuncuya seçilen kalite yerine Rare (Pro) üretilir ve takılır.', 'Hesap seviyesi de sınırlar: Epic için 20, Legendary ve Exclusive için 40, Mythic için 60. Altındaki hesapta seçilen kalite yerine giyilebilen en yüksek kalite üretilir.', 'Legendary ve Mythic oyuncu oyuncu, set tamamlanarak üretilir: önce o kalitede parçası olan oyuncular (Exclusive parçalar da sayılır; 3 Exclusive + 2 Legendary Legendary setini açar), en çok parçası olan önce; sonra diğerleri. Oyuncunun eksik yuvaları oyundaki sırayla yapılır (Forma, Şort, Kolluk, Bandana, Ayakkabı). Gereken +12 alt parça (Legendary için All-Star, Mythic için Legend\'s) önce o oyuncunun üstündeki parçadan alınır (çıkarılır, yeni parça onun yerine takılır), yoksa çantadan; "Oyunculara takılı +12 parçaları da kullan" açıksa başka bir oyuncudan (önce yedekler). Legendary ve Mythic parçalar takılı oldukları oyuncuda kalır, başkasına taşınmaz.', 'Malzemesi yetmeyen yuva yarım kalır; sonuçta "eksik" olarak görünür. İş bitince Aktivite\'ye tek özet satırı düşer.'],
     seTitle: 'İlk 5\'in ekipmanlarını toplu bas', seHint: 'Seçili hesapların hepsinde aynı anda, ilk 5\'te takılı olan ve seçtiğin kalitede ya da üstündeki bütün ekipmanlar hedef seviyeye basılır. Önce en kaliteli (Exclusive, aynı kalitedeki Legendary\'den önce), sonra seviyesi yüksek olanlar. Bir kalitenin taşı biterse o kalite durur, seçtiğin alt sınırın üstündeki diğer kaliteler devam eder.',
     seMin: 'En düşük kalite', seTarget: 'Hedef +', seRun: 'Bas ({n} hesap)', seAsk: 'Seçili {n} hesapta ilk 5\'te takılı {r} ve üstü ekipmanlar +{p}\'ye basılacak (Refine Stone harcanır). Devam edilsin mi?', seRow: '{a}/{p} parça +{t}', seStone: 'taş bitti: {s}',
+    exTitle: 'Exclusive parça üret', exHint: 'Seçili hesaplar taranır: bir yuvanın 50 Shattered … Essence\'i olan hesapta o yuva için oyuncuya özel (Exclusive) parça üretilebilir. Parça yalnızca kendi oyuncusunda işe yarar ve sonradan değiştirmek ücretlidir, bu yüzden hiçbir zaman rastgele oyuncuya üretilmez. Kadroda kendi Exclusive parçaları olup bu yuvası eksik olan oyuncu otomatik seçilir (en çok parçası olan önce). Öyle biri yoksa seçim boş kalır ve oyuncuyu sen seçersin; listede yalnız bu yuva için Exclusive\'i olan kadro oyuncuları ve üstlerindeki ekipmanlar görünür. Üretilen parça seçilen oyuncuya takılır.',
+    exScan: 'Tara ({n} hesap)', exRun: 'Seçilenleri üret ({n})', exAsk: '{n} Exclusive parça üretilip seçilen oyunculara takılacak (Essence harcanır, parça sonradan ücretsiz değiştirilemez). Devam edilsin mi?', exSkip: '— üretme —', exNone: 'kadroda bu yuva için Exclusive\'i olan oyuncu yok', exAuto: 'otomatik seçildi', exOwn: 'kendi Exclusive', exEmpty: 'Taranan hesapların hiçbirinde bir parça üretecek kadar Essence yok.', exRow: '{c} üretildi · {e} takıldı', exAccount: 'Hesap', exSlots: 'Üretilebilecek parçalar',
+    slotNames: { JERSEY: 'Forma', PANTS: 'Şort', SLEEVES: 'Kolluk', HEADBAND: 'Bandana', SHOES: 'Ayakkabı' },
+    cvTitle: 'Toplu convert', cvHint: 'Seçili hesapların hepsinde aynı anda Fabric → Refine Stone (5 Fabric = 1 taş, aynı nadirlik). Her nadirlik için en fazla kaç dönüşüm yapılacağını yaz ya da "Hepsi"ni işaretle; boş ya da 0 olan nadirliğe dokunulmaz. Oyun tek seferde en fazla 100 dönüşüm alır; daha fazlası 100\'erli parçalar halinde sırayla yapılır.',
+    cvMax: 'En fazla', cvAll: 'Hepsi', cvRun: 'Dönüştür ({n} hesap)', cvAsk: 'Seçili {n} hesapta Fabric\'ler Refine Stone\'a dönüştürülecek ({w}). Devam edilsin mi?', cvRow: '{s} taş', cvNone: 'dönüştürülecek yok',
+    rfTitle: 'Toplu refine', rfHint: 'Seçili hesapların hepsinde aynı anda, seçtiğin kalitede ve üstündeki ekipmanlar hedef refine seviyesine kadar refine edilir. Sıra: önce Mythic, bitince ya da yoksa Exclusive, sonra Legendary; Epic seçilirse en sona Epic. Her grupta önce oyunculara takılı olanlar, sonra refine seviyesi yüksek olanlar. Ore bitince o hesap durur.',
+    rfMin: 'En düşük kalite', rfTarget: 'Hedef refine', rfWorn: 'Sadece oyunculara takılı olanlar', rfRun: 'Refine ({n} hesap)', rfAsk: 'Seçili {n} hesapta {r} ve üstü ekipmanlar ({w}) refine {p} seviyesine çıkarılacak (Ore harcanır, yüksek seviyelerde başarısız deneme seviyeyi düşürebilir). Devam edilsin mi?', rfWhichWorn: 'takılı olanlar', rfWhichAll: 'çanta dahil hepsi',
+    rfRow: '{a}/{p} parça refine {t}', rfOre: 'Ore bitti', rfGroups: { MYTHIC: 'Mythic', EXCLUSIVE: 'Exclusive', LEGENDARY: 'Legendary', EPIC: 'Epic' },
     disTitle: 'Toplu dismantle', disHint: 'Seçili hesapların hepsinde aynı anda, çantadaki (takılı olmayan) ekipmanlardan İKİ sınırın da altında kalanlar parçalanır. Örnek: +7 ve Epic seçilirse en fazla +6 ve en fazla Rare olanlar gider; +8 Rare ya da +5 Epic kalır. Takılı ekipmana dokunulmaz.',
     disPlus: '+ sınırı (bu ve üstü kalır)', disRarity: 'Nadirlik sınırı (bu ve üstü kalır)', disWhat: 'Parçalanacak: en fazla +{p} ve en fazla {r}', disRun: 'Dismantle ({n} hesap)', disAsk: 'Seçili {n} hesapta en fazla +{p} ve en fazla {r} olan, takılı olmayan bütün ekipmanlar parçalanacak. Bu işlem geri alınamaz. Emin misin?', disYes: 'Evet, parçala',
     disPreview: 'Açık hesapta ({acc}) bu ayarla {n} parça gider', disRes: { dismantled: 'parçalandı', nothing: 'parçalanacak yok', error: 'hata', stopped: 'durduruldu', skipped: 'atlandı' }
@@ -67,9 +75,17 @@ const TEXT = {
     outRarity: 'Quality', outRun: 'Craft and put on ({n} accounts)', outAsk: 'On the {n} chosen account(s) the missing {r} gear for {w} will be crafted and put on (materials are used). Go on?', outWho: 'For', who: { five: 'the first five', bench: 'the bench', all: 'the first five + bench' }, outYes: 'Yes, start',
     outBaseWarn: 'Crafting {r} needs a {b} piece of the same slot at +12 (the game uses it up). When the account has none:', outBaseMake: 'Craft {b} and enhance it to +12 (uses {s} stones)', outBaseReady: 'Only use ready +12 pieces', outWorn: 'Also use +12 pieces players wear (taken off the player first)',
     outRes: { done: 'done', error: 'error', stopped: 'stopped', skipped: 'skipped' }, outRow: '{c} crafted · {e} put on', outShort: 'short: {s}', outNoPlayers: 'no first five',
-    howOutfit: ['Gear goes on from the highest Price player down; an X player is always first.', 'Only its own player can wear an exclusive piece: when he is in the first five it goes on him first, otherwise it does not count.', 'Gear a bench player wears, or that beats a lower piece in the first five, is moved (taken off its old place first).', 'For: the first five, the bench, or the first five + bench. With the bench alone the first five keep their pieces; with both the best pieces go to the first five first. The game does not let a player below A- wear Epic or above ("An EPIC item requires level 20+ and rating A- or above"): such a player gets Rare (Pro) instead of the chosen quality.', 'A slot without enough materials stays short and shows as "short" in the result. One summary line goes to Activity at the end.'],
+    howOutfit: ['Gear goes on from the highest Price player down; an X player is always first.', 'Only its own player can wear an exclusive piece: when he is in the first five it goes on him first, otherwise it does not count.', 'Gear a bench player wears, or that beats a lower piece in the first five, is moved (taken off its old place first).', 'For: the first five, the bench, or the first five + bench. With the bench alone the first five keep their pieces; with both the best pieces go to the first five first. The game does not let a player below A- wear Epic or above ("An EPIC item requires level 20+ and rating A- or above"): such a player gets Rare (Pro) instead of the chosen quality.', 'The account level limits it too: Epic needs 20, Legendary and Exclusive 40, Mythic 60. Below that the highest quality the account can wear is crafted instead.', 'Legendary and Mythic are made player by player, completing sets: first the players who already have pieces at that quality (Exclusive pieces count: 3 Exclusive + 2 Legendary open the Legendary set), the most first; then the others. A player\'s missing slots go in the game\'s order (Jersey, Pants, Sleeves, Headband, Shoes). The +12 lower piece it needs (All-Star for Legendary, Legend\'s for Mythic) is taken from that player first (taken off, the new piece goes on in its place), else from the bag; with "Also use +12 pieces players wear" on, from another player (the bench first). Legendary and Mythic pieces stay on the player who wears them; they are not moved to someone else.', 'A slot without enough materials stays short and shows as "short" in the result. One summary line goes to Activity at the end.'],
     seTitle: 'Enhance the first five\'s gear in bulk', seHint: 'On every chosen account at the same time, every piece the first five wear at the chosen quality or better is enhanced up to the target. The best quality first (Exclusive before the Legendary of its rarity), then the higher levels. When a quality runs out of stones it stops; the other qualities above the chosen minimum go on.',
     seMin: 'Lowest quality', seTarget: 'Target +', seRun: 'Enhance ({n} accounts)', seAsk: 'On the {n} chosen account(s) the {r}-and-up gear the first five wear will be enhanced to +{p} (Refine Stones are used). Go on?', seRow: '{a}/{p} piece(s) at +{t}', seStone: 'stones ran out: {s}',
+    exTitle: 'Craft Exclusive pieces', exHint: 'The chosen accounts are scanned: an account with 50 Shattered … Essence of a slot can craft a player\'s own (Exclusive) piece for that slot. The piece only works on its own player and changing it later costs money, so it is never crafted for a random player. A roster player who already has Exclusive pieces of his own but misses this slot is chosen by itself (the most pieces first). With no such player the choice stays empty and you pick the player; the list shows only the roster players this slot has an Exclusive for, with the gear they wear. The crafted piece is put on the chosen player.',
+    exScan: 'Scan ({n} accounts)', exRun: 'Craft the chosen ({n})', exAsk: '{n} Exclusive piece(s) will be crafted and put on the chosen players (Essence is used; the piece cannot be changed for free later). Go on?', exSkip: '— do not craft —', exNone: 'no roster player has an Exclusive for this slot', exAuto: 'chosen automatically', exOwn: 'own Exclusive', exEmpty: 'None of the scanned accounts has enough Essence for a piece.', exRow: '{c} crafted · {e} put on', exAccount: 'Account', exSlots: 'Pieces that can be crafted',
+    slotNames: { JERSEY: 'Jersey', PANTS: 'Pants', SLEEVES: 'Sleeves', HEADBAND: 'Headband', SHOES: 'Shoes' },
+    cvTitle: 'Bulk convert', cvHint: 'On every chosen account at the same time: Fabric → Refine Stone (5 Fabric = 1 stone, same rarity). For each rarity write the most conversions to do, or tick "All"; an empty or 0 rarity is left alone. The game takes at most 100 conversions at once; more are done in parts of 100, one after the other.',
+    cvMax: 'Max', cvAll: 'All', cvRun: 'Convert ({n} accounts)', cvAsk: 'On the {n} chosen account(s) Fabric will be converted to Refine Stone ({w}). Go on?', cvRow: '{s} stone(s)', cvNone: 'nothing to convert',
+    rfTitle: 'Bulk refine', rfHint: 'On every chosen account at the same time, the gear at the chosen quality or better is refined up to the target refine level. Order: Mythic first, then (when done or none) Exclusive, then Legendary; with Epic chosen, Epic comes last. In each group the pieces players wear go first, then the higher refine levels. An account stops when its Ore runs out.',
+    rfMin: 'Lowest quality', rfTarget: 'Target refine', rfWorn: 'Only pieces players wear', rfRun: 'Refine ({n} accounts)', rfAsk: 'On the {n} chosen account(s) the {r}-and-up gear ({w}) will be refined to level {p} (Ore is used; at high levels a failed try can lower the level). Go on?', rfWhichWorn: 'worn pieces', rfWhichAll: 'all, bag included',
+    rfRow: '{a}/{p} piece(s) at refine {t}', rfOre: 'out of Ore', rfGroups: { MYTHIC: 'Mythic', EXCLUSIVE: 'Exclusive', LEGENDARY: 'Legendary', EPIC: 'Epic' },
     disTitle: 'Bulk dismantle', disHint: 'On every chosen account at the same time, the bag pieces (not worn) below BOTH limits are dismantled. Example: with +7 and Epic, pieces up to +6 and up to Rare go; a +8 Rare or a +5 Epic stays. Worn gear is never touched.',
     disPlus: '+ limit (this and above stay)', disRarity: 'Rarity limit (this and above stay)', disWhat: 'Dismantled: up to +{p} and up to {r}', disRun: 'Dismantle ({n} account(s))', disAsk: 'On the {n} chosen account(s) every piece not worn, up to +{p} and up to {r}, will be dismantled. This cannot be undone. Are you sure?', disYes: 'Yes, dismantle',
     disPreview: 'On the open account ({acc}) this setting takes {n} piece(s)', disRes: { dismantled: 'dismantled', nothing: 'nothing to dismantle', error: 'error', stopped: 'stopped', skipped: 'skipped' }
@@ -84,7 +100,7 @@ function AccountPicker({ accounts, ids, setIds, x, storeKey, disabled }) {
   return <div className="eq-batch-accounts" ref={ref}>
     <button className="btn ghost" disabled={disabled} onClick={() => setOpen(o => !o)}>{fill(x.accounts, { n: ids.length })} ▾</button>
     {open && <div className="eq-batch-menu">
-      <button className="btn ghost small" onClick={() => setIds(ids.length === accounts.length ? [] : accounts.map(a => a.id))}>{ids.length === accounts.length ? x.none : x.all}</button>
+      <div className="eq-batch-top"><button className="btn ghost small" onClick={() => setIds(ids.length === accounts.length ? [] : accounts.map(a => a.id))}>{ids.length === accounts.length ? x.none : x.all}</button><RolePick accounts={accounts} onSet={setIds} /></div>
       <GroupedPicks storeKey={storeKey} accounts={accounts} selected={ids} onSet={setIds} render={a => <label key={a.id}><input type="checkbox" checked={ids.includes(a.id)} onChange={() => setIds(ids.includes(a.id) ? ids.filter(v => v !== a.id) : [...ids, a.id])} />{a.name}</label>} />
     </div>}
   </div>;
@@ -287,6 +303,117 @@ export function OutfitBatch({ state, t, toast, accountId, batch, busy }) {
     {ask && <div className="panel eq-confirm"><span>{fill(x.outAsk, { n: ids.length, r: cap(rarity), w: x.who[who] })}</span><button className="btn ghost" onClick={() => setAsk(false)}>{x.cancel}</button><button className="btn primary" onClick={run}>{x.outYes}</button></div>}
     {mine && batch.results?.length > 0 && <div className="eq-batch-result"><b>{x.result}</b><div>{batch.results.map((r, i) => <span key={i} className={`eq-batch-row ${r.result === 'done' && !r.short?.length && !r.failed ? 'ok' : r.result === 'error' ? 'bad' : ''}`}>{r.account}: {r.result === 'done' ? (r.noPlayers ? x.outNoPlayers : fill(x.outRow, { c: r.crafted || 0, e: r.equipped || 0 })) : (x.outRes[r.result] || r.result)}{r.short?.length ? ` · ${fill(x.outShort, { s: r.short.join('; ') })}` : ''}{r.detail ? ` (${r.detail})` : ''}{r.error ? ` (${r.error})` : ''}</span>)}</div></div>}
     <details className="pvp-how"><summary>{t.lang === 'tr' ? 'Nasıl çalışır?' : 'How does it work?'}</summary><ul>{x.howOutfit.map(l => <li key={l}>{l}</li>)}</ul></details>
+  </div>;
+}
+
+const RAR_SHORT = { EXCLUSIVE: 'EX', MYTHIC: 'M', LEGENDARY: 'L', EPIC: 'E', RARE: 'R', UNCOMMON: 'U', COMMON: 'C' };
+const EX_TYPES = ['JERSEY', 'PANTS', 'SLEEVES', 'HEADBAND', 'SHOES'];
+// Exclusive pieces: scan, then the user confirms / chooses the player of every piece (never random).
+export function ExclusiveBatch({ state, t, toast, accountId, batch, busy }) {
+  const x = useX(t);
+  const accounts = state.accounts || [];
+  const [ids, setIds] = useState(() => (accountId ? [accountId] : []));
+  const [rows, setRows] = useState(null);
+  const [choice, setChoice] = useState({});
+  const [ask, setAsk] = useState(false);
+  const grp = useGroupedRows('eq-exclusive');
+  const running = Boolean(batch?.running);
+  const scanning = running && batch?.mode === 'exclusiveScan';
+  useEffect(() => {
+    if (batch?.mode === 'exclusiveScan' && !batch.running) { setRows((batch.results || []).filter(r => r.result === 'done' && r.slots?.length)); setChoice({}); }
+  }, [batch?.mode, batch?.running]);
+  const key = (r, s, k) => `${r.accountId}|${s.type}|${k}`;
+  const pickOf = (r, s, k) => choice[key(r, s, k)] ?? s.units[k]?.auto?.playerId ?? '';
+  const picks = (rows || []).flatMap(r => r.slots.flatMap(s => s.units.map((u, k) => {
+    const c = s.candidates.find(c => c.playerId === pickOf(r, s, k));
+    return c ? { accountId: r.accountId, recipeId: c.recipeId, playerId: c.playerId } : null;
+  }))).filter(Boolean);
+  const label = c => `${c.name}${c.rating ? ` (${c.rating})` : ''} · ${x.exOwn} ${c.own} · ${EX_TYPES.map(tp => `${x.slotNames[tp]} ${RAR_SHORT[c.gear?.[tp]] || '—'}`).join(' · ')}`;
+  const run = () => { setAsk(false); api.equipment.exclusiveCraft({ picks }).catch(e => toast(e.message, 'error')); };
+  const crafted = batch?.mode === 'exclusiveCraft' ? batch.results : null;
+  return <div className="panel eq-form">
+    <b>{x.exTitle}</b>
+    <p className="eq-hint">{x.exHint}</p>
+    <div className="eq-row">
+      <AccountPicker accounts={accounts} ids={ids} setIds={setIds} x={x} storeKey="eq-exclusive" disabled={running} />
+      {running ? <><span className="pill warn"><i />{fill(x.progress, { done: batch.done, total: batch.total, account: batch.account || '' })}</span><button className="btn danger-soft" onClick={() => api.equipment.batchStop()}>{x.stop}</button></>
+        : <><button className="btn ghost" disabled={busy || !ids.length} onClick={() => api.equipment.exclusiveScan({ accountIds: ids }).catch(e => toast(e.message, 'error'))}>{fill(x.exScan, { n: ids.length })}</button>
+          <button className="btn primary" disabled={busy || !picks.length} onClick={() => setAsk(true)}>{fill(x.exRun, { n: picks.length })}</button></>}
+    </div>
+    {ask && <div className="panel eq-confirm"><span>{fill(x.exAsk, { n: picks.length })}</span><button className="btn ghost" onClick={() => setAsk(false)}>{x.cancel}</button><button className="btn primary" onClick={run}>{x.outYes}</button></div>}
+    {rows && !scanning && (!rows.length ? <p className="muted-text">{x.exEmpty}</p>
+      : <div className="table-panel"><SortTable><thead><tr><th>{x.exAccount}</th><th>{x.exSlots}</th></tr></thead>
+        <tbody>{grp(asAccounts(rows.map(r => ({ ...r, name: r.account }))), r => <tr key={r.accountId}>
+          <td><b>{r.account}</b></td>
+          <td>{r.slots.map(s => <div key={s.type} className="eq-ex-slot"><b>{x.slotNames[s.type]}</b> <small className="muted-text">{s.essence} {s.essenceName}</small>
+            {!s.candidates.length ? <small className="muted-text"> · {x.exNone}</small> : s.units.map((u, k) => {
+              const other = new Set(s.units.map((_, j) => (j === k ? null : pickOf(r, s, j))).filter(Boolean));
+              return <span key={k} className="eq-ex-pick"><select value={pickOf(r, s, k)} disabled={running} onChange={e => setChoice(c => ({ ...c, [key(r, s, k)]: e.target.value }))}>
+                <option value="">{x.exSkip}</option>
+                {s.candidates.map(c => <option key={c.playerId} value={c.playerId} disabled={other.has(c.playerId)}>{label(c)}</option>)}
+              </select>{u.auto && pickOf(r, s, k) === u.auto.playerId ? <small className="ok-text"> {x.exAuto}</small> : null}</span>;
+            })}</div>)}</td>
+        </tr>, groupRowOf(2))}</tbody></SortTable></div>)}
+    {crafted?.length > 0 && <div className="eq-batch-result"><b>{x.result}</b><div>{crafted.map((r, i) => <span key={i} className={`eq-batch-row ${r.result === 'done' && !r.failed && !r.short?.length ? 'ok' : r.result === 'error' ? 'bad' : ''}`}>{r.account}: {r.result === 'done' ? fill(x.exRow, { c: r.crafted || 0, e: r.equipped || 0 }) : (x.outRes[r.result] || r.result)}{r.short?.length ? ` · ${fill(x.outShort, { s: r.short.join(', ') })}` : ''}{r.detail || r.error ? ` (${r.detail || r.error})` : ''}</span>)}</div></div>}
+  </div>;
+}
+
+// Convert Fabric → Refine Stone on many accounts at once: a max (or all) per rarity, 100 a write.
+export function ConvertBatch({ state, t, toast, accountId, batch, busy }) {
+  const x = useX(t);
+  const accounts = state.accounts || [];
+  const [ids, setIds] = useState(() => (accountId ? [accountId] : []));
+  const [limits, setLimits] = useState({});
+  const [ask, setAsk] = useState(false);
+  const running = Boolean(batch?.running);
+  const mine = batch?.mode === 'convertBatch';
+  const chosen = RARITIES.filter(r => limits[r] === 'all' || Math.floor(Number(limits[r])) > 0);
+  const what = chosen.map(r => `${cap(r)} ${limits[r] === 'all' ? x.cvAll : Math.floor(Number(limits[r]))}`).join(', ');
+  const setOne = (r, v) => setLimits(l => ({ ...l, [r]: v }));
+  const run = () => { setAsk(false); api.equipment.convertBatch({ accountIds: ids, limits: Object.fromEntries(chosen.map(r => [r, limits[r] === 'all' ? 'all' : Math.floor(Number(limits[r]))])) }).catch(e => toast(e.message, 'error')); };
+  return <div className="panel eq-form">
+    <b>{x.cvTitle}</b>
+    <p className="eq-hint">{x.cvHint}</p>
+    <div className="eq-row">
+      <AccountPicker accounts={accounts} ids={ids} setIds={setIds} x={x} storeKey="eq-convert-batch" disabled={running} />
+      {running ? <><span className="pill warn"><i />{fill(x.progress, { done: batch.done, total: batch.total, account: batch.account || '' })}</span><button className="btn danger-soft" onClick={() => api.equipment.batchStop()}>{x.stop}</button></>
+        : <button className="btn primary" disabled={busy || !ids.length || !chosen.length} onClick={() => setAsk(true)}>{fill(x.cvRun, { n: ids.length })}</button>}
+    </div>
+    <div className="eq-row">{RARITIES.map(r => <label key={r}><span>{RARITY_EMOJI[r]} {cap(r)} · {x.cvMax}</span>
+      <span className="eq-convert-limit"><input type="number" min="0" value={limits[r] === 'all' ? '' : (limits[r] ?? '')} placeholder={limits[r] === 'all' ? x.cvAll : '0'} disabled={running || limits[r] === 'all'} onChange={e => setOne(r, e.target.value)} />
+        <label className="eq-check"><input type="checkbox" checked={limits[r] === 'all'} disabled={running} onChange={e => setOne(r, e.target.checked ? 'all' : '')} />{x.cvAll}</label></span></label>)}</div>
+    {ask && <div className="panel eq-confirm"><span>{fill(x.cvAsk, { n: ids.length, w: what })}</span><button className="btn ghost" onClick={() => setAsk(false)}>{x.cancel}</button><button className="btn primary" onClick={run}>{x.outYes}</button></div>}
+    {mine && batch.results?.length > 0 && <div className="eq-batch-result"><b>{x.result}</b><div>{batch.results.map((r, i) => <span key={i} className={`eq-batch-row ${r.result === 'done' && r.converted ? 'ok' : r.result === 'error' ? 'bad' : ''}`}>{r.account}: {r.result === 'done' ? (r.converted ? `${fill(x.cvRow, { s: r.converted })} (${Object.entries(r.stones || {}).map(([k, v]) => `${k} ${v}`).join(', ')})` : x.cvNone) : (x.outRes[r.result] || r.result)}{r.detail ? ` (${r.detail})` : ''}</span>)}</div></div>}
+  </div>;
+}
+
+// Refine the gear at a quality and up on many accounts at once (Mythic → Exclusive → Legendary → Epic).
+export function RefineBatch({ state, t, toast, accountId, batch, busy }) {
+  const x = useX(t);
+  const accounts = state.accounts || [];
+  const [ids, setIds] = useState(() => (accountId ? [accountId] : []));
+  const [rarity, setRarity] = useState('LEGENDARY');
+  const [target, setTarget] = useState('5');
+  const [worn, setWorn] = useState(true);
+  const [ask, setAsk] = useState(false);
+  const running = Boolean(batch?.running);
+  const mine = batch?.mode === 'refineBatch';
+  const p = Math.floor(Number(target));
+  const ok = p >= 1 && p <= 50;
+  const run = () => { setAsk(false); api.equipment.refineBatch({ accountIds: ids, rarity, target: p, worn }).catch(e => toast(e.message, 'error')); };
+  return <div className="panel eq-form">
+    <b>{x.rfTitle}</b>
+    <p className="eq-hint">{x.rfHint}</p>
+    <div className="eq-row">
+      <AccountPicker accounts={accounts} ids={ids} setIds={setIds} x={x} storeKey="eq-refine-batch" disabled={running} />
+      <label><span>{x.rfMin}</span><select value={rarity} disabled={running} onChange={e => setRarity(e.target.value)}>{Object.entries(x.rfGroups).map(([k, v]) => <option key={k} value={k}>{RARITY_EMOJI[k] || '⭐'} {v}</option>)}</select></label>
+      <label><span>{x.rfTarget}</span><input type="number" min="1" max="50" value={target} disabled={running} onChange={e => setTarget(e.target.value)} /></label>
+      <label className="eq-check"><input type="checkbox" checked={worn} disabled={running} onChange={e => setWorn(e.target.checked)} />{x.rfWorn}</label>
+      {running ? <><span className="pill warn"><i />{fill(x.progress, { done: batch.done, total: batch.total, account: batch.account || '' })}</span><button className="btn danger-soft" onClick={() => api.equipment.batchStop()}>{x.stop}</button></>
+        : <button className="btn primary" disabled={busy || !ids.length || !ok} onClick={() => setAsk(true)}>{fill(x.rfRun, { n: ids.length })}</button>}
+    </div>
+    {ask && <div className="panel eq-confirm"><span>{fill(x.rfAsk, { n: ids.length, r: x.rfGroups[rarity], p, w: worn ? x.rfWhichWorn : x.rfWhichAll })}</span><button className="btn ghost" onClick={() => setAsk(false)}>{x.cancel}</button><button className="btn primary" onClick={run}>{x.outYes}</button></div>}
+    {mine && batch.results?.length > 0 && <div className="eq-batch-result"><b>{x.result}</b><div>{batch.results.map((r, i) => <span key={i} className={`eq-batch-row ${r.result === 'done' && !r.oreOut && r.reached === r.pieces ? 'ok' : r.result === 'error' ? 'bad' : ''}`}>{r.account}: {r.result === 'done' ? fill(x.rfRow, { a: r.reached || 0, p: r.pieces || 0, t: p }) : (x.outRes[r.result] || r.result)}{r.oreOut ? ` · ${x.rfOre}` : ''}{r.detail ? ` (${r.detail})` : ''}</span>)}</div></div>}
   </div>;
 }
 

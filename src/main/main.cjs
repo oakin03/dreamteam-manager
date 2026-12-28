@@ -600,7 +600,11 @@ function draftRowStok(row) {
 // (2026-12-06: a TK transfer that ended was still starting Auto Play on 1000 Kartc accounts one group
 // after the other while the next TK transfer was using them → Auto Play signed in and the trades
 // failed). A newer pause takes the waiting restart over; the older one then skips that account.
-const pendingAutoPlay = new Map(); // accountId -> { r, token }
+// 2026-12-28 (user: "PVP devam ederken durduk yere autoplayleri başlattı", Tower too): the newer pause
+// taking the restart over was wrong when the newer service ends FIRST: Auto Buy / Card Factory / Tower
+// borrowed a PVP account for a minute and, when done, started its Auto Play in the middle of PVP. Now
+// every service holding the account is remembered and Auto Play comes back when the LAST one lets go.
+const pendingAutoPlay = new Map(); // accountId -> { r, holders: Set<token> }
 async function pauseTasksFor(accountIds, taskName, prefix, { keepSocket = false } = {}) {
   const resume = [];
   const token = Symbol(taskName);
@@ -611,14 +615,18 @@ async function pauseTasksFor(accountIds, taskName, prefix, { keepSocket = false 
     const prepared = engine.prepared.get(id);
     const active = worker && ['running', 'preparing', 'starting'].includes(worker.status) ? worker : prepared;
     const waiting = pendingAutoPlay.get(id);
-    if (!active && waiting) { waiting.token = token; resume.push(waiting.r); continue; }
+    if (!active && waiting) { waiting.holders.add(token); resume.push(waiting.r); continue; }
     if (!active) continue;
     // Auto Trade with "keep Auto Play": Quick Play over its own socket does not clash with Auto
     // Trade's connection, only the browser fallback (one game page per account) does
     if (keepSocket && worker === active && worker.status === 'running' && worker.mode !== 'browser') continue;
     resume.push({ accountId: id, taskId: active.taskId, taskName: active.taskName, visibleBrowser: Boolean(active.visibleBrowser), config: active.config || null });
   }
-  for (const r of resume) pendingAutoPlay.set(r.accountId, { r, token });
+  for (const r of resume) {
+    const w = pendingAutoPlay.get(r.accountId);
+    if (w && w.r === r) w.holders.add(token);
+    else pendingAutoPlay.set(r.accountId, { r, holders: new Set([token]) }); // Auto Play was running: a fresh wait
+  }
   // all of them at once (user 2026-11-12)
   await engine.stopMany(resume.map(r => r.accountId), { reason: `Stopped for ${taskName}`, quiet: true });
   for (const r of resume) activity.add({ level: 'info', accountId: r.accountId, accountName: name(r.accountId), taskName, code: `${prefix}.pausedTask`, params: { task: r.taskName || '' }, message: `${r.taskName} stopped for ${taskName}` });
@@ -643,8 +651,11 @@ async function pauseTasksFor(accountIds, taskName, prefix, { keepSocket = false 
     const since = pausedAt;
     {
       try {
-        // another service paused the account after this one: its restart is that service's now
-        if (pendingAutoPlay.get(r.accountId)?.token !== token) return;
+        // another service still holds the account: Auto Play comes back when that one is over
+        const w = pendingAutoPlay.get(r.accountId);
+        if (!w || !w.holders.has(token)) return;
+        w.holders.delete(token);
+        if (w.holders.size) return;
         pendingAutoPlay.delete(r.accountId);
         if (engine.stoppedByUserSince(r.accountId, since)) return;
         await engine.startAccount(r.accountId, r.taskId, { visibleBrowser: r.visibleBrowser, forceFresh: false, config: r.config, since });
@@ -654,7 +665,7 @@ async function pauseTasksFor(accountIds, taskName, prefix, { keepSocket = false 
         // Başlat stopped every account, 431 "could not start again: aborted"): the restart is that
         // service's now (it took the waiting restart over), nothing is lost
         const taken = pendingAutoPlay.get(r.accountId);
-        if ((error?.name === 'AbortError' || /abort/i.test(error?.message || '')) && taken && taken.token !== token) return;
+        if ((error?.name === 'AbortError' || /abort/i.test(error?.message || '')) && taken && !taken.holders.has(token)) return;
         activity.add({ level: 'error', accountId: r.accountId, accountName: name(r.accountId), taskName, code: `${prefix}.resumeFailed`, params: { task: r.taskName || '', error: error.message }, message: `${r.taskName} could not start again: ${error.message}` });
       }
     }
@@ -807,8 +818,11 @@ async function pauseServicesFor(accountIds, taskName, { prefix = 'sc', logTask =
     }
   }
   const cf = cardFactory?.snapshot();
-  if (!skipFactory && cf?.running && overlap([cf.run?.config?.targetId, ...(cf.run?.config?.sideIds || [])])) {
-    const cfg = cf.run.config;
+  // the whole multi-target config, not the first target's run (2026-12-27: every pause / restart
+  // started again with the first target's share only, split in two again: 502 -> 253 -> ... -> 9 sides)
+  const cfIds = [...(cf?.config?.targetIds || []), ...(cf?.config?.sideIds || []), ...(cf?.targets || []).flatMap(t => [t.targetId, ...(t.run?.config?.sideIds || [])])];
+  if (!skipFactory && cf?.running && overlap(cfIds)) {
+    const cfg = cf.config || cf.run.config;
     cardFactory.stop({ keepEnd: true });
     await cardFactory.done?.catch(() => {});
     resume.push(['Kart Fabrikası', () => cardFactory.start(cfg)]);
@@ -1644,8 +1658,20 @@ async function injuryViewOne(accountId) {
   }
 }
 
+// accounts Auto Buy leaves alone: the ones Card Factory or a Tower run is working with
+function busyForBuy() {
+  const out = new Set();
+  const cf = cardFactory?.snapshot?.(); // @strip(match)
+  if (cf?.running) for (const t of cf.targets || []) if (t.running !== false && t.run) for (const id of [t.targetId, ...(t.run.config?.sideIds || [])]) out.add(id); // @strip(match)
+  const tw = tower?.snapshot?.();
+  if (tw?.running) for (const r of Object.values(tw.run?.accounts || {})) if (!['done', 'finished', 'stopped', 'error', 'salaryCap'].includes(r.status)) out.add(r.accountId);
+  return out;
+}
+
 async function pauseAccountForBuy(accountId, taskName) {
-  const resumeServices = await pauseServicesFor([accountId], taskName, { prefix: 'ab', logTask: taskName, skipAutoBuy: true });
+  // Card Factory is not stopped for a buy (2026-12-27: 127 stops in 4 days, each restart took half of
+  // its side accounts); Auto Buy does not buy with an account the factory or Tower uses (busyAccounts)
+  const resumeServices = await pauseServicesFor([accountId], taskName, { prefix: 'ab', logTask: taskName, skipAutoBuy: true, skipFactory: true });
   const resumeTasks = await pauseTasksFor([accountId], taskName, 'ab');
   return async () => { await resumeTasks(); await resumeServices(); };
 }
@@ -1879,7 +1905,7 @@ function initServices() {
   cardFactory = new CardFactoryMulti({ store, activity, sessions: gameSessions, createSocket: undefined, friendNet, gameHealth, onChanged: emitState,
     roomDetails: () => autoTrade?.roomDetails?.() || null,
     usedElsewhere: id => Boolean(autoTrade?.usesAccount?.(id) || autoTrade?.worksWith?.(id) && autoTrade?.isRunning?.()),
-    pauseAccount: async (id, task) => { const r1 = await pauseServicesFor([id], task, { prefix: 'cfp', logTask: task, skipFactory: true }); const r2 = await pauseTasksFor([id], task, 'cfp'); return async () => { await r2(); await r1(); }; } });
+    pauseAccount: async (id, task) => { const r1 = await pauseServicesFor([id], task, { prefix: 'cfp', logTask: task, skipFactory: true, skipAutoBuy: true }); const r2 = await pauseTasksFor([id], task, 'cfp'); return async () => { await r2(); await r1(); }; } });
   // @strip-end
   // Anestezi in Match and Cards: the parked injured players are fired / listed again over the Market service (its page is not there)
   //@only(match) market = new MarketService({ store, activity, accountProfile, sessions: gameSessions, onChanged: emitState });
@@ -1955,7 +1981,7 @@ function initServices() {
   cardSheets.extraBusy = id => { const o = customerSheets?.busyElsewhere(id); return o ? `Müşteri ${customerSheets._nameOf(o)}` : null; };
   // @strip-end
   tower = new TowerService({ store, activity, gameHealth, sessions: gameSessions, onChanged: emitState });
-  buy = new BuyService({ store, activity, gameHealth, sessions: gameSessions, accountProfile, onChanged: emitState, onAttention: autoTradeAttention, /* Auto Buy no longer updates the Trading Hall (user 2026-12-04); only a buy from the hall's own table removes that listing */ onBought: (ticketId, source) => { if (source === 'hall') trading?.removeTicket(ticketId); }, pauseAccount: pauseAccountForBuy });
+  buy = new BuyService({ store, activity, gameHealth, sessions: gameSessions, accountProfile, onChanged: emitState, onAttention: autoTradeAttention, /* Auto Buy no longer updates the Trading Hall (user 2026-12-04); only a buy from the hall's own table removes that listing */ onBought: (ticketId, source) => { if (source === 'hall') trading?.removeTicket(ticketId); }, pauseAccount: pauseAccountForBuy, busyAccounts: () => busyForBuy() });
   // @strip-begin(basic)
   // Scout Avcısı: its own friend connections (Auto Trade keeps its own), Auto Trade's pricing, the
   // bought table of Auto Buy; an account Auto Trade uses or whose Auto Play is in the browser is left alone
@@ -2328,7 +2354,8 @@ function registerIpc() {
       await startInGroups(list, id => id, async id => {
         if (run.cancelled) return;
         run.done++;
-        const r = engine.states()?.[id];
+        // one worker, not states() of every account for each start (O(n²) on 1146 accounts, 2026-12-28)
+        const r = engine.workers.get(id);
         if (r && ['running', 'preparing', 'starting', 'stopping'].includes(r.status)) return;
         if (engine.stoppedByUserSince(id, run.since)) return;
         const account = store.getAccounts().find(a => a.id === id);
@@ -2438,6 +2465,10 @@ function registerIpc() {
   ipcMain.handle('equipment:materials', async (_event, opts) => equipment.batchMaterials(opts || {}));
   ipcMain.handle('equipment:outfit', async (_event, opts) => equipment.batchOutfit(opts || {}));
   ipcMain.handle('equipment:starter-enhance', async (_event, opts) => equipment.batchStarterEnhance(opts || {}));
+  ipcMain.handle('equipment:exclusive-scan', async (_event, opts) => equipment.batchExclusiveScan(opts || {}));
+  ipcMain.handle('equipment:exclusive-craft', async (_event, opts) => equipment.batchExclusiveCraft(opts || {}));
+  ipcMain.handle('equipment:convert-batch', async (_event, opts) => equipment.batchConvert(opts || {}));
+  ipcMain.handle('equipment:refine-batch', async (_event, opts) => equipment.batchRefine(opts || {}));
   ipcMain.handle('equipment:dismantle', async (_event, opts) => equipment.batchDismantle(opts || {}));
   ipcMain.handle('equipment:many', async (_event, opts) => equipment.strengthenMany(opts || {}));
   ipcMain.handle('equipment:equip', async (_event, { playerId, inventoryId }) => equipment.equip(playerId, inventoryId));

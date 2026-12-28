@@ -97,7 +97,7 @@ test('first five outfit: crafts only the missing pieces, Legendary takes a +12 A
   };
   const r = await eq._outfit('LEGENDARY', { base: 'make', worn: false }, new AbortController().signal);
   assert.equal(r.crafted, 3, '3 Legendary (Legendary Fabric for 3)');
-  assert.equal(n, 5, '+ 2 All-Stars crafted (the Epic jersey in the bag was enhanced instead of a third)');
+  assert.equal(n, 3, 'no All-Star crafted: the top player\'s set goes first and the Epic jersey, pants and sleeves in the bag are enhanced (2026-12-28 set by set)');
   assert.equal(enhanced.length, 3, 'each All-Star enhanced to +12');
   assert.equal(r.short.length, 5, 'every slot short of Legendary Fabric');
   const after = outfitPlan(raw);

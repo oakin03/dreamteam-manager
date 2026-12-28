@@ -875,9 +875,12 @@ class CardFactoryMulti {
     this._stopping = false;
     if (cfg.targetIds.length === 1) return this._child(cfg.targetId).start({ ...cfg, goal: this._goalOf(cfg, cfg.targetId) }, { fresh, force }).then(() => { armEnd(); return this.snapshot(); });
     const roleOf = id => this._accounts().find(a => a.id === id)?.role || 'side';
-    const share = splitByRole(cfg.sideIds, cfg.targetIds, roleOf);
+    // a target that already reached its count gets no share (its half of the sides sat idle)
+    const open = fresh ? cfg.targetIds : cfg.targetIds.filter(tid => (this._child(tid).data.made || 0) < this._goalOf(cfg, tid));
+    const targets = open.length ? open : cfg.targetIds;
+    const share = targets.length === 1 ? { [targets[0]]: cfg.sideIds } : splitByRole(cfg.sideIds, targets, roleOf);
     let short = null;
-    for (const tid of cfg.targetIds) {
+    for (const tid of targets) {
       if (!share[tid].length) continue;
       try {
         const r = await this._child(tid).start({ ...cfg, targetId: tid, sideIds: share[tid], goal: this._goalOf(cfg, tid) }, { fresh, force });

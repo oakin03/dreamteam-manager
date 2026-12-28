@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const { GameSocket } = require('./game-socket.cjs');
 const { WIDE, eachAtOnce, eachWithSocket } = require('./wide.cjs');
 const { RunSummary } = require('./run-summary.cjs');
-const { OwnedSwap, isOwnedError } = require('./owned-swap.cjs');
+const { OwnedSwap, isOwnedError, isFiveError } = require('./owned-swap.cjs');
 const { pageSizeOf, isLastPage } = require('./market-pages.cjs');
 
 // Buying from the Trading Hall and Auto Buy, over the game's /socket/:
@@ -115,12 +115,14 @@ const SUMMARY_MAP = {
   'os.failed': { fail: p => p.error, who: p => p.name }
 };
 class BuyService {
-  constructor({ store, activity, sessions, accountProfile, onChanged, onAttention, onScan, onBought = null, pauseAccount = null, gameHealth = null, createSocket, now = () => Date.now(), timing = {}, checkCooldown = true }) {
+  constructor({ store, activity, sessions, accountProfile, onChanged, onAttention, onScan, onBought = null, pauseAccount = null, busyAccounts = null, gameHealth = null, createSocket, now = () => Date.now(), timing = {}, checkCooldown = true }) {
     this.checkCooldown = checkCooldown;
     this.store = store;
     // (accountId, taskName) → async resume(): stops what runs on that account (Auto Play,
     // other automations) while Auto Buy is signed in there, and starts it again afterwards.
     this.pauseAccount = pauseAccount;
+    // () → Set of account ids another service is working with: Auto Buy buys with the next account
+    this.busyAccounts = busyAccounts;
     this.activity = activity;
     this.sessions = sessions;
     this.accountProfile = accountProfile;
@@ -499,7 +501,13 @@ class BuyService {
         }
       }
     }
-    const r = await this._write(conn, 'market:sellPlayer', { userId: conn.userId, playerId: entry.playerId, price: p, paymentMode: PAYMENT_MODE[currency] }, 'market:sellResult', signal);
+    let r = await this._write(conn, 'market:sellPlayer', { userId: conn.userId, playerId: entry.playerId, price: p, paymentMode: PAYMENT_MODE[currency] }, 'market:sellResult', signal);
+    // in the starting five of a 5-player roster: to the bench (a filler when needed), then again (user 2026-12-28)
+    if (!r?.success && isFiveError(r?.message || r?.error)) {
+      const os = new OwnedSwap({ gs: conn.socket, userId: conn.userId, onActivity: () => this._touch(entry.accountId), log: (level, code, params, message) => this._log(level, code, params, `${entry.name}: ${message}`, entry.accountId, task) });
+      const b = await os.benchFor(entry.playerId).catch(error => ({ ok: false, message: error.message }));
+      if (b?.ok) r = await this._write(conn, 'market:sellPlayer', { userId: conn.userId, playerId: entry.playerId, price: p, paymentMode: PAYMENT_MODE[currency] }, 'market:sellResult', signal);
+    }
     const data = this._data();
     entry = data.bought.find(e => e.id === entryId);
     if (!r?.success) {
@@ -834,7 +842,7 @@ class BuyService {
         for (const ticket of matchingTickets(row, reply?.tickets)) {
           if (failedTickets.has(ticket.id) || boughtTickets.has(ticket.id)) continue;
           const price = Number(ticket.price);
-          const tried = new Set();
+          const tried = new Set(this.busyAccounts ? this.busyAccounts() : []);
           const seller = sellerOf.get(String(ticket.user?.teamName || '').toLowerCase());
           if (seller) tried.add(seller);
           const triedBefore = tried.size;

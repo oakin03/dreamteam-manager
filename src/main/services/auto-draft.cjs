@@ -505,11 +505,12 @@ class AutoDraftService {
       const cards = job.kind === 'cards';
       if (cards ? this._cardsBusy : this._handBusy >= HAND_PARALLEL) continue;
       job.running = true;
-      this._accBusy.add(job.accountId);
+      const busyId = job.accountId; // the job may move to its Harcayıcı meanwhile
+      this._accBusy.add(busyId);
       if (cards) this._cardsBusy = true; else this._handBusy += 1;
       this._runJob(job).finally(() => {
         job.running = false;
-        this._accBusy.delete(job.accountId);
+        this._accBusy.delete(busyId);
         if (cards) this._cardsBusy = false; else this._handBusy -= 1;
         this.onChanged();
         setTimeout(() => this._processPending(), 50);
@@ -558,6 +559,8 @@ class AutoDraftService {
         return;
       }
       this._mainFullAt = 0;
+      // handed to a Harcayıcı but its listing was refused: the retry lists them there
+      if (error.listOn) { job.accountId = error.listOn; job.ids = error.ids; job.kind = 'list'; }
       job.tries += 1;
       job.nextAt = this.now() + ACTION_RETRY_MS;
       if (job.tries >= 10) { this.pending = this.pending.filter(p => p !== job); this._log('error', 'ad.handFailed', { error: error.message }, `Drafted players could not be handed on: ${error.message} · they stay in the Draft list`, job.accountId); }

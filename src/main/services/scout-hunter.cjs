@@ -1,7 +1,7 @@
 const { GameSocket } = require('./game-socket.cjs');
 const { eachOnFewSockets, eachAtOnce } = require('./wide.cjs');
 const { TradeGameAccount } = require('./trade-game-client.cjs');
-const { OwnedSwap } = require('./owned-swap.cjs');
+const { OwnedSwap, isFiveError } = require('./owned-swap.cjs');
 const { FRIEND_WINDOW_S, windowRefusal } = require('./friend-network.cjs');
 const { RunSummary } = require('./run-summary.cjs');
 const { EndTimer, normalizeTime, nextEndAt } = require('./end-time.cjs');
@@ -607,7 +607,8 @@ class ScoutHunter {
         gs = await GameSocket.open({ createSocket: this.createSocket });
         const byUser = new Map(need.map(id => [this._userId(id), id]));
         const funds = new Map();
-        const onInfo = d => { const id = byUser.get(d?.id); if (id && d?.success !== false) funds.set(id, Number(d.funds)); };
+        const capOf = new Map();
+        const onInfo = d => { const id = byUser.get(d?.id); if (id && d?.success !== false) { funds.set(id, Number(d.funds)); capOf.set(id, { cap: Number(d.salaryCap), used: Number(d.totalSalaryUsed) }); } };
         gs.socket.on('userBasicInfo', onInfo);
         const teams = await Promise.all(need.map(id => {
           gs.socket.emit('getUserBasicInfo', { userId: this._userId(id) });
@@ -619,7 +620,10 @@ class ScoutHunter {
           const t = teams[i];
           const players = [...(t?.players?.starters || []), ...(t?.players?.bench || [])];
           if (!funds.has(id) || !t?.players) { this.statCache.delete(id); return; }
-          this.statCache.set(id, { funds: funds.get(id), total: players.length, ids: new Set(players.map(p => p.id)) });
+          const c = capOf.get(id) || {};
+          // salary cap room (user 2026-12-28: signings put teams over the cap and the players stayed)
+          const room = Number.isFinite(c.cap) && c.cap > 0 && Number.isFinite(c.used) ? c.cap - c.used : Infinity;
+          this.statCache.set(id, { funds: funds.get(id), total: players.length, ids: new Set(players.map(p => p.id)), room });
         });
         this.statAt = this.now();
       } catch { /* the accounts not read count as "unread" */ }
@@ -650,7 +654,10 @@ class ScoutHunter {
     const workSet = new Set(this._workIds().map(a => a.id));
     const ownerFriendIds = [...this.friendsBy.entries()].filter(([id, set]) => set.has(f.ownerUser) && workSet.has(id)).map(([id]) => id);
     const info = new Map(await this._stats([ownerAcc, ...ownerFriendIds].filter(id => id && workSet.has(id))));
-    const why = { busy: 0, tk: 0, full: 0, owned: 0, unread: 0 };
+    const why = { busy: 0, tk: 0, full: 0, owned: 0, unread: 0, cap: 0 };
+    // the signing must fit under the salary cap (it is listed right after, but a failed listing or
+    // hand-over left the team over the cap)
+    const fitsCap = s => !(s.room < price);
     const can = async id => {
       if (this.isBusy(id)) { why.busy++; return false; }
       if (lv30 && this._level(id) < 30) return false;
@@ -659,6 +666,7 @@ class ScoutHunter {
       if (s.ids.has(f.agent.id)) { why.owned++; return false; }
       if (s.total >= 11) { why.full++; return false; }
       if (!(s.funds >= price)) { why.tk++; return false; }
+      if (!fitsCap(s)) { why.cap++; return false; }
       return true;
     };
     // 1. the owner itself (its own board)
@@ -668,7 +676,7 @@ class ScoutHunter {
     if (!buyer) {
       const friends = [...this.friendsBy.entries()].filter(([, set]) => set.has(f.ownerUser)).map(([id]) => id).filter(id => id !== ownerAcc);
       for (const id of friends) await can(id);
-      const ok = friends.filter(id => info.get(id) && info.get(id).funds >= price && !info.get(id).ids.has(f.agent.id) && info.get(id).total < 11 && fits(id)).sort((a, b) => info.get(b).funds - info.get(a).funds);
+      const ok = friends.filter(id => info.get(id) && info.get(id).funds >= price && !info.get(id).ids.has(f.agent.id) && info.get(id).total < 11 && fitsCap(info.get(id)) && fits(id)).sort((a, b) => info.get(b).funds - info.get(a).funds);
       if (ok.length) { buyer = ok[0]; via = 'friend'; }
     }
     // 3. a new friendship (only when the owner is our account; never with Main)
@@ -679,7 +687,7 @@ class ScoutHunter {
         const pool = await this._richest(pool0, price);
         for (const [id, st] of await this._stats(pool)) info.set(id, st);
         for (const id of pool) await can(id);
-        const ok = pool.filter(id => info.get(id) && info.get(id).funds >= price && !info.get(id).ids.has(f.agent.id) && info.get(id).total < 11 && fits(id)).sort((a, b) => info.get(b).funds - info.get(a).funds);
+        const ok = pool.filter(id => info.get(id) && info.get(id).funds >= price && !info.get(id).ids.has(f.agent.id) && info.get(id).total < 11 && fitsCap(info.get(id)) && fits(id)).sort((a, b) => info.get(b).funds - info.get(a).funds);
         const befriend = async id => {
           await this.friendNet._befriend(id, ownerAcc);
           if (!this.friendsBy.has(id)) this.friendsBy.set(id, new Set());
@@ -721,6 +729,7 @@ class ScoutHunter {
       if (why.full) parts.push(`full ${why.full}`);
       if (why.owned) parts.push(`owned ${why.owned}`);
       if (why.unread) parts.push(`unread ${why.unread}`);
+      if (why.cap) parts.push(`cap ${why.cap}`);
       this._warn(f, reason, parts.join(' · '));
       return;
     }
@@ -1006,10 +1015,19 @@ class ScoutHunter {
       }
       if (!lp?.price) throw new Error(`${player.name}: no list price in Auto Trade's pricing`);
       let s = null;
-      for (let attempt = 0; attempt < 4; attempt++) {
+      let benched = false;
+      for (let attempt = 0; attempt < 5; attempt++) {
         s = await reg.gs.call('market:sellPlayer', { userId: reg.userId, playerId: realId, price: Number(lp.price), paymentMode: PAYMENT_MODE[lp.currency] || 'TICKET' }, 'market:sellResult', { timeoutMs: 20000 });
         const wait = s?.retryAfter ?? Number(String(s?.message || '').match(/please wait (\d+)/i)?.[1]);
         if (s?.success === false && Number.isFinite(wait)) { await new Promise(res => setTimeout(res, wait * 1000 + 250)); continue; }
+        // in the starting five of a 5-player roster: to the bench (a filler when needed), then again (user 2026-12-28)
+        if (s?.success === false && !benched && isFiveError(s?.message || s?.error)) {
+          benched = true;
+          const os = new OwnedSwap({ gs: reg.gs, userId: reg.userId, log: (level, code, params, message) => this._osLog(level, code, params, `${player.name}: ${message}`, seller) });
+          const b = await os.benchFor(realId).catch(error => ({ ok: false, message: error.message }));
+          if (b?.ok) continue;
+          s = { success: false, message: `${s.message || s.error} · ${b?.message || b?.reason || ''}` };
+        }
         break;
       }
       if (!s?.success) throw new Error(`${player.name} could not be listed: ${s?.message || s?.error || 'refused'}`);
@@ -1100,6 +1118,11 @@ class ScoutHunter {
         // other services out and their trades failed: "Signed in elsewhere", "No joinedRoomData")
         m = await this._tradeConn(mainId);
         sd = await this._tradeConn(sideId);
+        // the game trades away only bench players and keeps 5 (user 2026-12-28: Scout players were not handed on)
+        if (((await m.roster().catch(() => null))?.players?.starters || []).some(p => p.id === player.id)) {
+          const b = await new OwnedSwap({ gs: m.conn, userId: m.userId, log: (level, code, params, message) => this._osLog(level, code, params, `${player.name}: ${message}`, mainId) }).benchFor(player.id).catch(error => ({ ok: false, message: error.message }));
+          if (b && !b.ok && b.reason !== 'notInRoster') throw new Error(`the player could not be moved to the bench: ${b.message || b.reason}`);
+        }
         const password = String(Math.floor(100000 + Math.random() * 900000));
         roomId = await m.createRoom('Scout', password);
         const hostJoined = m.expect('joinedRoomData', d => d?.roomId === roomId);

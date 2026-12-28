@@ -24,7 +24,8 @@ const { nextReset } = require('./cheer-service.cjs');
 // the last 5 (to 20) come from its match mode.
 const MAX_TRAIN_LEVEL = 10;
 const MAX_TRAIN = { SUPERBIG3: 10, BIG3: 15 };
-const maxTrain = kind => MAX_TRAIN[kind] || MAX_TRAIN_LEVEL;
+const MAGIC_MAX = 20;
+const maxTrain = (kind, t = null) => t?.cap || MAX_TRAIN[kind] || MAX_TRAIN_LEVEL;
 // The bonus wish of an account: 'offense' / 'defense' (every point there) or { offense, defense }
 // (user 2026-12-19: any split, e.g. 5-5, 15-5, 18-2; points over the split are kept unspent).
 function wantOf(v) {
@@ -306,7 +307,10 @@ class Big3Auto {
     if (v.type === 'BIG3' && v.trio) {
       const p = await this._ackAnon(gs, 'big3:getUserProgress', { userId, big3TeamId: v.trio.id });
       const a = await this._ackAnon(gs, 'big3:getTrainingAttempts', { userId });
-      return { kind: 'BIG3', prefix: 'big3', key: { big3TeamId: v.trio.id }, name: v.trio.team, progress: p?.progress || {}, attempts: a };
+      // the Magic Team prize claimed (user 2026-12-28: the trainings its wins open were never started):
+      // past level 15 the trio trains with magic:* up to 20; bonus points stay big3:*
+      const magic = Number(p?.progress?.level) >= MAX_TRAIN.BIG3 && Boolean(p?.magic?.claimedAt);
+      return { kind: 'BIG3', cap: magic ? MAGIC_MAX : MAX_TRAIN.BIG3, prefix: magic ? 'magic' : 'big3', bonusPrefix: 'big3', key: { big3TeamId: v.trio.id }, name: v.trio.team, progress: p?.progress || {}, attempts: a };
     }
     return null;
   }
@@ -320,7 +324,7 @@ class Big3Auto {
     if (Number.isFinite(end) && end > this.now()) { this._set(id, { ...view(), status: 'training', nextAt: end + AFTER_END_MS, message: null }); return; }
     const needsFinish = Number.isFinite(end) && end <= this.now() && t.progress.trainingStart;
     const points = Number(t.progress.availablePoints) || 0;
-    const canStart = (Number(t.progress.level) || 0) < maxTrain(t.kind) && Number(t.attempts?.attemptsRemaining) > 0;
+    const canStart = (Number(t.progress.level) || 0) < maxTrain(t.kind, t) && Number(t.attempts?.attemptsRemaining) > 0;
     const want = this.wantOf(id);
     if (needsFinish || (points > 0 && nextBonus(want, t.progress)) || canStart) {
       await this._write(id, async c => {
@@ -336,13 +340,13 @@ class Big3Auto {
         for (let i = 0, n = Number(t.progress.availablePoints) || 0; i < n; i++) {
           const type = nextBonus(want, t.progress);
           if (!type) break;
-          const r = await this._ack(c, `${t.prefix}:upgradeBonus`, { ...key, bonusType: type });
+          const r = await this._ack(c, `${t.bonusPrefix || t.prefix}:upgradeBonus`, { ...key, bonusType: type });
           if (!r?.success) break;
           t.progress = r.progress || { ...t.progress, availablePoints: (Number(t.progress.availablePoints) || 1) - 1, [`${type}Bonus`]: (Number(t.progress[`${type}Bonus`]) || 0) + 1 };
           this._log(id, 'success', 'bonus', { type }, `Big 3 bonus point → ${type}`);
         }
         const level = Number(t.progress.level) || 0;
-        if (level < maxTrain(t.kind) && Number(t.attempts?.attemptsRemaining) > 0 && !(Date.parse(t.progress.trainingEnd || '') > this.now())) {
+        if (level < maxTrain(t.kind, t) && Number(t.attempts?.attemptsRemaining) > 0 && !(Date.parse(t.progress.trainingEnd || '') > this.now())) {
           const r = await this._ack(c, `${t.prefix}:startTraining`, { ...key, useIntensive: false });
           if (r?.success) {
             if (r.progress) t.progress = r.progress;
@@ -356,7 +360,7 @@ class Big3Auto {
     const v = view();
     const e2 = Date.parse(v.trainingEnd || '');
     if (Number.isFinite(e2) && e2 > this.now()) this._set(id, { ...v, status: 'training', nextAt: e2 + AFTER_END_MS, message: null });
-    else if (v.level >= maxTrain(t.kind)) this._set(id, { ...v, status: 'max', nextAt: waitUntil(this.now(), nextReset(this.now()) + RESET_AFTER_MS), message: null });
+    else if (v.level >= maxTrain(t.kind, t)) this._set(id, { ...v, status: 'max', nextAt: waitUntil(this.now(), nextReset(this.now()) + RESET_AFTER_MS), message: null });
     else this._set(id, { ...v, status: 'noAttempts', nextAt: waitUntil(this.now(), nextReset(this.now()) + RESET_AFTER_MS), message: null });
   }
 

@@ -1203,6 +1203,8 @@ tr.b3-broken td{background:color-mix(in srgb, var(--bg-fff0ee) 70%, transparent)
 /* Rotasyon panel (2026-11-13) */
 .rot-modes{padding:14px 16px;display:grid;gap:8px;margin-bottom:12px}.rot-mode-list{display:flex;flex-wrap:wrap;gap:8px 18px}
 /* Equipment bulk (2026-11-13) */
+.eq-ex-slot{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:3px 0}.eq-ex-pick select{max-width:640px}
+.eq-batch-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.eq-check{display:inline-flex!important;flex-direction:row!important;gap:6px;align-items:center}.eq-convert-limit{display:inline-flex;gap:8px;align-items:center}.eq-convert-limit input[type=number]{width:80px}
 .eq-kinds{display:inline-flex;gap:10px;align-items:center}.eq-kinds label{display:inline-flex;gap:4px;align-items:center;flex-direction:row}
 .eq-slot-cell select{max-width:170px;height:28px;font-size:11px}.eq-on{display:inline-flex;gap:4px;align-items:center;font-size:11.5px;white-space:nowrap}
 .eq-confirm{display:flex;gap:8px;align-items:center;padding:10px 12px;margin-bottom:10px}
