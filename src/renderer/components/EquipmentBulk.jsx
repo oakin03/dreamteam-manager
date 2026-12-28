@@ -2,7 +2,7 @@ import useDismiss from './useDismiss';
 import { useEffect, useMemo, useState } from 'react';
 import SortTable from './SortTable';
 import { filOf } from '../i18n-fil';
-import { GroupedPicks, useGroupedRows, groupRowOf, asAccounts, RolePick } from './AccountGroups';
+import { GroupedPicks, useGroupedRows, groupRowOf, asAccounts } from './AccountGroups';
 
 // Equipment page additions (user 2026-11-13): materials upgraded on many accounts at once,
 // several pieces strengthened in a row, gear put on / taken off roster players, and one skill
@@ -100,7 +100,7 @@ function AccountPicker({ accounts, ids, setIds, x, storeKey, disabled }) {
   return <div className="eq-batch-accounts" ref={ref}>
     <button className="btn ghost" disabled={disabled} onClick={() => setOpen(o => !o)}>{fill(x.accounts, { n: ids.length })} ▾</button>
     {open && <div className="eq-batch-menu">
-      <div className="eq-batch-top"><button className="btn ghost small" onClick={() => setIds(ids.length === accounts.length ? [] : accounts.map(a => a.id))}>{ids.length === accounts.length ? x.none : x.all}</button><RolePick accounts={accounts} onSet={setIds} /></div>
+      <div className="eq-batch-top"><button className="btn ghost small" onClick={() => setIds(ids.length === accounts.length ? [] : accounts.map(a => a.id))}>{ids.length === accounts.length ? x.none : x.all}</button></div>
       <GroupedPicks storeKey={storeKey} accounts={accounts} selected={ids} onSet={setIds} render={a => <label key={a.id}><input type="checkbox" checked={ids.includes(a.id)} onChange={() => setIds(ids.includes(a.id) ? ids.filter(v => v !== a.id) : [...ids, a.id])} />{a.name}</label>} />
     </div>}
   </div>;

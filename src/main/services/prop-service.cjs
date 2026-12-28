@@ -1,4 +1,5 @@
 const { GameSocket } = require('./game-socket.cjs');
+const { readInventory, itemCount } = require('./inventory-read.cjs');
 const { WIDE, eachAtOnce, eachWithSocket } = require('./wide.cjs');
 
 // Stamina props at halftime (read from the game client 2026-10-25). The live match is on
@@ -118,10 +119,11 @@ class PropService {
     const ids = accountIds || this.store.getAccounts().map(a => a.id);
     // every account at once, a socket per lane
     await eachWithSocket(ids.filter(id => this._userId(id)), () => GameSocket.open({ createSocket: this.createSocket }), async (gs, id) => {
-      const d = await gs.call('getUserInventory', { userId: this._userId(id) }, 'userInventoryData', { timeoutMs: TIMEOUT_MS }).catch(() => null);
-      const list = Array.isArray(d) ? d : (d?.inventory || d?.items || []);
-      const q = itemId => list.filter(x => (x.itemId || x.item?.id) === itemId).reduce((n, x) => n + (Number(x.quantity) || 0), 0);
-      if (Array.isArray(list)) this.bags[id] = { small: q(SMALL), medium: q(MEDIUM), large: q(LARGE), funcS: q(FUNC_S), funcM: q(FUNC_M), funcB: q(FUNC_B), readAt: new Date(this.now()).toISOString() };
+      // 2026-12-28: getUserInventory is gone; getItemCount answers without a registration
+      const userId = this._userId(id);
+      const c = {};
+      try { for (const [k, itemId] of Object.entries({ small: SMALL, medium: MEDIUM, large: LARGE, funcS: FUNC_S, funcM: FUNC_M, funcB: FUNC_B })) c[k] = await itemCount(gs, userId, itemId, { timeoutMs: TIMEOUT_MS }); } catch { return; }
+      this.bags[id] = { ...c, readAt: new Date(this.now()).toISOString() };
     });
     this.onChanged();
     return this.snapshot();

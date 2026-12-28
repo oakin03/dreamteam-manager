@@ -11,7 +11,8 @@ function fake({ registeredOnly = true, push = null } = {}) {
     const local = EventEmitter.prototype.emit.bind(s);
     let registered = false;
     s.emit = (event, p) => {
-      if (event === 'getUserInventory') setTimeout(() => local('userInventoryData', st.inv[p.userId] || []), 1);
+      if (event === 'getUserInventory') return true; // gone since the 2026-12-28 update: no reply
+      if (event === 'equipment:getUserPlayerAndInventory') setTimeout(() => local('equipment:userPlayerAndInventory', registered ? { players: [], inventory: st.inv[p.userId] || [] } : undefined), 1);
       if (event === 'getUserBasicInfo') setTimeout(() => local('userBasicInfo', { funds: st.funds[p.userId] }), 1);
       if (event === 'register') { registered = true; setTimeout(() => local('registrationSuccess', {}), 1); }
       if (event === 'useInventoryItem') {

@@ -553,9 +553,9 @@ class DailyRoutineService {
     this.lastClaimCheck.set(account.id, this.now());
     const ready = (tasks || []).filter(t => t.completed && !t.isClaimed);
     if (!ready.length) return { count: 0 };
-    const reply = ready.length > 1
-      ? await this._claimAck(main, 'claimAllDailyTaskRewards', { userId }, signal)
-      : await this._claimAck(main, 'claimDailyTaskReward', { userId, taskId: ready[0].taskId }, signal);
+    const reply = await this._onRegistered(main, userId, signal, reg => ready.length > 1
+      ? this._claimAck(reg, 'claimAllDailyTaskRewards', { userId }, signal)
+      : this._claimAck(reg, 'claimDailyTaskReward', { userId, taskId: ready[0].taskId }, signal));
     if (!reply?.success) {
       if (/no completed tasks|already claimed/i.test(reasonOf(reply))) return { count: 0 };
       throw new Error(reasonOf(reply));
@@ -570,6 +570,19 @@ class DailyRoutineService {
     this._log(account, 'success', 'dr.rewardsClaimed', { count: sum.count, xp: sum.xp, items: sum.items || '—' }, `Task rewards claimed · ${sum.count} task(s) · ${sum.xp} XP · ${sum.items}`);
     this.onChanged?.();
     return sum;
+  }
+
+  // Since the game update of 2026-12-28 the task-reward claims read the account from a registered
+  // socket: unregistered the game answers "User ID and Task ID are required" (or "User ID is
+  // required" for claim-all) although both are sent (56 accounts on 12-28; checked live). A
+  // connection another service already registered for the account is used as it is (registering
+  // again would sign that service out); otherwise the routine's own signed-in socket registers
+  // briefly (other services wait for it instead of signing it out).
+  async _onRegistered(main, userId, signal, fn) {
+    const borrowed = GameSocket.borrow?.(userId) || null;
+    if (borrowed && borrowed !== main) return fn(borrowed);
+    if (!borrowed && userId && typeof main.register === 'function') { main.noReclaim = true; await main.register(userId, { signal, owner: 'Daily routine', brief: true }); }
+    return fn(main);
   }
 
   // Claims have the game's ~2 s cooldown ("Please wait N seconds…", retryAfter).
@@ -748,8 +761,16 @@ class DailyRoutineService {
       this._log(account, 'info', 'dr.tasksAlready', {}, 'Daily tasks were already started');
       return 'already';
     }
-    const reply = await main.ack('startDailyTasks', { userId }, { signal });
+    // 2026-12-28: the game's client no longer sends startDailyTasks (the day's tasks are there on
+    // their own) and the server does not answer it; a silence with tasks in the list is "already"
+    const reply = await main.ack('startDailyTasks', { userId }, { signal }).catch(async error => {
+      if (error?.name === 'AbortError' || !/no reply/i.test(error?.message || '')) throw error;
+      const again = await this._dailyTasks(main, userId, signal);
+      if (Array.isArray(again.tasks) && again.tasks.length) return { tasks: again.tasks, quiet: true };
+      throw error;
+    });
     if (!Array.isArray(reply?.tasks)) throw new Error(reasonOf(reply));
+    if (reply.quiet) { this._log(account, 'info', 'dr.tasksAlready', {}, 'Daily tasks were already started'); return 'already'; }
     this._log(account, 'success', 'dr.tasksStarted', { count: reply.tasks.length }, `Daily tasks started · ${reply.tasks.length} tasks`);
     return 'started';
   }

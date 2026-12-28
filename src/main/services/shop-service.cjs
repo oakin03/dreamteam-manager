@@ -1,4 +1,5 @@
 const { GameSocket } = require('./game-socket.cjs');
+const { readInventory, itemCount } = require('./inventory-read.cjs');
 const { WIDE, eachAtOnce, eachWithSocket } = require('./wide.cjs');
 
 // Çanta → Mağazalar (user 2026-12-23): each account's points in the PVP, Guild (alliance) and Go-up
@@ -158,7 +159,7 @@ class ShopService {
     const medals = await gs.call('getUserArenaMedals', { userId }, 'userArenaMedals', { timeoutMs: TIMEOUT_MS });
     const goup = await gs.ack('getGoUpData', { userId }, { timeoutMs: TIMEOUT_MS });
     const team = await gs.ack('getTeamOptimized', { userId }, { timeoutMs: TIMEOUT_MS });
-    const inv = await gs.call('getUserInventory', { userId }, 'userInventoryData', { timeoutMs: TIMEOUT_MS });
+    const inv = await readInventory(gs, userId, { timeoutMs: TIMEOUT_MS, owner: 'Shops' });
     // rating: the card's letter (X, S+, S, S-, A+ …); power: its offense + defense, for the page's default pick
     const starters = (team?.players?.starters || []).map(p => ({ id: String(p.id), name: p.visualName || p.name || '?', x: /^x$/i.test(String(p.rating || '').trim()), slot: p.slot || null,
       rating: String(p.rating || '').trim() || null, power: (Number(p.totalOffense ?? p.offense) || 0) + (Number(p.totalDefense ?? p.defense) || 0) }));

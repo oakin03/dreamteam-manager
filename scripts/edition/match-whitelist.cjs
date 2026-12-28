@@ -30,7 +30,7 @@ const MAIN = [
   ...['account-profile-service', 'account-records', 'activate-service', 'activity', 'ascent-days', 'autoplay-stop', 'batch-summary',
     'browser-service', 'cards-service', 'chat-service', 'cheer-service', 'credentials', 'daily-batch', 'daily-reward-service',
     'daily-routine-service', 'daily-slot-service', 'daily-summary', 'data-cleanup', 'friend-network', 'game-events', 'game-health',
-    'game-sessions', 'game-socket', 'customer-guard', 'goup-service', 'http-login', 'injury-guard', 'injury-service', 'license', 'market-pages', 'market-service', 'match-control', 'rotation-plan',
+    'game-sessions', 'game-socket', 'customer-guard', 'goup-service', 'http-login', 'injury-guard', 'injury-service', 'inventory-read', 'license', 'market-pages', 'market-service', 'match-control', 'rotation-plan',
     'match-start-gate', 'office-service', 'ots-service', 'owned-swap', 'buy-service', 'end-time', 'equipment-service',
     'page-scripts', 'card-sheets', 'state-diff', 'pair-play', 'net-routes', 'pk-gate', 'players-service', 'scout-hunter', 'scout-service', 'skills-service', 'trade-game-client', 'trade-pricing', 'trade-rules', 'prop-service', 'proving-service', 'rosters-service', 'social-service', 'value-predict-service', 'pvp-service', 'quiz-service', 'run-summary', 'scheduler',
     'secret-arena-service', 'signup-service', 'sio', 'store', 'synthesis-estimate', 'synthesis-rules', 'synthesis-service', 'task-engine', 'task-registry',

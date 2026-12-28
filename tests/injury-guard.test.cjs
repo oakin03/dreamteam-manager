@@ -77,7 +77,7 @@ function replaceWorld() {
       calls.push({ event, payload });
       if (event === 'getUserBasicInfo') reply('userBasicInfo', { salaryCap: 6000, funds: 50000 });
       if (event === 'market:sellPlayer') reply('market:sellResult', { success: true });
-      if (event === 'getUserInventory') reply('userInventoryData', []);
+      if (event === 'getItemCount') reply('itemCountData', { itemId: payload.itemId, quantity: 0 });
       return true;
     };
     s.timeout = () => ({ emit: (event, payload, cb) => {

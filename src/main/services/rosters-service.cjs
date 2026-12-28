@@ -29,7 +29,8 @@ function rowsOf(account, profile, reply) {
       base: Number(p.newBaseSalary) || null,
       change: Number.isFinite(value) && Number.isFinite(last) ? value - last : 0,
       salary: Number(p.signedSalary) || null,
-      injured: Boolean(p.isInjured) && !p.isHealed,
+      // 2026-12-28: no `isHealed` any more; a heal is `healedUntil` in the future
+      injured: Boolean(p.isInjured) && !(p.healedUntil ? Date.parse(p.healedUntil) > Date.now() : p.isHealed),
       x: p.type === 'XPLAYER' || String(p.rating).toUpperCase() === 'X',
       temporary: Boolean(p.isTemporary || p.expiresAt || p.duration)
     });

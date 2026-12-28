@@ -266,7 +266,10 @@ class AccountProfileService {
         const before = this._state().accounts[accountId] || {};
         const expCurrent = Number(info.experience), expMax = Number(info.nextLvl);
         // the game's daily PK limit (2026-11-05): rewarded PK matches left today
-        const pk = typeof socket.ack === 'function' ? await socket.ack('getPKDailyStatus', { userId }, { signal, timeoutMs: 5000 }).catch(() => null) : null;
+        // 2026-12-28: the game stopped answering getPKDailyStatus (any socket, signed in or not);
+        // one silence turns it off for 30 min, or every account waited 5 s (~95 min a refresh)
+        const askPk = typeof socket.ack === 'function' && !((this._pkOffUntil || 0) > Date.now());
+        const pk = askPk ? await socket.ack('getPKDailyStatus', { userId }, { signal, timeoutMs: 5000 }).catch(error => { if (/no reply/i.test(error?.message || '')) this._pkOffUntil = Date.now() + 30 * 60 * 1000; return null; }) : null;
         const pkStatus = pk?.success && pk.status ? pk.status : null;
         const saved = this.merge(accountId, {
           teamName: info.teamName || null,

@@ -20,7 +20,7 @@ function fake({ medals = 2500, goup = 2200, refuse = null } = {}) {
       if (event === 'getUserArenaMedals') later('userArenaMedals', { success: true, medals });
       if (event === 'getGoUpData') cb(null, { success: true, data: { goUpPoints: goup } });
       if (event === 'getTeamOptimized') cb(null, { players: { starters: [{ id: 'p1', name: 'One', rating: 'X', slot: 'PG' }, { id: 'p3', name: 'Three', rating: 'S', slot: 'C' }], bench: [] } });
-      if (event === 'getUserInventory') later('userInventoryData', [{ itemId: 'i-a-p1-SHOES', quantity: 1, isEquipped: false, item: { id: 'i-a-p1-SHOES', name: 'x', type: 'SHOES' } }, { itemId: 'i-g-p1-JERSEY', quantity: 1, isEquipped: true, equippedSlot: 'JERSEY', level: 3, item: { id: 'i-g-p1-JERSEY', name: 'x', type: 'JERSEY' } }, { itemId: 'plain-1', quantity: 1, isEquipped: true, item: { id: 'plain-1', name: 'x', type: 'JERSEY' } }]);
+      if (event === 'equipment:getUserPlayerAndInventory') later('equipment:userPlayerAndInventory', { players: [], inventory: [{ itemId: 'i-a-p1-SHOES', quantity: 1, isEquipped: false, item: { id: 'i-a-p1-SHOES', name: 'x', type: 'SHOES' } }, { itemId: 'i-g-p1-JERSEY', quantity: 1, isEquipped: true, equippedSlot: 'JERSEY', level: 3, item: { id: 'i-g-p1-JERSEY', name: 'x', type: 'JERSEY' } }, { itemId: 'plain-1', quantity: 1, isEquipped: true, item: { id: 'plain-1', name: 'x', type: 'JERSEY' } }] });
       if (event === 'register') { st.registered++; later('registrationSuccess', {}); }
       if (event === 'buyArenaItem' || event === 'buyAllianceShopItem' || event === 'buyGoUpItem') {
         const id = p.itemId || p.shopId;
@@ -86,6 +86,8 @@ test('shops: buy signs in once per account, sends the right events, logs a start
   const f = fake({ refuse: id => id === 'e-g-p1-PANTS' });
   const { svc, logs } = service(f);
   await svc.read();
+  assert.ok(f.st.registered >= 1, 'the bag read registers (2026-12-28: no bag without it)');
+  f.st.registered = 0;
   const s = await svc.buy([{ accountId: 'a', playerId: 'p1', types: ['PANTS', 'SLEEVES', 'HEADBAND'], shops: ['pvp', 'guild'] }]);
   assert.equal(f.st.registered, 1);
   assert.equal(f.st.bought.length, 3);

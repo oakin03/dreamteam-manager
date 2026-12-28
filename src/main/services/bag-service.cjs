@@ -1,4 +1,5 @@
 const { GameSocket } = require('./game-socket.cjs');
+const { readInventory, itemCount } = require('./inventory-read.cjs');
 const { WIDE, eachAtOnce, eachWithSocket } = require('./wide.cjs');
 
 // Çanta (bag) page, starting with the X2 EXP props (user 2026-11-11). Read from the game client:
@@ -134,8 +135,8 @@ class BagService {
   }
 
   async _readOne(gs, id) {
-    const d = await gs.call('getUserInventory', { userId: this._userId(id) }, 'userInventoryData', { timeoutMs: READ_TIMEOUT_MS });
-    const list = Array.isArray(d) ? d : (d?.inventory || d?.items || []);
+    // 2026-12-28: getUserInventory is gone; the bag comes with the equipment read (inventory-read.cjs)
+    const list = await readInventory(gs, this._userId(id), { timeoutMs: READ_TIMEOUT_MS, owner: 'Bag' });
     const items = list.filter(x => isXp(x?.item?.name) && Number(x.quantity) > 0)
       .map(x => ({ inventoryId: x.id, itemId: x.itemId || x.item?.id, name: x.item.name, days: daysOf(x.item.name), quantity: Number(x.quantity) || 0 }));
     const cards = list.filter(x => isCard(x?.item?.name) && Number(x.quantity) > 0)

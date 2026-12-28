@@ -655,9 +655,10 @@ class ScoutHunter {
     const ownerFriendIds = [...this.friendsBy.entries()].filter(([id, set]) => set.has(f.ownerUser) && workSet.has(id)).map(([id]) => id);
     const info = new Map(await this._stats([ownerAcc, ...ownerFriendIds].filter(id => id && workSet.has(id))));
     const why = { busy: 0, tk: 0, full: 0, owned: 0, unread: 0, cap: 0 };
-    // the signing must fit under the salary cap (it is listed right after, but a failed listing or
-    // hand-over left the team over the cap)
-    const fitsCap = s => !(s.room < price);
+    // The salary cap is NOT checked (user 2026-12-28: "cap aşması sorun değil"): the signing is listed
+    // right after, and a team over the cap is fine for that moment. The check had left players
+    // unsigned ("no account could take it · cap 3").
+    const fitsCap = () => true;
     const can = async id => {
       if (this.isBusy(id)) { why.busy++; return false; }
       if (lv30 && this._level(id) < 30) return false;

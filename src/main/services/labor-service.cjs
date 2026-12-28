@@ -1,4 +1,5 @@
 const { GameSocket } = require('./game-socket.cjs');
+const { readInventory, itemCount } = require('./inventory-read.cjs');
 const { TradeGameAccount } = require('./trade-game-client.cjs');
 const { WIDE, eachWithSocket } = require('./wide.cjs');
 
@@ -55,8 +56,7 @@ class LaborService {
       const ids = this._accounts().map(a => a.id).filter(id => this._userId(id));
       await eachWithSocket(ids, () => GameSocket.open({ createSocket: this.createSocket }), async (gs, id) => {
         const userId = this._userId(id);
-        const inv = await gs.call('getUserInventory', { userId }, 'userInventoryData', { timeoutMs: READ_TIMEOUT_MS });
-        const list = Array.isArray(inv) ? inv : (inv?.inventory || inv?.items || []);
+        const list = await readInventory(gs, userId, { timeoutMs: READ_TIMEOUT_MS, owner: 'Laborer Contract' });
         const mine = list.filter(x => isLabor(x?.item?.name) && Number(x.quantity) > 0).map(x => ({ itemId: x.itemId || x.item?.id, name: x.item.name, quantity: Number(x.quantity) || 0 }));
         if (mine.length) contracts[id] = mine;
         const team = await gs.ack('getTeamOptimized', { userId }, { timeoutMs: READ_TIMEOUT_MS });

@@ -186,6 +186,13 @@ class GameSocket {
     return reply;
   }
 
+  // A reading socket that registered one account after another (the bag reads, 2026-12-28):
+  // the account is not held by it any more, so GameSocket.borrow does not hand it out.
+  releaseUser(userId) {
+    const r = registrants.get(String(userId));
+    if (r?.gs === this) registrants.delete(String(userId));
+  }
+
   // "duplicateLogin": another session registered the same account and this one no
   // longer gets answers. The kick is reported once; the next request signs in again.
   _watchKicks() {

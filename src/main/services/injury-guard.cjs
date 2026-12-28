@@ -1,4 +1,5 @@
 const { GameSocket } = require('./game-socket.cjs');
+const { itemCount } = require('./inventory-read.cjs');
 const { WIDE, eachWithSocket, eachAtOnce } = require('./wide.cjs');
 const { windowRefusal } = require('./friend-network.cjs');
 
@@ -37,7 +38,9 @@ function injuredNamesOf(msg) {
   const m = String(msg || '').match(/injured and not healed:\s*([^.]*)\./i);
   return m ? m[1].split(',').map(s => s.trim()).filter(Boolean) : [];
 }
-const hurt = p => Boolean(p?.isInjured) && !(p.isHealed && (!p.healedUntil || Date.parse(p.healedUntil) > Date.now()));
+// 2026-12-28: the roster rows lost `isHealed`; a heal shows only as `healedUntil` in the future
+const healedNow = p => Boolean(p?.healedUntil ? Date.parse(p.healedUntil) > Date.now() : p?.isHealed);
+const hurt = p => Boolean(p?.isInjured) && !healedNow(p);
 const pid = p => p?.id || p?.playerId;
 // starters come in the roster's own starters list (tagged when read); slot 1–5 otherwise
 const isStarter = p => (p?.__starter != null ? p.__starter : Number(p?.slot) > 0);
@@ -114,11 +117,10 @@ class InjuryGuard {
     const userId = this._userId(id);
     const team = await gs.ack('getTeamOptimized', { userId }, { timeoutMs: READ_TIMEOUT_MS });
     const all = rosterRows(team);
-    const inv = await gs.call('getUserInventory', { userId }, 'userInventoryData', { timeoutMs: READ_TIMEOUT_MS }).catch(() => null);
-    const list = Array.isArray(inv) ? inv : (inv?.inventory || inv?.items || []);
-    const anesthesia = list.filter(x => (x.itemId || x.item?.id) === ANESTHESIA_ID).reduce((n, x) => n + (Number(x.quantity) || 0), 0);
+    // 2026-12-28: getUserInventory is gone (the count showed 0); getItemCount needs no registration
+    const anesthesia = await itemCount(gs, userId, ANESTHESIA_ID, { timeoutMs: READ_TIMEOUT_MS }).catch(() => null);
     this.teams[id] = {
-      players: all.map(p => ({ id: pid(p), name: p.visualName || p.name, position: p.position, rating: p.rating, starter: isStarter(p), slot: slotOf(p) || null, injured: Boolean(p.isInjured), healed: Boolean(p.isHealed), healedUntil: p.healedUntil || null, hurt: hurt(p), ...(p.isInjured ? this._priceInfo(id, p) : {}) })),
+      players: all.map(p => ({ id: pid(p), name: p.visualName || p.name, position: p.position, rating: p.rating, starter: isStarter(p), slot: slotOf(p) || null, injured: Boolean(p.isInjured), healed: healedNow(p), healedUntil: p.healedUntil || null, hurt: hurt(p), ...(p.isInjured ? this._priceInfo(id, p) : {}) })),
       anesthesia, readAt: new Date(this.now()).toISOString(), error: null
     };
     return all;

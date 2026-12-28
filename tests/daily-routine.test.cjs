@@ -181,7 +181,9 @@ test('fresh day: claims, signs in, starts tasks, joins an open match and waits f
   // joined in a random order now (2026-11-24: hundreds of accounts all went for the first match)
   assert.ok(joins.every(id => ['fm-full', 'fm-open'].includes(id)) && joins[joins.length - 1] === 'fm-open', 'never tries the passworded or started match');
   assert.ok(!game.calls.some(c => c.event === 'createFM'));
-  assert.equal(game.calls.filter(c => c.event === 'register').length, 0, 'no alliance task: the alliance is not even asked');
+  assert.equal(game.calls.filter(c => /^alliance:/.test(c.event)).length, 0, 'no alliance task: the alliance is not even asked');
+  // 2026-12-28: a task reward is claimed on a registered socket (the routine's own one, briefly)
+  assert.equal(game.calls.filter(c => c.event === 'register').length, 1, 'registered once, for the claim');
   assert.deepEqual(codes(logs).filter(c => !['dr.fmJoinFailed', 'dr.fmRaced'].includes(c)), ['dr.start', 'dr.signIn', 'dr.signIn600', 'dr.tasksStarted', 'dr.fmJoined', 'dr.fmDone', 'dr.rewardsClaimed', 'dr.done']);
   assert.deepEqual(game.calls.filter(c => /TaskReward/.test(c.event)).map(c => [c.event, c.payload.taskId]), [['claimDailyTaskReward', 't-fm']], 'one task ready → Obtain');
   assert.deepEqual(s.snapshot().accounts.a1.rewards, { count: 1, xp: 250, at: new Date(NOW).toISOString() });

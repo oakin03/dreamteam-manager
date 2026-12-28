@@ -54,6 +54,7 @@ const RESET_AFTER_MS = 2 * 60 * 1000;
 // service): an account waiting for tomorrow's attempts or with no Big 3 looks again this often, so
 // the new trio trains the same day (2026-12-26: the trios activated that day waited for the next day).
 const TYPE_RECHECK_MS = 30 * 60 * 1000;
+const CONNECT_FAILED = /connection timed out|could not connect|websocket error/i;
 const waitUntil = (now, at) => Math.min(at, now + TYPE_RECHECK_MS);
 const READ_TIMEOUT_MS = 10000;
 const GRADES = ['D-', 'D', 'D+', 'C-', 'C', 'C+', 'B-', 'B', 'B+', 'A-', 'A', 'A+', 'S-', 'S', 'S+', 'X'];
@@ -370,13 +371,23 @@ class Big3Auto {
     const due = this._accountsList().filter(a => this._userId(a.id) && !this.working.has(a.id) && !((this.accounts[a.id]?.nextAt || 0) > now)).map(a => a.id);
     if (!due.length) return;
     let i = 0;
+    // 2026-12-28 10:34: the app started while the game was coming back from its update and every
+    // due account (514) was logged as failed with "Game socket connection timed out." A reading
+    // socket that does not connect says nothing about the account: the tick stops there, nothing
+    // is marked, and the next tick (a minute later) tries again.
+    let offline = false;
     await Promise.all(Array.from({ length: Math.min(PARALLEL, due.length) }, async () => {
       let gs = null;
       try {
-        for (let id; (id = due[i++]);) {
+        for (let id; !offline && (id = due[i++]);) {
           this.working.add(id);
           try {
-            gs ||= await this._anon();
+            if (!gs) {
+              try { gs = await this._anon(); } catch (error) {
+                if (CONNECT_FAILED.test(error?.message || '')) { offline = true; break; }
+                throw error;
+              }
+            }
             await this._one(id, gs);
           } catch (error) {
             if (/required players|missing \d+ player/i.test(error.message)) {
