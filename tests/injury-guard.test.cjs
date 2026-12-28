@@ -59,6 +59,7 @@ test('guard: nothing to swap → the account waits, the same refusal is not logg
 const { EventEmitter } = require('node:events');
 function replaceWorld() {
   const calls = [];
+  const ctl = { limited: 0 }; // the next N roster reads answer "Too many requests. Please slow down."
   const cool = { u2: Date.now() + 5 * 60 * 1000 }; // userId -> cooldownEnds of that Scout board (u2: inside its 10-minute window)
   const sal = (id, pos, slot, salary, extra = {}) => ({ id, visualName: id, position: pos, signedSalary: salary, baseSalary: salary, ...extra });
   const starters = [sal('pg', 'PG', 'PG', 1000), sal('sg', 'SG', 'SG', 1000), sal('hurt', 'SF', 'SF', 900, { isInjured: true }), sal('pf', 'PF', 'PF', 1000), sal('c', 'C', 'C', 1000)];
@@ -83,7 +84,7 @@ function replaceWorld() {
     s.timeout = () => ({ emit: (event, payload, cb) => {
       calls.push({ event, payload });
       let r = { success: true };
-      if (event === 'getTeamOptimized') r = { players: { starters, bench } };
+      if (event === 'getTeamOptimized') r = ctl.limited > 0 ? (ctl.limited--, { success: false, rateLimited: true, message: 'Too many requests. Please slow down.' }) : { players: { starters, bench } };
       if (event === 'getFreeAgent') r = { freeAgents: boards[payload.userId] || [], cooldownEnds: cool[payload.userId] };
       if (event === 'getUserActiveMatch') r = { success: true, match: null };
       setTimeout(() => cb(null, r), 1);
@@ -100,8 +101,24 @@ function replaceWorld() {
     activity: { add: e => logs.push(e.code) }, sessions: { get: async () => ({ userId: 'u1', cookieHeader: 'c=1' }) }, createSocket, friendNet
   });
   clearInterval(svc.timer);
-  return { svc, calls, friends, settings, logs, cool, boards };
+  return { svc, calls, friends, settings, logs, cool, boards, ctl };
 }
+
+test('2026-12-28 rate limit: a "Please slow down" read is asked again; one that stays refused keeps the last roster (no empty one)', async () => {
+  const { GameSocket } = require('../src/main/services/game-socket.cjs');
+  const wait = GameSocket.rateWaitMs; GameSocket.rateWaitMs = 1;
+  try {
+    const { svc, ctl } = replaceWorld();
+    ctl.limited = 2;
+    await svc.scan(['A']);
+    assert.ok(svc.teams.A.players.some(p => p.id === 'hurt' && p.hurt), 'read after the wait');
+    assert.equal(ctl.limited, 0);
+    ctl.limited = 99;
+    await svc.scan(['A']);
+    assert.ok(svc.teams.A.players.some(p => p.id === 'hurt' && p.hurt), 'the injured player stays listed');
+    assert.match(svc.teams.A.error, /slow down/);
+  } finally { GameSocket.rateWaitMs = wait; }
+});
 
 test('replace: the most expensive healthy player of that position within the cap (injured salary off); our other account becomes a friend first; the injured one waits at 999999 TIX', async () => {
   const { svc, calls, friends, settings, logs } = replaceWorld();

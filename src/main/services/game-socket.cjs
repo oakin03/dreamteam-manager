@@ -103,7 +103,13 @@ class GameSocket {
   async call(event, payload, replyEvent, options = {}) {
     customerCheck(event, payload, this.userId);
     if (this.kicked) await this._reclaimOnce(options.signal);
-    return this._call(event, payload, replyEvent, options);
+    let reply = await this._call(event, payload, replyEvent, options);
+    for (let i = 0; rateLimited(reply) && i < GameSocket.rateRetries; i++) {
+      await delay(GameSocket.rateWaitMs * 2 ** i, options.signal);
+      reply = await this._call(event, payload, replyEvent, options);
+    }
+    if (rateLimited(reply)) throw rateError(event, reply);
+    return reply;
   }
 
   _call(event, payload, replyEvent, { timeoutMs = DEFAULT_TIMEOUT_MS, signal = null, errorEvents = [] } = {}) {
@@ -143,6 +149,11 @@ class GameSocket {
     customerCheck(event, payload, this.userId);
     if (this.kicked) await this._reclaimOnce(signal);
     let reply = await this._ack(event, payload, { timeoutMs, signal });
+    for (let i = 0; rateLimited(reply) && i < GameSocket.rateRetries; i++) {
+      await delay(GameSocket.rateWaitMs * 2 ** i, signal);
+      reply = await this._ack(event, payload, { timeoutMs, signal });
+    }
+    if (rateLimited(reply)) throw rateError(event, reply);
     const register = this.socket.__dtRegister;
     for (let i = 0; register && event !== 'register' && notLoggedIn(reply) && i < GameSocket.registerRetries; i++) {
       register();
@@ -296,6 +307,15 @@ const KICK_MAX_WAIT_MS = 60000;
 const BRIEF_HOLD_MS = 10000;   // a brief registration is waited for at most this long
 let kickListener = null;
 
+// 2026-12-28: the game answers fast reads with { success: false, rateLimited: true, message:
+// "Too many requests. Please slow down." } — services took it for an empty roster (Bag → Anesthesia
+// showed other injured players on every read). Waited out here, for every service.
+// ("Too many requests. Try again in N seconds" after syntheses is not this: those services wait N s.)
+const rateLimited = r => Boolean(r && typeof r === 'object' && r.success === false && (r.rateLimited === true || /please slow down/i.test(String(r.message || r.error || ''))));
+
+// still refused after the waits: an error, never an answer a service could take for "nothing there"
+function rateError(event, reply) { const e = new Error(`${reply.message || reply.error || 'Too many requests.'} (${event})`); e.code = 'RATE_LIMITED'; return e; }
+
 function delay(ms, signal) {
   if (signal?.aborted) return Promise.reject(abortError());
   return new Promise((resolve, reject) => {
@@ -325,5 +345,8 @@ GameSocket.retries = 3;
 // a write refused with "not logged in" on a registering socket: register again, wait, ask again
 GameSocket.registerRetries = 2;
 GameSocket.registerWaitMs = 1500;
+// a "Too many requests. Please slow down." answer: wait rateWaitMs, 2x, 4x … and ask again
+GameSocket.rateRetries = 5;
+GameSocket.rateWaitMs = 1000;
 
 module.exports = { GameSocket, SOCKET_URL, autoRegister, noteSession, notLoggedIn };

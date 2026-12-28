@@ -142,6 +142,11 @@ class TowerService {
       conn.registered = true;
       r = await read();
     }
+    // one quiet retry: a session taken over by another job, or a busy server, misses one read
+    if (!r?.success && !signal?.aborted) {
+      await new Promise(res => setTimeout(res, this.timing.cookieTryMs ?? 3000));
+      r = await read().catch(() => null);
+    }
     if (!r?.success) throw new Error(r?.message || 'Tower data could not be read.');
     return r.data;
   }

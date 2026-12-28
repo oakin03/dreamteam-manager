@@ -893,7 +893,11 @@ async function pauseServicesFor(accountIds, taskName, { prefix = 'sc', logTask =
   return async () => {
     for (const [service, start] of resume) {
       try { await start(); note('success', `${prefix}.serviceResumed`, service); }
-      catch (error) { note('error', `${prefix}.serviceResumeFailed`, service, { error: error.message }); }
+      catch (error) {
+        // the user (or another job) already started it again: that is what resuming wanted
+        if (/already running/i.test(error?.message || '')) continue;
+        note('error', `${prefix}.serviceResumeFailed`, service, { error: error.message });
+      }
     }
   };
 }

@@ -88,7 +88,7 @@ const InjRow = memo(function InjRow({ r, picked, canPick, act, onPick, onAct, pv
     <td><b>{r.playerName}</b> <span className="muted-text">{r.position}</span> <RatingBadge grade={r.rating} mini /></td>
     <td>{r.starter ? <span className="pill warn"><i />{x.starter}</span> : <span className="muted-text">{x.bench}</span>}</td>
     <td>{r.hurt ? <span className="pill bad"><i />{x.injured}</span> : <span className="pill ok"><i />{healedAt ? fill(x.healed, { until: healedAt }) : x.healedNoTime}</span>}</td>
-    <td className="num">{r.anesthesia > 0 ? r.anesthesia : <span className="bad-text">{x.noItem}</span>}</td>
+    <td className="num">{r.anesthesia == null ? '?' : r.anesthesia > 0 ? r.anesthesia : <span className="bad-text">{x.noItem}</span>}</td>
     <td className="num">{nf(r.value)}</td>
     <td className="num">{nf(r.salary)}</td>
     <td className="num">{nf(r.base)}</td>
@@ -128,10 +128,10 @@ export default function InjuryTab({ state, t, toast }) {
   const pkDone = (r, okText) => { if (r?.done) toast(fill(okText, { n: r.done }), 'success'); if (r?.missing) toast(fill(x.pkMissing, { n: r.missing }), 'error'); setPkSel(new Set()); };
   const rows = useMemo(() => {
     const out = [];
-    for (const [aid, team] of Object.entries(inj.teams || {})) for (const p of team.players || []) if (p.injured) out.push({ ...p, accountId: aid, anesthesia: team.anesthesia || 0, key: aid + ':' + p.id });
+    for (const [aid, team] of Object.entries(inj.teams || {})) for (const p of team.players || []) if (p.injured) out.push({ ...p, accountId: aid, anesthesia: team.anesthesia ?? null, key: aid + ':' + p.id });
     return out.sort((a, b) => (b.hurt - a.hurt) || (b.starter - a.starter) || (orderOf(a) - orderOf(b)));
   }, [inj.teams, accounts]);
-  const can = r => r.anesthesia > 0 && !busy.has(r.accountId);
+  const can = r => (r.anesthesia == null || r.anesthesia > 0) && !busy.has(r.accountId);
   const picked = rows.filter(r => sel.has(r.key) && can(r));
   const pickedAcc = [...new Set(picked.map(r => r.accountId))];
   const allOn = rows.filter(can).length > 0 && rows.filter(can).every(r => sel.has(r.key));

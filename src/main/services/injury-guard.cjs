@@ -116,9 +116,12 @@ class InjuryGuard {
   async _readOne(gs, id) {
     const userId = this._userId(id);
     const team = await gs.ack('getTeamOptimized', { userId }, { timeoutMs: READ_TIMEOUT_MS });
+    // a refused read (rate limit, error) is no empty roster: the last read stays and the row shows the error
+    if (!team?.players) throw new Error(team?.message || team?.error || 'The roster could not be read.');
     const all = rosterRows(team);
     // 2026-12-28: getUserInventory is gone (the count showed 0); getItemCount needs no registration
-    const anesthesia = await itemCount(gs, userId, ANESTHESIA_ID, { timeoutMs: READ_TIMEOUT_MS }).catch(() => null);
+    // a refused count keeps the last one (a refusal read as 0 said "No Anesthesia" and blocked healing)
+    const anesthesia = await itemCount(gs, userId, ANESTHESIA_ID, { timeoutMs: READ_TIMEOUT_MS }).catch(() => this.teams[id]?.anesthesia ?? null);
     this.teams[id] = {
       players: all.map(p => ({ id: pid(p), name: p.visualName || p.name, position: p.position, rating: p.rating, starter: isStarter(p), slot: slotOf(p) || null, injured: Boolean(p.isInjured), healed: healedNow(p), healedUntil: p.healedUntil || null, hurt: hurt(p), ...(p.isInjured ? this._priceInfo(id, p) : {}) })),
       anesthesia, readAt: new Date(this.now()).toISOString(), error: null
@@ -419,9 +422,10 @@ class InjuryGuard {
       this.busy.add(id); this.onChanged();
       try {
         await this._roster(id).catch(() => null);
-        const have = this.teams[id]?.anesthesia || 0;
-        if (!have) { results[id] = by[id].map(playerId => ({ playerId, ok: false, error: 'noItem' })); return; }
-        results[id] = await this._healOne(id, by[id].slice(0, Math.floor(have / Math.max(1, quantity)) || 1), quantity);
+        // unknown count (not read): try them all, the game refuses when there is none
+        const have = this.teams[id]?.anesthesia;
+        if (have === 0) { results[id] = by[id].map(playerId => ({ playerId, ok: false, error: 'noItem' })); return; }
+        results[id] = await this._healOne(id, have == null ? by[id] : by[id].slice(0, Math.floor(have / Math.max(1, quantity)) || 1), quantity);
         const all = await this._roster(id).catch(() => null);
         if (all && this.blocked[id] && !all.some(p => isStarter(p) && hurt(p))) this._clear(id);
       } catch (e) { results[id] = by[id].map(playerId => ({ playerId, ok: false, error: e.message })); }
