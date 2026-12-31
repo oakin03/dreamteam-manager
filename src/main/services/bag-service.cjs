@@ -277,7 +277,7 @@ class BagService {
       catch (error) {
         out[id] = { ok: false, error: error.message, players: [] };
         this.opening[id] = { ...(this.opening[id] || {}), running: false, error: error.message };
-        this._log(id, 'error', 'cardFailed', { error: error.message }, `Random card could not be opened: ${error.message}`);
+        if (!error.logged) this._log(id, 'error', 'cardFailed', { error: error.message }, `Random card could not be opened: ${error.message}`);
         this.onChanged();
       }
     }, this.parallel);
@@ -340,7 +340,8 @@ class BagService {
       if (error) this._log(id, 'warning', 'cardStopped', { done: got.length, total: queue.length, error }, `Random cards stopped at ${got.length}/${queue.length}: ${error}`);
       const anon2 = await GameSocket.open({ createSocket: this.createSocket });
       try { await this._readOne(anon2, id); } finally { try { anon2.close(); } catch {} }
-      if (!got.length && error) throw new Error(error);
+      // already written as cardStopped (12-31: "roster is full" was written twice, warning + error)
+      if (!got.length && error) throw Object.assign(new Error(error), { logged: true });
       return { ok: true, opened: got.length, total: queue.length, error, players: rows };
     } finally {
       if (c?.own) { try { c.gs.close(); } catch {} }

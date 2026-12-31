@@ -61,6 +61,20 @@ test('TK transfer stops with an APK warning when main cannot pay any more', asyn
   assert.ok(logs.some(l => l.code === 'tk.apkOut'));
 });
 
+test('main APK below every usable listing: stops at once, no side signs in (user 2026-12-31: the sides were signed in one by one)', async () => {
+  const { svc, settings } = setup({
+    main: { name: 'Main', funds: 0, apk: 25 },
+    a: { name: 'A', funds: 9000, market: [listing('a1', 600, 30)] },
+    b: { name: 'B', funds: 8000, market: [listing('b1', 600, 35)] },
+    c: { name: 'C', funds: 7000, market: [listing('c1', 600, 40)] }
+  });
+  const paused = [];
+  svc.pauseAccounts = async ids => { paused.push(...ids); return async () => {}; };
+  await svc.runAndWait({ mainId: 'main', sideIds: ['a', 'b', 'c'], minSalary: 0, maxApk: 50, targetTk: 99999 });
+  assert.equal(settings().tkTransferReport.reason, 'apk');
+  assert.deepEqual(paused.filter(id => id !== 'main'), [], 'no side signed in');
+});
+
 test('TK transfer refuses values outside the allowed ranges', async () => {
   const { svc } = setup({ main: {}, side: {} });
   await assert.rejects(svc.runAndWait({ mainId: 'main', sideIds: ['side'], minSalary: 3000, maxApk: 30, targetTk: 10 }), /0 and 2500/);

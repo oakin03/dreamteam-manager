@@ -22,11 +22,7 @@
       "autotrade",
       "cardfactory",
       "autobuy",
-      "office",
-      "tktransfer",
-      "draft",
-      "market",
-      "trade"
+      "tktransfer"
     ]
   }
 }

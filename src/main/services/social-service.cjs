@@ -188,6 +188,29 @@ class SocialService {
     this._touch(id);
     return conn;
   }
+  // Mail claims read the account from a registered socket since the game update of 2026-12-28:
+  // the cookie alone answers "Not authorized" (1013 accounts left with the "Battle Pass 2026-12:
+  // unclaimed rewards" mail; checked live 12-31). A connection another service registered for the
+  // account is used as it is (registering again would sign it out); otherwise the writer registers
+  // briefly (other services wait for it instead of signing it out).
+  async _claimer(id) {
+    const w = await this._writer(id);
+    const borrowed = GameSocket.borrow?.(w.userId) || null;
+    if (borrowed && borrowed !== w.gs) return borrowed;
+    if (!w.registered && typeof w.gs.register === 'function') {
+      w.gs.noReclaim = true;
+      await w.gs.register(w.userId, { owner: 'Social', brief: true, timeoutMs: TIMEOUT_MS });
+      w.registered = true;
+    }
+    return w.gs;
+  }
+  _drop(id) {
+    const c = this.writers.get(id);
+    if (!c) return;
+    clearTimeout(c.timer);
+    try { c.gs.close(); } catch {}
+    this.writers.delete(id);
+  }
   _touch(id) {
     const c = this.writers.get(id);
     if (!c) return;
@@ -382,13 +405,13 @@ class SocialService {
 
   // One mail (mailId) or every mail with rewards (null).
   async claimMail(id, mailId = null) {
-    const w = await this._writer(id);
+    const gs = await this._claimer(id);
     const before = this.views[id]?.mails || [];
     const targets = mailId ? before.filter(m => m.id === mailId) : unclaimedMails(before);
     // one by one: the game removed claimAllMailItems (2026-11-05)
     let ok = 0, r = null;
     for (const m of (mailId ? [{ id: mailId }] : targets)) {
-      r = await w.gs.ack('claimMailItems', { mailId: m.id }, { timeoutMs: TIMEOUT_MS });
+      r = await gs.ack('claimMailItems', { mailId: m.id }, { timeoutMs: TIMEOUT_MS });
       if (r?.success) ok++;
     }
     if (!ok) throw new Error(r?.message || r?.error || 'The rewards could not be claimed.');
@@ -413,10 +436,17 @@ class SocialService {
         try {
           const list = unclaimedMails(await this._mails(gs, this._userId(a.id)));
           if (!list.length) return;
-          const w = await this._writer(a.id);
-          const res = await Promise.all(list.map(m => w.gs.ack('claimMailItems', { mailId: m.id }, { timeoutMs: TIMEOUT_MS }).catch(error => ({ success: false, error: error.message }))));
+          let res;
+          try {
+            const gs = await this._claimer(a.id);
+            res = await Promise.all(list.map(m => gs.ack('claimMailItems', { mailId: m.id }, { timeoutMs: TIMEOUT_MS }).catch(error => ({ success: false, error: error.message }))));
+          } finally { this._drop(a.id); } // a brief register: let the account go at once
           const ok = list.filter((m, i) => res[i]?.success);
-          if (ok.length < list.length) this.claimingAll.failed += list.length - ok.length;
+          if (ok.length < list.length) {
+            this.claimingAll.failed += list.length - ok.length;
+            const why = res.find(x => !x?.success);
+            this._log(a.id, 'error', 'ml.failed', { error: `${list.length - ok.length} mail(s) · ${why?.message || why?.error || 'refused'}` }, `Mail rewards could not be claimed · ${list.length - ok.length} mail(s) · ${why?.message || why?.error || 'refused'}`);
+          }
           if (!ok.length) return;
           this.claimingAll.mails += ok.length;
           this.claimingAll.accounts += 1;
@@ -429,14 +459,14 @@ class SocialService {
           this.claimingAll.done += 1;
           this.onChanged?.();
         }
-      });
+      }, { onError: (a, e) => { this.claimingAll.failed += 1; this._log(a.id, 'error', 'ml.failed', { error: e.message }, `Mail rewards could not be claimed · ${e.message}`); } });
       const items = [...totals].map(([n, q]) => `${q} ${n}`).join(', ');
       // the free Battle Pass rewards go with the mail (user 2026-12-02); a failure here must not hide the mail result
       let pass = { accounts: 0, rewards: 0, failed: 0, items: '' };
       try { this.claimingAll.phase = 'pass'; this.onChanged?.(); pass = await this._passClaimAll(); }
       catch (e) { this._log(null, 'error', 'bp.failed', { error: e.message }, `Battle Pass could not be claimed · ${e.message}`); pass.failed += 1; }
       const r = { ...this.claimingAll, items, pass };
-      this._log(null, r.mails ? 'success' : 'info', 'ml.claimedAll', { mails: r.mails, accounts: r.accounts, items: items || '—' }, `Every mailbox claimed · ${r.mails} mail(s) on ${r.accounts} account(s)${items ? ` · ${items}` : ''}`);
+      this._log(null, r.failed ? 'warning' : r.mails ? 'success' : 'info', r.failed ? 'ml.claimedAllPart' : 'ml.claimedAll', { mails: r.mails, accounts: r.accounts, items: items || '—', failed: r.failed }, `Every mailbox claimed · ${r.mails} mail(s) on ${r.accounts} account(s)${items ? ` · ${items}` : ''}${r.failed ? ` · ${r.failed} failed` : ''}`);
       return r;
     } finally {
       this.claimingAll = null;

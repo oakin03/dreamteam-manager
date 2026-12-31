@@ -14,6 +14,10 @@ const MIN = 100;
 
 const TEXT = {
   tr: {
+    tasks: 'Görevler', gtTitle: 'Sign Free Agent (lonca görevi)', gtRead: 'Görevleri oku', gtStart: 'Başlat ({n})', gtStop: 'Durdur', gtMissing: 'Eksikleri seç', gtTask: 'Görev', gtState: 'Durum',
+    gtHint: 'Seçili lonca hesaplarında Sign Free Agent görevini bitirir: Scout\'tan (kendi ya da arkadaşının) TK\'nin yettiği bir oyuncu alınır ve hemen kovulur. 50 TK altı hesap hata verir. Kadro doluysa yedekteki bir oyuncu (1 maaşlı olanlar asla) ekipman / yetenekleri çıkarılıp 999.999 TIX\'e pazara konur, iş bitince geri çekilir ve her şey geri takılır.',
+    gtDone: 'Tamam', gtClaimed: 'Tamam · ödül alındı', gtOpen: 'Eksik', gtUnknown: '—', gtStarted: '{n} hesapta başladı', gtNoAlliance: 'Loncada değil',
+    gtSt: { waiting: 'Sırada', signingIn: 'Giriş yapılıyor', searching: 'Scout aranıyor', waitFriend: 'Arkadaş Scout\'u bekleniyor ({time})', parking: 'Yedek pazara konuyor', signing: 'İmzalanıyor', firing: 'Kovuluyor', restoring: 'Yedek geri alınıyor', done: 'Tamamlandı', already: 'Zaten bitmişti', failed: 'Hata', stopped: 'Durduruldu' },
     points: 'Lonca puanları', refresh: 'Yenile', reading: 'Okunuyor…', scanning: 'Loncalar taranıyor…', none: 'Hesaplarımızın olduğu bir lonca bulunamadı.',
     readAt: 'Okundu: {time}', account: 'Hesap', role: 'Rol', tk: 'TK', amount: 'Bağış', result: 'Sonuç', alliance: 'Lonca', mp: 'Lonca puanı (MP)', total: 'Toplam',
     roles: { Leader: 'Lider', 'Deputy Leader': 'Lider yardımcısı', Council: 'Konsey', member: 'Üye' },
@@ -43,10 +47,15 @@ const TEXT = {
       'Geliştirmeyi oyun yalnızca lonca liderine izin verir: lider bizim hesabımızsa Geliştir düğmesi o hesapla çalışır (onaydan sonra); değilse binalar yalnızca gösterilir.',
       'Lonca sekmesinin başında üye sayısı ve kapasite görünür (ör. 30/50; kapasite Yönetim Merkezi seviyesinden gelir).',
       'Katılma istekleri: oyun bunları yalnızca Lider, Lider yardımcısı ve Konsey\'e gösterir. Bu rollerden birinde hesabımız varsa istekler o hesapla okunur; her isteğe Kabul et / Reddet, ayrıca onaylı Tümünü kabul et / Tümünü reddet vardır. Oyunda toplu kabul yoktur: istekler tek tek, aralarında kısa beklemeyle kabul edilir ve lonca dolunca durulur. Tümünü reddet oyunun kendi "hepsini reddet" isteğini kullanır.',
-      'Lonca puanları sekmesi yalnızca açılınca ve Yenile\'ye basınca okur: tüm hesaplar, loncası, lonca puanı (MP) ve katkı puanı; isim önekine göre gruplu, toplamıyla.'
+      'Lonca puanları sekmesi yalnızca açılınca ve Yenile\'ye basınca okur: tüm hesaplar, loncası, lonca puanı (MP) ve katkı puanı; isim önekine göre gruplu, toplamıyla.',
+      'Görevler sekmesi: lonca hesaplarımızın Sign Free Agent görevi açılınca bir kez okunur (oturum açmadan). Başlat yalnızca seçili, loncada olan ve görevi bitmemiş hesaplarda çalışır (aynı anda 10 hesap; o hesabın Auto Play\'i işi bitince geri başlar). Hesap Scout\'undan TK\'sinin yettiği en ucuz oyuncuyu alır; kendi Scout\'unda yoksa arkadaşlarının Scout\'una bakar (arkadaş Scout\'u yalnızca sıfırlanmadan önceki son 10 dakikada imzalar, en fazla 20 dk beklenir). Oyuncu hemen kovulur. 50 TK altı hesap hata verir. Kadro doluysa (11) yedekteki bir oyuncu (1 maaşlılar asla) ekipman ve yetenekleri çıkarılıp 999.999 TIX\'e pazara konur; iş bitince pazardan geri çekilir, ekipman / yetenekler geri takılır ve ilk beş kontrol edilir. Görev ödülü her zamanki gibi toplanır (Auto Play 10 dakikada bir ya da Ödülleri topla).'
     ]
   },
   en: {
+    tasks: 'Tasks', gtTitle: 'Sign Free Agent (alliance task)', gtRead: 'Read tasks', gtStart: 'Start ({n})', gtStop: 'Stop', gtMissing: 'Select open ones', gtTask: 'Task', gtState: 'State',
+    gtHint: 'Finishes the Sign Free Agent task on the chosen alliance accounts: a player the account\'s TK covers is signed from a Scout (its own or a friend\'s) and fired at once. An account under 50 TK fails. With a full roster a bench player (never a salary-1 player) has its equipment / skills taken off and is listed at 999,999 TIX, then taken back and dressed again when it is over.',
+    gtDone: 'Done', gtClaimed: 'Done · reward claimed', gtOpen: 'Open', gtUnknown: '—', gtStarted: 'Started on {n} account(s)', gtNoAlliance: 'Not in an alliance',
+    gtSt: { waiting: 'Queued', signingIn: 'Signing in', searching: 'Looking at Scouts', waitFriend: 'Waiting for a friend\'s Scout ({time})', parking: 'Listing a bench player', signing: 'Signing', firing: 'Firing', restoring: 'Taking the bench player back', done: 'Done', already: 'Already done', failed: 'Failed', stopped: 'Stopped' },
     points: 'Alliance points', refresh: 'Refresh', reading: 'Reading…', scanning: 'Reading the alliances…', none: 'None of our accounts is in an alliance.',
     readAt: 'Read at {time}', account: 'Account', role: 'Role', tk: 'TK', amount: 'Donation', result: 'Result', alliance: 'Alliance', mp: 'Alliance points (MP)', total: 'Total',
     roles: { Leader: 'Leader', 'Deputy Leader': 'Deputy leader', Council: 'Council', member: 'Member' },
@@ -76,7 +85,8 @@ const TEXT = {
       'The game lets only the alliance leader upgrade: when the leader is one of our accounts the Upgrade button uses it (after a confirmation); otherwise the buildings are only shown.',
       'The top of an alliance tab shows its members and capacity (e.g. 30/50; the capacity comes from the Administrative Center level).',
       'Join requests: the game shows them only to the Leader, Deputy Leaders and Council. When one of our accounts has such a role the requests are read with it; every request has Accept / Reject, plus Accept all / Reject all with a confirmation. The game has no bulk accept: requests are accepted one by one with a short gap and it stops when the alliance is full. Reject all uses the game\'s own "reject all" request.',
-      'The Alliance points tab reads only when opened and on Refresh: every account, its alliance, its alliance points (MP) and contribution points; grouped by name prefix, with a total.'
+      'The Alliance points tab reads only when opened and on Refresh: every account, its alliance, its alliance points (MP) and contribution points; grouped by name prefix, with a total.',
+      'Tasks tab: the Sign Free Agent task of our alliance accounts is read once when it opens (without signing in). Start works only on the chosen accounts that are in an alliance with the task still open (10 accounts at once; the account\'s Auto Play starts again when it is over). The account signs the cheapest Scout player its TK covers; with none on its own Scout it looks at its friends\' Scouts (a friend\'s Scout signs only in the last 10 minutes before it resets; waited up to 20 min). The player is fired at once. An account under 50 TK fails. With a full roster (11) a bench player (never a salary-1 player) has its equipment and skills taken off and is listed at 999,999 TIX; when it is over it is taken back off the market, dressed again and the starting five checked. The task reward is claimed as usual (Auto Play every 10 minutes or Collect rewards).'
     ]
   },
   get fil() { return filOf(this.en); }
@@ -279,6 +289,67 @@ function PointsView({ snap, setSnap, x, lang, toast }) {
   </>;
 }
 
+const TaskRow = memo(function TaskRow({ r, x, picked, row, busy, onPick, lang }) {
+  const tk = r.task;
+  const taskCell = !tk ? <span className="muted-text">{x.gtUnknown}</span> : !tk.inAlliance ? <span className="muted-text">{x.gtNoAlliance}</span>
+    : tk.completed ? <span className="pill ok"><i />{tk.claimed ? x.gtClaimed : x.gtDone}</span> : <span className="pill warn"><i />{x.gtOpen} {tk.progress}/{tk.required}</span>;
+  const tone = { done: 'ok', already: 'ok', failed: 'bad', stopped: 'muted', waiting: 'muted' }[row?.state] || 'info';
+  const st = row ? fill(x.gtSt[row.state] || row.state, { time: row.until ? new Date(row.until).toLocaleTimeString(LOCALE[lang], { hour: '2-digit', minute: '2-digit' }) : '' }) : null;
+  return <tr>
+    <td className="select-col"><input type="checkbox" checked={picked} disabled={busy || Boolean(tk?.completed)} onChange={() => onPick(r.id)} aria-label={r.name} /></td>
+    <td><b>{r.name}</b></td>
+    <td>{r.alliance}</td>
+    <td>{taskCell}</td>
+    <td>{st && <span className={`pill ${tone}`}><i />{st}</span>}{row?.message && <small className="cell-sub">{row.message}</small>}</td>
+  </tr>;
+});
+
+// Lonca → Görevler (user 2026-12-31): the alliance task Sign Free Agent on the chosen accounts
+function TasksView({ snap, gt, x, lang, toast }) {
+  const grp = useGroupedRows('office-alliance-tasks');
+  const [picked, setPicked] = useState([]);
+  const [reading, setReading] = useState(false);
+  const [view, setView] = useState(null);
+  const live = gt || view;
+  const running = Boolean(live?.running);
+  const members = useMemo(() => snap.alliances.flatMap(a => a.members.map(m => ({ id: m.accountId, alliance: a.name }))), [snap.alliances]);
+  const read = () => { if (!members.length) return; setReading(true); api.alliance.tasks(members.map(m => m.id)).then(setView).catch(e => toast(e.message, 'error')).finally(() => setReading(false)); };
+  useEffect(() => { read(); }, [members.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tasks = live?.tasks || {};
+  const rows = useMemo(() => asAccounts(members.map(m => ({ ...m, accountId: m.id, name: snap.names?.[m.id] || m.id, task: tasks[m.id] || null }))), [members, tasks, snap.names]);
+  const open = rows.filter(r => r.task?.inAlliance !== false && !r.task?.completed).map(r => r.id);
+  const go = picked.filter(id => open.includes(id));
+  const onPick = id => setPicked(p => (p.includes(id) ? p.filter(i => i !== id) : [...p, id]));
+  const start = () => api.alliance.startTasks(go).then(s => { setView(s); toast(fill(x.gtStarted, { n: s.run?.accountIds?.length || go.length }), 'success'); }).catch(e => toast(e.message, 'error'));
+  const stop = () => api.alliance.stopTasks().then(setView).catch(e => toast(e.message, 'error'));
+  const runRows = live?.run?.rows || {};
+  const groupRow = (g, { open: isOpen, toggle }) => {
+    const ids = g.accounts.map(a => a.id).filter(id => open.includes(id));
+    const on = ids.filter(id => picked.includes(id)).length;
+    return <tr key={g.key} className="grp-row">
+      <td className="select-col"><input type="checkbox" disabled={running || !ids.length} checked={ids.length > 0 && on === ids.length} ref={el => { if (el) el.indeterminate = on > 0 && on < ids.length; }} onChange={() => setPicked(p => (on === ids.length ? p.filter(i => !ids.includes(i)) : [...new Set([...p, ...ids])]))} aria-label={g.label} /></td>
+      <td className="grp-name" onClick={toggle}><i className="grp-arrow">{isOpen ? '▾' : '▸'}</i><b>{g.label}</b> <small className="muted-text">{on}/{g.accounts.length}</small></td>
+      <td colSpan={3} onClick={toggle} />
+    </tr>;
+  };
+  return <>
+    <div className="panel pg-bar"><b>{x.gtTitle}</b><span className="pg-hint">{x.gtHint}</span></div>
+    <div className="panel pg-bar">
+      <button className="chip" disabled={running} onClick={() => setPicked(open)}>{x.gtMissing}</button>
+      <button className="chip" disabled={running || !picked.length} onClick={() => setPicked([])}>{x.selClear}</button>
+      <span className="sp" />
+      {live?.tasksAt && <small className="muted-text">{fill(x.readAt, { time: new Date(live.tasksAt).toLocaleTimeString(LOCALE[lang]) })}</small>}
+      <button className="btn ghost" disabled={reading || running} onClick={read}>{reading ? x.reading : x.gtRead}</button>
+      {running ? <button className="btn danger" onClick={stop}>{x.gtStop}</button>
+        : <button className="btn primary" disabled={!go.length} onClick={start}>{fill(x.gtStart, { n: go.length })}</button>}
+    </div>
+    <div className="panel table-panel dp-table"><SortTable>
+      <thead><tr><th className="select-col" /><th>{x.account}</th><th>{x.alliance}</th><th>{x.gtTask}</th><th>{x.gtState}</th></tr></thead>
+      <tbody>{grp(rows, r => <TaskRow key={r.id} r={r} x={x} lang={lang} picked={picked.includes(r.id)} row={runRows[r.id]} busy={running} onPick={onPick} />, groupRow)}</tbody>
+    </SortTable></div>
+  </>;
+}
+
 export default function AllianceTab({ state, t, toast }) {
   const x = TEXT[t.lang] || TEXT.en;
   const lang = t.lang;
@@ -301,14 +372,16 @@ export default function AllianceTab({ state, t, toast }) {
       <div className="dp-tabs" style={{ margin: 0 }}>
         {snap.alliances.map(a => <button key={a.allianceId} className={sub === a.allianceId ? 'active' : ''} onClick={() => setSub(a.allianceId)}>{a.name} <small>{a.members.length}</small></button>)}
         <button className={sub === 'points' ? 'active' : ''} onClick={() => setSub('points')}>{x.points}</button>
+        <button className={sub === 'tasks' ? 'active' : ''} onClick={() => setSub('tasks')}>{x.tasks}</button>
       </div>
       <span className="sp" />
       {snap.scannedAt && <small className="muted-text">{fill(x.readAt, { time: new Date(snap.scannedAt).toLocaleTimeString(LOCALE[lang]) })}</small>}
       <button className="btn ghost" disabled={scanning} onClick={scan}>{scanning ? x.scanning : x.refresh}</button>
     </div>
-    {!scanning && snap.scannedAt && !snap.alliances.length && sub !== 'points' && <p className="panel muted-text dp-pad">{x.none}</p>}
+    {!scanning && snap.scannedAt && !snap.alliances.length && sub !== 'points' && sub !== 'tasks' && <p className="panel muted-text dp-pad">{x.none}</p>}
     {al && <AllianceView key={al.allianceId} al={al} snap={view} setSnap={setSnap} x={x} lang={lang} toast={toast} />}
     {sub === 'points' && <PointsView snap={view} setSnap={setSnap} x={x} lang={lang} toast={toast} />}
+    {sub === 'tasks' && <TasksView snap={view} gt={state.guildTasks} x={x} lang={lang} toast={toast} />}
     <details className="panel pvp-how"><summary>{x.how}</summary><ul>{x.howList.map(l => <li key={l}>{l}</li>)}</ul></details>
   </>;
 }

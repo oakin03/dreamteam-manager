@@ -73,8 +73,9 @@ const sameLineup = (squad, want) => want.starters.every(s => squad.find(p => p.p
 class OwnedSwap {
   // gs: a registered GameSocket of the account; log(level, code, params, message)
   // onActivity: keeps the owner's idle timer from closing the connection mid-way.
-  constructor({ gs, userId, log = () => {}, gapMs = 400, onActivity = () => {} }) {
-    Object.assign(this, { gs, userId, log, gapMs, onActivity });
+  // parkPrice: Lonca görevleri parks at 999,999 TIX (user 2026-12-31)
+  constructor({ gs, userId, log = () => {}, gapMs = 400, onActivity = () => {}, parkPrice = PARK_PRICE }) {
+    Object.assign(this, { gs, userId, log, gapMs, onActivity, parkPrice });
   }
 
   async _call(event, payload, replyEvent) {
@@ -192,14 +193,14 @@ class OwnedSwap {
       const r = await this._call('skills:unassignContainer', { userId: this.userId, playerId }, 'skills:containerUnassigned');
       if (!r?.success) { await this._redress(record); await undo(); return { ok: false, reason: 'failed', message: `Skill could not be taken off: ${r?.message || r?.error || '?'}` }; }
     }
-    const parked = await this.sell(playerId, PARK_PRICE, 'TIX');
+    const parked = await this.sell(playerId, this.parkPrice, 'TIX');
     if (!parked?.success) {
       await this._redress(record); await undo();
       return { ok: false, reason: isTemporaryError(parked?.message) ? 'temporary' : 'failed', message: `${record.name} could not be parked: ${parked?.message || '?'}` };
     }
     // Remember which listing is the park, so restore takes back exactly this one (a
     // relist puts a second listing of the same player on the market).
-    const parkRow = (await this.listings().catch(() => [])).find(r => r.playerId === playerId && r.status === 'LISTED' && r.price === PARK_PRICE);
+    const parkRow = (await this.listings().catch(() => [])).find(r => r.playerId === playerId && r.status === 'LISTED' && r.price === this.parkPrice);
     record.parkTicketId = parkRow?.ticketId || null;
     this.log('info', 'os.parked', { name: record.name, items: record.equipment.length, skill: Boolean(record.skillContainerId) }, `${record.name} parked on the market (equipment and skill remembered)`);
     return { ok: true, record };
@@ -268,7 +269,7 @@ class OwnedSwap {
   async restore(record) {
     const problems = [];
     const mine = (await this.listings()).filter(r => r.playerId === record.playerId && r.status === 'LISTED');
-    const parked = mine.find(r => r.ticketId === record.parkTicketId) || mine.find(r => r.price === PARK_PRICE && r.currency === 'TIX') || (mine.length === 1 ? mine[0] : null);
+    const parked = mine.find(r => r.ticketId === record.parkTicketId) || mine.find(r => r.price === this.parkPrice && r.currency === 'TIX') || (mine.length === 1 ? mine[0] : null);
     if (parked) {
       const r = await this.cancel(parked.ticketId);
       if (!r?.success) return { ok: false, reason: isOwnedError(r?.message) ? 'copyInRoster' : 'failed', message: r?.message || '?', problems };

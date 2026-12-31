@@ -5,6 +5,7 @@ import { roleColors } from './roleColors';
 import RatingBadge from './RatingBadge';
 import InjuryMark from './InjuryMark';
 import { GroupedPicks, useGroupedRows, groupRowOf } from './AccountGroups';
+import { isMatch } from '../edition';
 
 const api = window.dreamteam;
 const num = v => v == null ? '—' : Number(v).toLocaleString();
@@ -74,8 +75,10 @@ export default function DraftPage({ state, t, toast }) {
       <button className={tab === 'auto' ? 'active' : ''} onClick={() => setTab('auto')}>{ax.tabAuto}{state.autoDraft?.running && <i className="dp-dot" />}</button>
       <button className={tab === 'manual' ? 'active' : ''} onClick={() => setTab('manual')}>{ax.tabManual}{(d.rooms || []).length > 0 && <i className="dp-dot" />}</button>
       <button className={tab === 'drafted' ? 'active' : ''} onClick={() => setTab('drafted')}>{ax.tabDrafted}{draftedN > 0 && <small className="tab-count">{draftedN}</small>}</button>
+      <button className={tab === 'settings' ? 'active' : ''} onClick={() => setTab('settings')}>{ax.tabSettings}</button>
     </div>
 
+    {tab === 'settings' && <DraftSettings state={state} lang={t.lang} toast={toast} />}
     {tab === 'auto' && <><AutoDraftPanel state={state} lang={t.lang} toast={toast} d={d} now={now} />{hall}</>}
     {tab === 'drafted' && <Drafted d={d} x={x} players={players} roles={roles} toast={toast} mainName={(state.accounts || []).find(a => a.id === state.accountProfile?.mainAccountId)?.name || null} />}
     {tab === 'manual' && <>
@@ -98,7 +101,7 @@ export default function DraftPage({ state, t, toast }) {
 // ---------- Automatic Draft (user 2026-11-24) ----------
 const AD_TEXT = {
   tr: {
-    tabAuto: 'Otomatik', tabManual: 'Elle', tabDrafted: 'Alınanlar',
+    tabAuto: 'Otomatik', tabManual: 'Elle', tabDrafted: 'Alınanlar', tabSettings: 'Ayarlar',
     title: 'Otomatik Draft', sub: 'Uygun oda açılınca hesaplar kendiliğinden girer, sırası gelince öncelik sırasına göre seçer, draft bitince oyuncuları devreder.',
     start: 'Başlat', startN: '{n} hesapla başlat', stop: 'Durdur', running: 'Çalışıyor', done: 'Bitti', stopped: 'Durduruldu', idle: 'Kapalı', since: '{t}\'den beri',
     kAccounts: 'Seçili hesap', kAttempts: 'Kalan hak', kPicked: 'Alınan oyuncu', kRooms: 'Aktif oda', kPending: 'Devir bekleyen',
@@ -108,16 +111,17 @@ const AD_TEXT = {
     sideOnly: 'Sadece Satılabilir / Stok', sideOnlyHint: 'Kart rolündeki ve ucuz oyuncular alınmaz',
     dummy: 'Dummy hesaplar', dmOwn: 'Kendi yolu', dmOwnSub: 'Belirlenen fiyat ve üstündeki oyuncu sayısı kadar Dummy hesap girer, en pahalısını alıp kendisi pazara koyar; yoksa en ucuzu alıp karta çevirtir', dmNormal: 'Normal hesaplar gibi', dmNormalSub: 'Rollü oyunculara göre girer ve seçer; Satılabilir / Stok\'u yine kendisi pazara koyar', dmMin: 'En az fiyat', dmList: 'Fiyatı yoksa pazar fiyatı', dmCheap: 'Fiyatlı oyuncu yoksa en ucuzu al (kart)', dmCheapHint: 'Kapalıyken Dummy hesap belirlenen fiyatta oyuncu bulamazsa hiçbir şey almaz (50 TK\'lık oyuncular alınmaz)', dmNote: 'Dummy hesaplar Harcayıcı\'ya hiçbir zaman aktarmaz. Pazar fiyatı: Auto Trade fiyatı, yoksa buradaki fiyat.',
     cheapAsCard: 'Ucuz oyuncuları da Kart rolünde say', cheapAsCardHint: 'Bu fiyat ve altındaki oyuncular Kart rolündeymiş gibi sayılır; onlar için de hesap girer (öncelik: Kart\'tan sonra, en ucuzu önce)', cheapPrice: 'En çok (TK)',
+    oneEach: 'Sadece birer hak kullan', oneEachHint: 'Seçili her hesap yalnızca bir draft odasına girer; draftı bitince o hesap bırakılır. Hepsi birer draft yapınca Oto Draft biter.',
     stokOnly: 'Sadece Stok oyuncuları ara', stokOnlyHint: 'Ek hesaplar yalnızca Stok oyuncu sayısına göre girer; Stok alınamazsa Satılabilir, sonra Kart, sonra en ucuz alınır. Uygulama her açıldığında kapalı başlar.',
     live: 'Odalar', noRooms: 'Şu an girilmiş oda yok · uygun oda açılınca burada görünür.', room: 'Oda {slot}', lv: 'Lv {a}–{b}', rolePlayers: '{n} rollü oyuncu', waitStart: 'Başlaması bekleniyor', startsIn: 'Başlamasına {s} sn', started: 'Başladı', ended: 'Bitti', turn: 'Sıra: {name} · {s} sn', ourTurn: 'Sıra bizde: {name}',
     table: 'Hesaplar', account: 'Hesap', level: 'Lv', attempts: 'Hak', state: 'Durum', slot: 'Oda', picks: 'Alınanlar', noRun: 'Başlatınca hesapların durumu burada görünür.',
     pending: 'Devir bekleyenler', how: 'Nasıl çalışır?',
-    howList: ['Seviyesine uygun yeni bir oda açılınca hakkı olan bir hesap hemen girer ve oyuncu listesine bakar; açık odaların hepsine aynı anda girilir.', 'Listede rolü olan oyuncu sayısı kadar hesap odada olur: 5 rollü oyuncu → 4 hesap daha girer (odada yer olduğu sürece). Listede Stok varsa odaya en az bir Lv30+ hesap girer (Lv30 dahil; yalnızca Lv21–30 odalarında fark eder).', 'Draft, hesabın kadrosunda zaten olan oyuncuyu hiç almaz (Kadroda var çözümü draftta kullanılmaz). Odadaki hesaplarımızın hepsinde olan rollü oyuncu için o oyuncuya sahip olmayan bir hesap daha odaya girer.', 'Sırası gelen hesap 2–4 sn bekleyip seçer: Stok → Satılabilir → Kart → (seçenek açıksa) ucuz oyuncular, en ucuzu önce. Stok, sırası gelmemiş Lv30+ hesabımız varsa ona bırakılır (%5 indirim şansı).', 'Hesap kendi kadrosunda olan oyuncuyu almaz, onu diğer hesabımıza bırakır; oyun “already signed” derse durmaz, sıradaki oyuncuyu alır.', 'Rollü oyuncusu kalmayan hesap (başkaları önce aldıysa ya da listede rollü oyuncu yoksa) en ucuz oyuncuyu alır; bu oyuncular için ek hesap girmez.', 'Oyuncu alınır alınmaz devredilir: Satılabilir / Stok, boşta olan ve TK\'sı en çok olan Harcayıcı\'ya verilip Auto Trade fiyatıyla pazara konur; her hesap ayrı bir Harcayıcı\'ya verdiği için beklenmez. Kart ve ucuz oyuncular sıraya girer, ana hesaba tek tek gidip karta çevrilir; ana hesap doluysa yer açılınca devam eder. Dummy hesaplar Harcayıcı\'ya vermez, aldığını hemen kendisi pazara koyar.', 'Lv51–70 ve Lv71–100 odalarına yalnızca o seviyedeki hesaplar girebilir; 1–2 numaralı Rookie odaları (Lv20 üstü, ayrı 2 hak) bu sezon kapalı.', 'Auto Trade\'in kullandığı hesaplar beklenir; maaş tavanını aşan Auto Play devri bekler. Seçilen hesapların draft hakkı bitene kadar sürer.'],
-    st: { waiting: 'Oda bekliyor', joining: 'Odaya giriyor', inRoom: 'Odada', picking: 'Seçiyor', picked: 'Seçti', noPick: 'Seçecek oyuncu yok', rosterFull: 'Kadro dolu' },
+    howList: ['Seviyesine uygun yeni bir oda açılınca hakkı olan bir hesap hemen girer ve oyuncu listesine bakar; açık odaların hepsine aynı anda girilir.', 'Listede rolü olan oyuncu sayısı kadar hesap odada olur: 5 rollü oyuncu → 4 hesap daha girer (odada yer olduğu sürece). Listede Stok varsa odaya en az bir Lv30+ hesap girer (Lv30 dahil; yalnızca Lv21–30 odalarında fark eder).', 'Draft, hesabın kadrosunda zaten olan oyuncuyu hiç almaz (Kadroda var çözümü draftta kullanılmaz). Odadaki hesaplarımızın hepsinde olan rollü oyuncu için o oyuncuya sahip olmayan bir hesap daha odaya girer.', 'Sırası gelen hesap 2–4 sn bekleyip seçer: Stok → Satılabilir → Kart → (seçenek açıksa) ucuz oyuncular, en ucuzu önce. Stok, sırası gelmemiş Lv30+ hesabımız varsa ona bırakılır (%5 indirim şansı).', 'Hesap kendi kadrosunda olan oyuncuyu almaz, onu diğer hesabımıza bırakır; oyun “already signed” derse durmaz, sıradaki oyuncuyu alır.', 'Rollü oyuncusu kalmayan hesap (başkaları önce aldıysa ya da listede rollü oyuncu yoksa) en ucuz oyuncuyu alır; bu oyuncular için ek hesap girmez.', 'Oyuncu alınır alınmaz devredilir: Satılabilir / Stok, boşta olan ve TK\'sı en çok olan Harcayıcı\'ya verilip ' + (isMatch ? 'Fiyatlandırma' : 'Auto Trade') + ' fiyatıyla pazara konur; her hesap ayrı bir Harcayıcı\'ya verdiği için beklenmez. Kart ve ucuz oyuncular sıraya girer, ana hesaba tek tek gidip karta çevrilir; ana hesap doluysa yer açılınca devam eder. Dummy hesaplar Harcayıcı\'ya vermez, aldığını hemen kendisi pazara koyar.', 'Lv51–70 ve Lv71–100 odalarına yalnızca o seviyedeki hesaplar girebilir; 1–2 numaralı Rookie odaları (Lv20 üstü, ayrı 2 hak) bu sezon kapalı.', (isMatch ? 'Maaş' : 'Auto Trade\'in kullandığı hesaplar beklenir; maaş') + ' tavanını aşan Auto Play devri bekler. Seçilen hesapların draft hakkı bitene kadar sürer; “Sadece birer hak kullan” açıksa her hesap bir draft yapınca bırakılır.', 'Oyuncunun nereye gideceği (Side → Main / Main → Side rolleri) ve Harcayıcı TK tabanı Ayarlar sekmesinden seçilir' + (isMatch ? '.' : '; Auto Trade formundaki Roller ile aynıdır.')],
+    st: { waiting: 'Oda bekliyor', joining: 'Odaya giriyor', inRoom: 'Odada', picking: 'Seçiyor', picked: 'Seçti', noPick: 'Seçecek oyuncu yok', rosterFull: 'Kadro dolu', oneDone: 'Bir draft yaptı · bitti' },
     kind: { cards: 'Kart', spender: 'Harcayıcı', fire: 'Kov' }
   },
   en: {
-    tabAuto: 'Automatic', tabManual: 'By hand', tabDrafted: 'Picked',
+    tabAuto: 'Automatic', tabManual: 'By hand', tabDrafted: 'Picked', tabSettings: 'Settings',
     title: 'Automatic Draft', sub: 'When a fitting room opens the accounts join by themselves, pick by the priority on their turn and hand the players on after the draft.',
     start: 'Start', startN: 'Start with {n} accounts', stop: 'Stop', running: 'Running', done: 'Done', stopped: 'Stopped', idle: 'Off', since: 'since {t}',
     kAccounts: 'Chosen accounts', kAttempts: 'Attempts left', kPicked: 'Players picked', kRooms: 'Active rooms', kPending: 'Waiting to hand on',
@@ -127,17 +131,72 @@ const AD_TEXT = {
     sideOnly: 'Only Satılabilir / Stok', sideOnlyHint: 'Card-role and cheap players are not picked',
     dummy: 'Dummy accounts', dmOwn: 'Own path', dmOwnSub: 'As many Dummy accounts join as there are players at or over the price; each takes the most expensive and lists it itself; with none, it takes the cheapest for cards', dmNormal: 'Like the other accounts', dmNormalSub: 'Joins and picks by the role players; still lists Satılabilir / Stok itself', dmMin: 'Lowest price', dmList: 'Market price when it has none', dmCheap: 'Take the cheapest when none is at the price (cards)', dmCheapHint: 'Off: a Dummy account that finds no player at the price takes nothing (no 50 TK players)', dmNote: 'Dummy accounts never hand players to a Harcayıcı. Market price: Auto Trade\'s price, else the price here.',
     cheapAsCard: 'Count cheap players as Kart', cheapAsCardHint: 'Players at or under this price count as if they had the Kart role; accounts join for them too (priority: after Kart, the cheapest first)', cheapPrice: 'At most (TK)',
+    oneEach: 'Use one attempt each', oneEachHint: 'Every chosen account joins only one draft room; after that draft the account is left alone. Auto Draft ends when every account has drafted once.',
     stokOnly: 'Look for Stok players only', stokOnlyHint: 'Extra accounts join only by the number of Stok players; if no Stok can be taken, Satılabilir, then Kart, then the cheapest is picked. Always off when the app starts.',
     live: 'Rooms', noRooms: 'In no room now · a fitting room shows up here when it opens.', room: 'Room {slot}', lv: 'Lv {a}–{b}', rolePlayers: '{n} role players', waitStart: 'Waiting to start', startsIn: 'Starts in {s}s', started: 'Started', ended: 'Over', turn: 'Turn: {name} · {s}s', ourTurn: 'Our turn: {name}',
     table: 'Accounts', account: 'Account', level: 'Lv', attempts: 'Attempts', state: 'Status', slot: 'Room', picks: 'Picked', noRun: 'Start it to see the accounts here.',
     pending: 'Waiting to hand on', how: 'How does it work?',
-    howList: ['When a new room for their level opens, one account with attempts joins at once and looks at the players; all open rooms are joined at the same time.', 'As many of our accounts are in the room as there are players with a role: 5 role players → 4 more accounts join (while the room has seats). With Stok in the list at least one Lv30+ account joins (Lv30 included; only matters in the Lv21–30 rooms).', 'Draft never takes a player the account already has (the Already-owned method is not used in draft). For a role player every account of ours in the room already has, one more account that does not have him joins the room.', 'On its turn an account waits 2–4 s and picks: Stok → Satılabilir → Kart → (option on) cheap players, the cheapest first. Stok is left for a Lv30+ account of ours that still has to pick (5% cut chance).', 'An account never picks a player its own roster has; it leaves him to another account of ours. If the game answers “already signed”, it does not stop but picks the next player.', 'An account left without a role player (others took them first, or the list has none) takes the cheapest player; no extra account joins for these.', 'A player is handed on as soon as it is picked: Satılabilir / Stok go to a free Harcayıcı with the most TK and are listed at Auto Trade\'s price; each account gives to a different Harcayıcı, so nobody waits. Kart and cheap players queue up and go to main one by one to become cards; when main is full they wait for room. Dummy accounts never give to a Harcayıcı: they list what they took themselves at once.', 'Only accounts of that level can join the Lv51–70 and Lv71–100 rooms; the Rookie rooms 1–2 (above Lv20, 2 attempts of their own) are closed this season.', 'Accounts Auto Trade is using are waited for; Auto Play over the salary cap waits for the handing on. It runs until the chosen accounts have no draft attempts left.'],
-    st: { waiting: 'Waiting for a room', joining: 'Joining', inRoom: 'In a room', picking: 'Picking', picked: 'Picked', noPick: 'Nothing to pick', rosterFull: 'Roster full' },
+    howList: ['When a new room for their level opens, one account with attempts joins at once and looks at the players; all open rooms are joined at the same time.', 'As many of our accounts are in the room as there are players with a role: 5 role players → 4 more accounts join (while the room has seats). With Stok in the list at least one Lv30+ account joins (Lv30 included; only matters in the Lv21–30 rooms).', 'Draft never takes a player the account already has (the Already-owned method is not used in draft). For a role player every account of ours in the room already has, one more account that does not have him joins the room.', 'On its turn an account waits 2–4 s and picks: Stok → Satılabilir → Kart → (option on) cheap players, the cheapest first. Stok is left for a Lv30+ account of ours that still has to pick (5% cut chance).', 'An account never picks a player its own roster has; it leaves him to another account of ours. If the game answers “already signed”, it does not stop but picks the next player.', 'An account left without a role player (others took them first, or the list has none) takes the cheapest player; no extra account joins for these.', 'A player is handed on as soon as it is picked: Satılabilir / Stok go to a free Harcayıcı with the most TK and are listed at ' + (isMatch ? 'the Pricing' : 'Auto Trade\'s') + ' price; each account gives to a different Harcayıcı, so nobody waits. Kart and cheap players queue up and go to main one by one to become cards; when main is full they wait for room. Dummy accounts never give to a Harcayıcı: they list what they took themselves at once.', 'Only accounts of that level can join the Lv51–70 and Lv71–100 rooms; the Rookie rooms 1–2 (above Lv20, 2 attempts of their own) are closed this season.', (isMatch ? '' : 'Accounts Auto Trade is using are waited for; ') + 'Auto Play over the salary cap waits for the handing on. It runs until the chosen accounts have no draft attempts left; with “Use one attempt each” every account is left alone after one draft.', 'Where a player goes (the Side → Main / Main → Side roles) and the Harcayıcı TK floor are set on the Settings tab' + (isMatch ? '.' : '; they are the same as the Roles of the Auto Trade form.')],
+    st: { waiting: 'Waiting for a room', joining: 'Joining', inRoom: 'In a room', picking: 'Picking', picked: 'Picked', noPick: 'Nothing to pick', rosterFull: 'Roster full', oneDone: 'Drafted once · done' },
     kind: { cards: 'Card', spender: 'Harcayıcı', fire: 'Fire' }
   },
   get fil() { return filOf(this.en); }
 };
-const AD_TONE = { waiting: 'muted', joining: 'warn', inRoom: 'info', picking: 'warn', picked: 'ok', noPick: 'muted', rosterFull: 'bad' };
+// ---------- Draft › Ayarlar (user 2026-12-31) ----------
+// Where the drafted players go (Side → Main: to Main, made into cards; Main → Side: stay on the
+// sides, listed by a Harcayıcı) and the Harcayıcı TK floor. In the full edition these are the
+// Auto Trade form's own settings (one changes the other); Match and Cards keeps them here.
+const DS_TEXT = {
+  tr: {
+    title: 'Draft ayarları', sub: 'Otomatik Draft, alınan oyuncunun nereye gideceğine bu ayarlara göre karar verir.',
+    shared: 'Bu ayarlar Auto Trade formundaki Roller ve Harcayıcı TK tabanı ile ortaktır: birini değiştirince öteki de değişir.',
+    routing: 'Roller', sideToMain: 'Side → Main', mainToSide: 'Main → Side',
+    sideToMainNote: 'Side → Main yönündeki roller Main\'e geçer ve Main\'de karta çevrilir.',
+    mainToSideNote: 'Main → Side yönündeki roller Side hesaplarda kalır; bir Harcayıcı onları Fiyatlandırma\'daki fiyattan pazara koyar.',
+    stokNote: 'Stok rolündeki oyuncular her zaman Main → Side yönündedir.',
+    spenderMinTk: 'Harcayıcı TK tabanı', spenderMinTkHint: 'Oyuncuyu aldıktan sonra TK\'sı bu sayının altına düşecek Harcayıcı seçilmez, sıradakine geçilir.',
+    saved: 'Kaydedildi'
+  },
+  en: {
+    title: 'Draft settings', sub: 'Automatic Draft decides where a picked player goes by these settings.',
+    shared: 'These are the same as the Roles and the Harcayıcı TK floor of the Auto Trade form: changing one changes the other.',
+    routing: 'Roles', sideToMain: 'Side → Main', mainToSide: 'Main → Side',
+    sideToMainNote: 'Roles routed side → main move to main and are turned into star cards there.',
+    mainToSideNote: 'Roles routed main → side stay on the sides; a Harcayıcı lists them at the Pricing price.',
+    stokNote: 'Stok-role players always go main → side.',
+    spenderMinTk: 'Harcayıcı TK floor', spenderMinTkHint: 'A Harcayıcı that would drop below this TK after taking the player is skipped for the next one.',
+    saved: 'Saved'
+  },
+  get fil() { return filOf(this.en); }
+};
+
+function DraftSettings({ state, lang, toast }) {
+  const x = DS_TEXT[lang] || DS_TEXT.en;
+  const roles = state.cards?.roles || [];
+  const saved = state.draftRoutes || {};
+  const roleIdByName = n => roles.find(r => String(r.name).toLocaleLowerCase('tr-TR') === n)?.id;
+  // the same defaults as the Auto Trade form
+  const toMain = saved.sideToMainRoleIds || [roleIdByName('kart') || 'card'];
+  const toSide = saved.mainToSideRoleIds || [roleIdByName('satılabilir') || 'sellable', roleIdByName('stok')].filter(Boolean);
+  const [minTk, setMinTk] = useState(String(saved.spenderMinTk ?? 0));
+  useEffect(() => { setMinTk(String(saved.spenderMinTk ?? 0)); }, [saved.spenderMinTk]);
+  const save = patch => api.draft.saveRoutes(patch).catch(e => toast(e.message, 'error'));
+  const toggle = (key, list, id) => save({ [key]: list.includes(id) ? list.filter(v => v !== id) : [...list, id] });
+  const chips = (key, list) => <div className="at2-chips">{roles.map(r => <label key={r.id} className={`at2-chip ${list.includes(r.id) ? 'on' : ''}`}><input type="checkbox" checked={list.includes(r.id)} onChange={() => toggle(key, list, r.id)} /><i className="role-dot" style={{ background: r.color }} />{r.name}</label>)}</div>;
+  return <div className="panel ad-card ds-panel">
+    <h3 className="section-title">{x.title}</h3>
+    <p className="muted-text">{x.sub}{!isMatch && <> {x.shared}</>}</p>
+    <section><h4>{x.routing}</h4>
+      <div className="at2-route"><b>{x.sideToMain}</b>{chips('sideToMainRoleIds', toMain)}<small>{x.sideToMainNote}</small></div>
+      <div className="at2-route"><b>{x.mainToSide}</b>{chips('mainToSideRoleIds', toSide)}<small>{x.mainToSideNote} {x.stokNote}</small></div>
+    </section>
+    <section className="at2-row">
+      <label><span>{x.spenderMinTk}</span><input type="number" min="0" step="1" value={minTk} onChange={e => setMinTk(e.target.value.replace(/[^\d]/g, ''))} onBlur={() => { if (String(saved.spenderMinTk ?? 0) !== String(minTk || 0)) save({ spenderMinTk: Number(minTk) || 0 }).then(() => toast(x.saved, 'success')); }} /><small>{x.spenderMinTkHint}</small></label>
+    </section>
+  </div>;
+}
+
+const AD_TONE = { oneDone: 'ok', waiting: 'muted', joining: 'warn', inRoom: 'info', picking: 'warn', picked: 'ok', noPick: 'muted', rosterFull: 'bad' };
 const KIND_TONE = { cards: 'ad-k-card', spender: 'ad-k-spender', fire: 'ad-k-fire' };
 
 function AutoDraftPanel({ state, lang, toast, d, now }) {
@@ -199,6 +258,7 @@ function AutoDraftPanel({ state, lang, toast, d, now }) {
         <label className={`ad-switch ${cfg.sideOnly ? 'on' : ''}`}><input type="checkbox" disabled={running} checked={cfg.sideOnly} onChange={e => save({ sideOnly: e.target.checked })} /><i /><span><b>{x.sideOnly}</b><small>{x.sideOnlyHint}</small></span></label>
         <label className={`ad-switch ${cfg.cheapAsCard ? 'on' : ''}`}><input type="checkbox" disabled={running} checked={Boolean(cfg.cheapAsCard)} onChange={e => save({ cheapAsCard: e.target.checked })} /><i /><span><b>{x.cheapAsCard}</b><small>{x.cheapAsCardHint}</small></span></label>
         {cfg.cheapAsCard && <label className="ad-price">{x.cheapPrice} <input type="number" min="1" step="1" disabled={running} defaultValue={cfg.cheapPrice} key={cfg.cheapPrice} onBlur={e => { const v = Math.round(Number(e.target.value)); if (v > 0 && v !== cfg.cheapPrice) save({ cheapPrice: v }); }} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} /> TK</label>}
+        <label className={`ad-switch ${cfg.oneEach ? 'on' : ''}`}><input type="checkbox" disabled={running} checked={Boolean(cfg.oneEach)} onChange={e => save({ oneEach: e.target.checked })} /><i /><span><b>{x.oneEach}</b><small>{x.oneEachHint}</small></span></label>
         <label className={`ad-switch ${cfg.stokOnly ? 'on' : ''}`}><input type="checkbox" disabled={running} checked={Boolean(cfg.stokOnly)} onChange={e => save({ stokOnly: e.target.checked })} /><i /><span><b>{x.stokOnly}</b><small>{x.stokOnlyHint}</small></span></label>
         <div className="ad-sublabel">{x.dummy}</div>
         <div className="ad-radios">{[['own', x.dmOwn, x.dmOwnSub], ['normal', x.dmNormal, x.dmNormalSub]].map(([v, l, sub]) => <label key={v} className={`ad-radio ${(cfg.dummyMode || 'own') === v ? 'on' : ''}`}>

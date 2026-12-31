@@ -1,15 +1,15 @@
 import React, { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { filterTradingRows, hasTradingSortData, sortTradingRows } from './trading-sort.mjs'; // @strip(match)
+import { filterTradingRows, hasTradingSortData, sortTradingRows } from './trading-sort.mjs';
 import { legacyTr } from './legacy-messages.mjs';
 import { takeState, resetState } from './state-patch.mjs';
-import ListingMove from './components/ListingMove'; // @strip(match)
+import ListingMove from './components/ListingMove';
 import { useWindowRows, PadRow } from './components/useWindowRows';
 import NetRoutesCard from './components/NetRoutes';
 import TournamentLevelTab from './components/TournamentLevelTab'; // @strip(basic)
 import TournamentLiveTab from './components/TournamentLiveTab'; // @strip(basic)
 import OtsTab from './components/OtsTab'; // @strip(basic)
 import PlayersPage from './components/PlayersPage';
-import DraftPage from './components/DraftPage'; // @strip(match)
+import DraftPage from './components/DraftPage';
 import GuidePage from './components/GuidePage';
 import PvpPage from './components/PvpPage';
 import DailyPage from './components/DailyPage';
@@ -29,24 +29,23 @@ import LicensePanel from './components/LicensePanel'; // @strip(pro,basic,match)
 import CustomerPage from './components/CustomerPage'; // @strip(pro,basic,match)
 import EquipmentPage from './components/EquipmentPage';
 import OpenAccounts, { openAccounts, openAccountsText } from './components/AccountsOpen';
-import BagPage from './components/BagPage'; // @strip(match)
-//@only(match) import InjuryTab from './components/BagInjury';
+import BagPage from './components/BagPage';
 import HunterPage from './components/HunterPage'; // @strip(basic)
 import AutoTradePage from './components/AutoTradePage'; // @strip(match)
 import CardFactoryPage from './components/CardFactoryPage'; // @strip(match)
 import TkTransferPage from './components/TkTransferPage'; // @strip(match)
 import ValuePredictPage from './components/ValuePredictPage'; // @strip(match)
-import OfficePage from './components/OfficePage'; // @strip(match)
+import OfficePage from './components/OfficePage';
 import SortTable from './components/SortTable';
 import { filOf, FIL } from './i18n-fil';
 import { gradeToneClass } from './components/RatingBadge';
 import InjuryMark, { setInjuryData } from './components/InjuryMark';
 import { BulkRole, bulkRoleText, roleDefs, roleOf, RolePill, RoleSelect, RoleManager as AccountRoleManager, RoleStart } from './components/AccountRoles';
 import { SignupModal, SignupProgress, SIGNUP_TEXT } from './components/SignupPanel'; // @strip(basic)
-import MarketCountTab from './components/MarketCountTab'; // @strip(match)
+import MarketCountTab from './components/MarketCountTab';
 import { CustomerPickButton } from './components/CustomerPick'; // @strip(pro,basic,match)
 import { GroupedPicks, useGroupedRows, sumOf, groupAccounts, setAccountOrder, byAccountOrder, useAccountDrag, setRoleSource, RolePick } from './components/AccountGroups';
-import { MultiPick } from './components/MultiPick'; // @strip(match)
+import { MultiPick } from './components/MultiPick';
 import { Icon, Modal, StarValue, RoleBadge, MultiSelectFilter, filterPasses, progressText, ProgressValue, fmtNumber, fmtTime, starText, roleStyle, ROLE_COLOR_PALETTE, GRADE_ORDER, gradeRank } from './components/ui';
 import CardsBook from './components/CardsBook';
 
@@ -675,7 +674,7 @@ const MSG = {
     "pf.refilled":"Prof Match Card kullanıldı · yenileme {n}/2",
     "pf.refillFailed":"Maç kartı yenilemesi reddedildi: {error}",
     "pf.champion":"Playoff kazanıldı · sırada Hall of Fame",
-    "pf.eliminated":"Playoff'ta elendi",
+    "pf.eliminated":"Playoff'ta elendi · devam için Professional sekmesinde sıfırla",
     "pf.hofDone":"Hall of Fame tamamlandı",
     "pf.needPick":"Hall of Fame · rakip seçilmeli",
     "pf.hofCreated":"Hall of Fame sezonu oluşturuldu",
@@ -719,6 +718,11 @@ const MSG = {
     "tk.pausedTask":"{task} TK aktarımı için durduruldu",
     "tk.resumedTask":"{task} yeniden başlatıldı",
     "tk.resumeFailed":"{task} yeniden başlatılamadı: {error}",
+    "gt.started":"Lonca görevleri başladı · {accounts} hesapta Sign Free Agent · {skipped} hesap atlandı (loncası yok / zaten bitmiş)",
+    "gt.accountDone":"Sign Free Agent tamamlandı",
+    "gt.failed":"Sign Free Agent: {error}",
+    "gt.finished":"Lonca görevleri bitti · {ok} tamamlandı · {already} zaten bitmişti · {failed} hata",
+    "gt.resumeFailed":"{task} yeniden başlatılamadı: {error}",
     "apk.start":"APK aktarımı başladı · {main} hesabına · {sides} hesap · {mode}",
     "apk.plan":"{total} hesaptan {eligible} hesap uygun · {transfers} aktarım",
     "apk.failed":"APK aktarımı durdu: {error}",
@@ -804,6 +808,7 @@ const MSG = {
     "ge.salaryUpdated":"Oyun günlük maaş güncellemesini bitirdi · oyuncu listesi ve hesap sağlığı hemen yenileniyor",
     "ml.claimed":"Posta ödülleri toplandı · {count} posta · {items}",
     "ml.claimedAll":"Bütün gelen kutuları toplandı · {accounts} hesapta {mails} posta · {items}",
+    "ml.claimedAllPart":"Gelen kutuları toplandı · {accounts} hesapta {mails} posta · {items} · {failed} hesap/posta toplanamadı",
     "ml.failed":"Posta ödülleri toplanamadı: {error}",
     "bp.started":"Battle Pass ücretsiz ödülleri başladı · {accounts} hesap",
     "bp.claimed":"Battle Pass ödülleri toplandı · {count} ödül · {items}",
@@ -1675,7 +1680,7 @@ const MSG = {
     "pf.refilled":"Prof Match Card used · refill {n}/2",
     "pf.refillFailed":"Match card refill refused: {error}",
     "pf.champion":"Playoffs won · Hall of Fame is next",
-    "pf.eliminated":"Eliminated from the playoffs",
+    "pf.eliminated":"Eliminated from the playoffs · reset it on the Professional tab to go on",
     "pf.hofDone":"Hall of Fame completed",
     "pf.needPick":"Hall of Fame · choose an opponent",
     "pf.hofCreated":"Hall of Fame season created",
@@ -1719,6 +1724,11 @@ const MSG = {
     "tk.pausedTask":"{task} stopped for TK Transfer",
     "tk.resumedTask":"{task} started again",
     "tk.resumeFailed":"{task} could not start again: {error}",
+    "gt.started":"Guild tasks started · Sign Free Agent on {accounts} account(s) · {skipped} skipped (no alliance / already done)",
+    "gt.accountDone":"Sign Free Agent done",
+    "gt.failed":"Sign Free Agent: {error}",
+    "gt.finished":"Guild tasks finished · {ok} done · {already} already done · {failed} failed",
+    "gt.resumeFailed":"{task} could not start again: {error}",
     "apk.start":"APK transfer started · to {main} · {sides} account(s) · {mode}",
     "apk.plan":"{eligible} of {total} account(s) eligible · {transfers} transfer(s)",
     "apk.failed":"APK transfer stopped: {error}",
@@ -1804,6 +1814,7 @@ const MSG = {
     "ge.salaryUpdated":"The game finished the daily salary update · players and account health are refreshed now",
     "ml.claimed":"Mail rewards claimed · {count} mail(s) · {items}",
     "ml.claimedAll":"Every mailbox claimed · {mails} mail(s) on {accounts} account(s) · {items}",
+    "ml.claimedAllPart":"Mailboxes claimed · {mails} mail(s) on {accounts} account(s) · {items} · {failed} could not be claimed",
     "ml.failed":"Mail rewards could not be claimed: {error}",
     "bp.started":"Battle Pass free rewards started · {accounts} account(s)",
     "bp.claimed":"Battle Pass rewards claimed · {count} reward(s) · {items}",
@@ -2264,13 +2275,11 @@ function AddAccountModal({ t, account, onClose, refresh, toast, settings }) {
   return <Modal title={account?t.edit:t.addAccount} onClose={onClose}><form className="form" onSubmit={submit}><label><span>{t.name}</span><input autoFocus value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label><label><span>{t.login}</span><input required value={form.login} onChange={e=>setForm({...form,login:e.target.value})}/></label><label><span>{t.password}</span><input type="password" required={!account} placeholder={account?'••••••••':''} value={form.password} onChange={e=>setForm({...form,password:e.target.value})}/></label>{!account&&<label><span>{t.newRole}</span><select value={form.role} onChange={e=>setForm({...form,role:e.target.value})}>{roleDefs(settings).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>}<div className="modal-actions"><button type="button" className="btn ghost" onClick={onClose}>{t.cancel}</button><button className="btn primary">{t.save}</button></div></form></Modal>;
 }
 
-// @strip-begin(match)
 function TradeAccountModal({ t, current, onClose, refresh, toast }) {
   const [form,setForm]=useState({name:current?.name||'Trade Account',login:current?.login||'',password:''});
   const submit=async e=>{e.preventDefault();try{await api.trade.saveAccount(form);await refresh();onClose();}catch(err){toast(err.message,'error')}};
   return <Modal title={t.tradeAccount} onClose={onClose}><form className="form" onSubmit={submit}><label><span>{t.name}</span><input value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label><label><span>{t.login}</span><input required value={form.login} onChange={e=>setForm({...form,login:e.target.value})}/></label><label><span>{t.password}</span><input type="password" required={!current} placeholder={current?'••••••••':''} value={form.password} onChange={e=>setForm({...form,password:e.target.value})}/></label><div className="modal-actions"><button type="button" className="btn ghost" onClick={onClose}>{t.cancel}</button><button className="btn primary">{t.save}</button></div></form></Modal>;
 }
-// @strip-end
 
 function MainAccountStrip({ state, t }) {
   const profile=state.accountProfile||{};
@@ -2510,7 +2519,6 @@ function AutoPlay({ state, t, refresh, toast, go }) {
 </div>;
 }
 
-// @strip-begin(match)
 const RELIST_TONE={ready:'muted',queued:'muted',removing:'warn',listing:'warn',listed:'ok',owned:'bad',failed:'bad',removedNotListed:'bad',stopped:'muted'};
 // 'owned' (already in the roster) can be tried again: the already-owned workaround may get it listed now.
 const RELIST_RETRYABLE=new Set(['ready','failed','stopped','owned']);
@@ -2677,7 +2685,6 @@ function Market({ state, t, refresh, toast }) {
   </div>;
 }
 
-// @strip-end
 function ScoutCardInfo({ card, t }) {
   if(!card) return <span className="muted-text">—</span>;
   return <div className="scout-card-info"><b>{card.team||'—'} · <StarValue value={card.stars}/></b><ProgressValue progress={card.progress} t={t}/>{card.roles?.length>0&&<span className="inline-role-list">{card.roles.map(r=><RoleBadge key={r.id} role={r} compact/>)}</span>}{card.teamCritical&&<em>{card.raisesTeamIfUpgraded?t.raisesTeam:t.teamNeeded}</em>}</div>;
@@ -2772,13 +2779,11 @@ function Scout({ state, t, refresh, toast }) {
   </div>;
 }
 
-// @strip-begin(match)
 function PresetEditor({ presets, t, onSave, onClose }) {
   const [items,setItems]=useState(presets.map(x=>({...x})));
   const add=()=>setItems([...items,{id:`preset-${Date.now()}`,name:'New',salaryMax:'',gradeMin:'B-',gradeMax:'A+'}]);
   return <Modal title={t.presets} onClose={onClose} width={720}><div className="preset-editor">{items.map((p,i)=><div className="preset-row" key={p.id}><input value={p.name} onChange={e=>setItems(items.map((x,j)=>j===i?{...x,name:e.target.value}:x))}/><input type="number" placeholder="Salary <" value={p.salaryMax} onChange={e=>setItems(items.map((x,j)=>j===i?{...x,salaryMax:e.target.value}:x))}/><select value={p.gradeMin} onChange={e=>setItems(items.map((x,j)=>j===i?{...x,gradeMin:e.target.value}:x))}>{GRADE_ORDER.slice(1).map(g=><option key={g}>{g}</option>)}</select><select value={p.gradeMax} onChange={e=>setItems(items.map((x,j)=>j===i?{...x,gradeMax:e.target.value}:x))}>{GRADE_ORDER.slice(1).map(g=><option key={g}>{g}</option>)}</select><button className="icon-btn danger" onClick={()=>setItems(items.filter((_,j)=>j!==i))}><Icon name="trash" size={15}/></button></div>)}<button className="btn ghost" onClick={add}><Icon name="plus"/> {t.addPreset}</button></div><div className="modal-actions"><button className="btn ghost" onClick={onClose}>{t.cancel}</button><button className="btn primary" onClick={()=>onSave(items)}>{t.save}</button></div></Modal>;
 }
-// @strip-end
 
 
 const TOURNAMENT_TONE={queued:'muted',login:'warn',ready:'warn',registering:'ok',waiting:'warn',done:'ok',error:'bad',stopped:'muted'};
@@ -2879,7 +2884,6 @@ function TournamentRegister({ state, t, refresh, toast, tabs }) {
     <div className="panel table-panel"><SortTable><thead><tr><th>{t.name}</th><th>{t.level}</th><th>{t.status}</th><th>{t.tournamentPlayers}</th><th>{t.tournamentStarts}</th><th>{t.tournamentOurAccounts}</th></tr></thead><tbody>{events.map(e=>{const [label,tone]=eventState(e);return <tr key={e.id}><td><b>{e.name}</b></td><td>{e.minLevel}-{e.maxLevel}</td><td><span className={`pill ${tone}`}><i/>{label}</span></td><td>{e.count}/{e.maxPlayers}</td><td>{fmtTrTime(e.startsAt,LOCALE[t.lang])}</td><td>{(e.accountIds||[]).map(id=><span key={id} className="chip tournament-chip">{accountName(id)}</span>)}</td></tr>})}</tbody></SortTable>{!events.length&&<div className="empty">—</div>}</div>
   </div>;
 }
-// @strip-begin(match)
 const EMPTY_TRADE_FILTERS={name:'',seller:'',position:'All',gradeMin:'',gradeMax:'',salaryMin:'',salaryMax:'',salaryMaxExclusive:false,priceMin:'',priceMax:'',currency:'All',baseOnly:false,hideMine:false,onlyMine:false,basePctMax:''};
 // Trading Hall auto scan interval: seconds 1-60, minutes 1-60, hours 1-24 (same rule as the main side)
 const TH_AUTO_MAX={sec:60,min:60,hour:24};
@@ -2916,11 +2920,11 @@ function TradingHall({ state, t, refresh, toast }) {
   const playerIndex=useMemo(()=>new Map((state.players?.players||[]).map(p=>[p.id,p])),[state.players]);
   // Auto Buy watch list: a listing that meets every condition of its row is marked
   // (it is what Auto Buy would buy); a watched player that does not match gets a light tag.
-  const watch=useMemo(()=>{const m=new Map();for(const w of state.buy?.watch||[]){if(w.enabled===false)continue;(m.get(w.playerId)||m.set(w.playerId,[]).get(w.playerId)).push(w)}return m},[state.buy]); // @strip(basic)
-  const abState=r=>{const ws=watch.get(r.playerId);if(!ws)return null;if(ws.some(w=>w.maxPrice!==''&&w.maxSalary!==''&&w.currency===r.currency&&r.price<=Number(w.maxPrice)&&r.salary<=Number(w.maxSalary)))return 'match'; // @strip(basic)
-    // Salary already fits, only the price (or currency) does not: worth a look. // @strip(basic)
-    return ws.some(w=>w.maxSalary!==''&&r.salary<=Number(w.maxSalary))?'near':'watch'}; // @strip(basic)
-  const [tagSel,setTagSel]=useState(null); // Auto Buy tags: null = all listings, else ['match','near','watch','none'] // @strip(basic)
+  const watch=useMemo(()=>{const m=new Map();for(const w of state.buy?.watch||[]){if(w.enabled===false)continue;(m.get(w.playerId)||m.set(w.playerId,[]).get(w.playerId)).push(w)}return m},[state.buy]); // @strip(basic,match)
+  const abState=r=>{const ws=watch.get(r.playerId);if(!ws)return null;if(ws.some(w=>w.maxPrice!==''&&w.maxSalary!==''&&w.currency===r.currency&&r.price<=Number(w.maxPrice)&&r.salary<=Number(w.maxSalary)))return 'match'; // @strip(basic,match)
+    // Salary already fits, only the price (or currency) does not: worth a look. // @strip(basic,match)
+    return ws.some(w=>w.maxSalary!==''&&r.salary<=Number(w.maxSalary))?'near':'watch'}; // @strip(basic,match)
+  const [tagSel,setTagSel]=useState(null); // Auto Buy tags: null = all listings, else ['match','near','watch','none'] // @strip(basic,match)
   const rows=useMemo(()=>rawRows.map(r=>{const p=playerIndex.get(r.playerId);return p?{...r,value:p.value,valueChange:p.change,roleIds:p.roleIds||[]}:r}),[rawRows,playerIndex]);
   // our own sellers: account names + the game team names kept in the account profile (lower case, built once)
   // "Only my accounts" (user 2026-12-20): the accounts picked with the arrow (none = all), kept
@@ -2931,10 +2935,10 @@ function TradingHall({ state, t, refresh, toast }) {
   const mineSellers=useMemo(()=>{const s=new Set();const ids=new Set(mineIds);for(const a of state.accounts||[]){if(!ids.has(a.id))continue;if(a.name)s.add(String(a.name).toLowerCase());const tn=state.accountProfile?.accounts?.[a.id]?.teamName;if(tn)s.add(String(tn).toLowerCase())}return s},[mineIds,state.accounts,state.accountProfile]);
   const ownSellers=useMemo(()=>{const s=new Set();for(const a of state.accounts||[]){if(a.name)s.add(String(a.name).toLowerCase());const tn=state.accountProfile?.accounts?.[a.id]?.teamName;if(tn)s.add(String(tn).toLowerCase())}return s},[state.accounts,state.accountProfile]);
   const notMine=r=>{const own=Boolean(r.seller)&&ownSellers.has(String(r.seller).toLowerCase());if(filters.hideMine&&own)return false;if(filters.onlyMine)return own&&(!mineIds.length||mineSellers.has(String(r.seller).toLowerCase()));return true};
-  const filtered=useMemo(()=>sortTradingRows(filterTradingRows(rows,filters),sort).filter(r=>notMine(r)&&(tagSel==null||tagSel.includes(abState(r)||'none'))),[rows,filters,sort,tagSel,watch,ownSellers,mineSellers,mineIds]); // @strip(basic)
-  //@only(basic) const filtered=useMemo(()=>sortTradingRows(filterTradingRows(rows,filters),sort).filter(notMine),[rows,filters,sort,ownSellers,mineSellers,mineIds]);
-  const tagCounts=useMemo(()=>{const c={match:0,near:0,watch:0,none:0};for(const r of rows)c[abState(r)||'none']++;return c},[rows,watch]); // @strip(basic)
-  const abMatches=useMemo(()=>rows.filter(r=>abState(r)==='match').length,[rows,watch]); // @strip(basic)
+  const filtered=useMemo(()=>sortTradingRows(filterTradingRows(rows,filters),sort).filter(r=>notMine(r)&&(tagSel==null||tagSel.includes(abState(r)||'none'))),[rows,filters,sort,tagSel,watch,ownSellers,mineSellers,mineIds]); // @strip(basic,match)
+  //@only(basic,match) const filtered=useMemo(()=>sortTradingRows(filterTradingRows(rows,filters),sort).filter(notMine),[rows,filters,sort,ownSellers,mineSellers,mineIds]);
+  const tagCounts=useMemo(()=>{const c={match:0,near:0,watch:0,none:0};for(const r of rows)c[abState(r)||'none']++;return c},[rows,watch]); // @strip(basic,match)
+  const abMatches=useMemo(()=>rows.filter(r=>abState(r)==='match').length,[rows,watch]); // @strip(basic,match)
   // Separate listings can share the same name, seller and price. Reusing a
   // React key for them leaves stale table rows after filtering or sorting.
   const rowIndex=useMemo(()=>new Map(rows.map((row,index)=>[row,index])),[rows]);
@@ -2962,17 +2966,16 @@ function TradingHall({ state, t, refresh, toast }) {
         <div className="th-group"><span>{t.salary}</span><div><input type="number" placeholder={t.thMin} value={filters.salaryMin} onChange={e=>setF('salaryMin',e.target.value)}/><input type="number" placeholder={t.thMax} value={filters.salaryMax} onChange={e=>setF('salaryMax',e.target.value)}/></div></div>
         <div className="th-group"><span>{t.price}</span><div><input type="number" placeholder={t.thMin} value={filters.priceMin} onChange={e=>setF('priceMin',e.target.value)}/><input type="number" placeholder={t.thMax} value={filters.priceMax} onChange={e=>setF('priceMax',e.target.value)}/><select value={filters.currency} onChange={e=>setF('currency',e.target.value)}><option value="All">{t.currency}: {t.all}</option><option>APK</option><option>TIX</option></select></div></div>
         <div className="th-group"><span>Base</span><div><input type="number" placeholder={t.basePctMax} title={t.basePctHint} value={filters.basePctMax} onChange={e=>setF('basePctMax',e.target.value)}/><button type="button" className={`base-only-toggle ${filters.baseOnly?'on':''}`} disabled={!rows.some(r=>r.isBase!=null)} title={t.baseOnlyHint} onClick={()=>setF('baseOnly',!filters.baseOnly)}>{t.baseOnly}</button><button type="button" className={`base-only-toggle ${filters.hideMine?'on':''}`} title={t.hideMineHint} onClick={()=>setFilters({...filters,hideMine:!filters.hideMine,onlyMine:false})}>{t.hideMine}</button><span className="th-mine"><button type="button" className={`base-only-toggle ${filters.onlyMine?'on':''}`} title={t.onlyMineHint} onClick={()=>setFilters({...filters,onlyMine:!filters.onlyMine,hideMine:false})}>{t.onlyMine}</button><MultiPick arrow label={t.mineAccounts} allText={t.all} title={t.onlyMineHint} options={mineAccounts.map(a=>({value:a.id,label:a.name}))} groups={mineGroups} value={mineIds} onChange={v=>{setMineIds(v);if(v.length&&!filters.onlyMine)setFilters({...filters,onlyMine:true,hideMine:false})}}/></span></div></div>
-        <div className="th-group th-tags"><span>Auto Buy</span><div><MultiSelectFilter label={t.abTags} allLabel={t.abTagAll} options={[{value:'match',label:`🛒 ${t.abMatchesShort}`,n:tagCounts.match,cls:'match'},{value:'near',label:t.abNear,n:tagCounts.near,cls:'near'},{value:'watch',label:t.abWatch,n:tagCounts.watch,cls:'watch'},{value:'none',label:t.abNone,n:tagCounts.none,cls:'none'}]} selected={tagSel} onChange={v=>{setTagSel(v);setListPage(0)}} renderLabel={o=><span className={`th-tag-opt ${o.cls}`}><i/>{o.label}<b>{o.n}</b></span>}/></div></div>{/* @strip(basic) */}
+        <div className="th-group th-tags"><span>Auto Buy</span><div><MultiSelectFilter label={t.abTags} allLabel={t.abTagAll} options={[{value:'match',label:`🛒 ${t.abMatchesShort}`,n:tagCounts.match,cls:'match'},{value:'near',label:t.abNear,n:tagCounts.near,cls:'near'},{value:'watch',label:t.abWatch,n:tagCounts.watch,cls:'watch'},{value:'none',label:t.abNone,n:tagCounts.none,cls:'none'}]} selected={tagSel} onChange={v=>{setTagSel(v);setListPage(0)}} renderLabel={o=><span className={`th-tag-opt ${o.cls}`}><i/>{o.label}<b>{o.n}</b></span>}/></div></div>{/* @strip(basic,match) */}
       </div></div><BulkBuyBar state={state} lang={t.lang} toast={toast} selected={[...hallSel.values()]} onClear={()=>setHallSel(new Map())}/><div ref={tableBoxRef} className="panel table-panel trading-table keyboard-table" tabIndex={0} onKeyDown={onTableKeyDown}><SortTable><thead><tr><th className="sel-col"><input type="checkbox" checked={visibleRows.length>0&&visibleRows.every(r=>hallSel.has(r.id))} disabled={!visibleRows.length} onChange={()=>setHallSel(m=>{const n=new Map(m);const on=visibleRows.every(r=>n.has(r.id));for(const r of visibleRows){if(on)n.delete(r.id);else n.set(r.id,r);}return n;})}/></th>{[['name',t.name],['grade',t.grade],['salary',t.salary],['price',t.price],['currency',t.currency],['position',t.position],['seller',t.seller],['base',t.base],['basePct','Base %'],['value',t.value]].map(([k,l])=>{const available=hasTradingSortData(rows,k);return <th key={k} onClick={available?()=>sortBy(k):undefined} className={available?'sortable':''} aria-sort={available&&sort.key===k?(sort.dir==='asc'?'ascending':'descending'):undefined}>{l}{available&&sort.key===k?(sort.dir==='asc'?' ↑':' ↓'):''}</th>})}<th></th></tr></thead><tbody>{visibleRows.map((r,i)=>{const key=rowKey(r);
-const ab=abState(r); // @strip(basic)
-//@only(basic) const ab=null;
+const ab=abState(r); // @strip(basic,match)
+//@only(basic,match) const ab=null;
 return <tr key={key} data-row-index={pageStart+i} className={`${selectedRowKey===key?'selected-row':''} ${ab==='match'?'ab-match-row':ab==='near'?'ab-near-row':''}`} onClick={e=>{setSelectedRowKey(key);tableBoxRef.current?.focus();if(!e.target.closest('input,select,button,a,textarea,label'))toggleHall(r)}}><td className="sel-col" onClick={e=>e.stopPropagation()}><input type="checkbox" checked={hallSel.has(r.id)} onChange={()=>toggleHall(r)}/></td><td>
-{ab==='match'&&<span className="ab-match-badge" title={t.abMatchHint}>🛒 AUTO BUY</span>}{/* @strip(basic) */}
+{ab==='match'&&<span className="ab-match-badge" title={t.abMatchHint}>🛒 AUTO BUY</span>}{/* @strip(basic,match) */}
 <b>{r.name}</b><InjuryMark name={r.name} />{r.isBase&&<span className="base-badge">BASE</span>}
-{ab==='watch'&&<span className="ab-watch-badge" title={t.abWatchHint}>{t.abWatch}</span>}{ab==='near'&&<span className="ab-near-badge" title={t.abNearHint}>{t.abNear}</span>}{/* @strip(basic) */}
+{ab==='watch'&&<span className="ab-watch-badge" title={t.abWatchHint}>{t.abWatch}</span>}{ab==='near'&&<span className="ab-near-badge" title={t.abNearHint}>{t.abNear}</span>}{/* @strip(basic,match) */}
 </td><td><span className={`grade-badge ${gradeToneClass(r.grade)}`}>{r.grade||'—'}</span></td><td>{fmtTk(r.salary)}</td><td><b className="price">{fmtNumber(r.price)}</b></td><td>{r.currency}</td><td>{r.position||'—'}</td><td>{r.seller||'—'}</td><td>{r.base==null?'—':fmtTk(r.base)}</td><td className={`base-pct ${r.basePct==null?'':r.basePct<=0?'below':'above'}`}>{fmtPct(r.basePct)}</td><td>{r.value==null?'—':<span className="value-cell">{fmtTk(r.value)}{r.valueChange?<span className={r.valueChange>0?'pl-up':'pl-down'}>{r.valueChange>0?'▲':'▼'} {fmtNumber(Math.abs(r.valueChange))}</span>:null}</span>}</td><td className="actions"><BuyMenu row={r} state={state} lang={t.lang} toast={toast}/></td></tr>})}</tbody></SortTable>{!filtered.length&&<div className="empty">{t.noRows}</div>}{pageCount>1&&<div className="trade-pagination"><button className="btn ghost" disabled={visiblePage===0} onClick={()=>{setListPage(visiblePage-1);setSelectedRowKey(null)}}>‹</button><span>{visiblePage+1} / {pageCount} {t.page} · {filtered.length} {t.listings}</span><button className="btn ghost" disabled={visiblePage>=pageCount-1} onClick={()=>{setListPage(visiblePage+1);setSelectedRowKey(null)}}>›</button></div>}</div><BoughtList state={state} lang={t.lang} toast={toast} source="hall"/>{accountModal&&<TradeAccountModal t={t} current={state.tradeAccount} onClose={()=>setAccountModal(false)} refresh={refresh} toast={toast}/>} {presetModal&&<PresetEditor presets={settings.tradePresets||[]} t={t} onClose={()=>setPresetModal(false)} onSave={savePresets}/>}</div>;
 }
-// @strip-end
 
 // The game's team, or one the user gave (Auto Trade counts it; the Cards page lists
 // such players under "Değiştirilmiş"). "NONE" takes a player out of its team.
@@ -3137,17 +3140,16 @@ return()=>{active=false;off?.();offHotkey?.();clearTimeout(heldTimer);document.r
   };
   return <div className="shell"><aside className="sidebar"><div className="brand"><div>DT</div><b>DreamTeam<span>{BRAND_SUB}</span></b></div><nav>{nav.map(([head,items],gi)=><React.Fragment key={gi}>{head&&<small className="nav-group">{head}</small>}{items.map(([id,icon,label])=>{const so=id==='social'?state.social?.totals:null;const alert=so?(so.requests||0)+(so.unread||0):0;const b=navBadges[id];return <button key={id} className={page===id?'active':''} onClick={()=>startTransition(()=>setPage(id))} title={so?String(t.socialBadge||'').replace('{r}',so.requests||0).replace('{u}',so.unread||0):b?.title}><Icon name={icon}/><span className="nav-label">{label}{navRun[id]&&<i className="nav-run" aria-label={t.running}/>}</span>{alert>0?<i className="nav-badge">{alert>999?'999+':alert}</i>:so?.mail>0?<i className="nav-badge soft">!</i>:b?.n>0?<i className={`nav-badge ${b.tone}`}>{b.n>999?'999+':b.n}</i>:null}</button>})}</React.Fragment>)}</nav><StopAllButton state={state} t={t} toast={toast}/></aside><main>{state.globalPause?.active&&<div className="global-paused">⏸ {t.gpBanner} · {new Date(state.globalPause.at).toLocaleTimeString()}<button className="btn success small" onClick={()=>api.app.resumeAll().catch(e=>toast(e.message,'error'))}>▶ {t.gpResume}</button></div>}{state.gameHealth?.down&&<div className="game-down">⚠ {t.gameDown}{state.gameHealth.nextProbeAt?` · ${t.gameDownNext} ${new Date(state.gameHealth.nextProbeAt).toLocaleTimeString()}`:''} <button type="button" className="link-btn game-down-retry" onClick={()=>api.game?.probeNow?.().then(r=>{if(r?.down)toast(t.gameStillDown,'error')}).catch(e=>toast(e.message,'error'))}>{t.gameRetry}</button><small>{state.gameHealth.lastError}</small></div>}<PageBoundary key={page} lang={t.lang}>{page==='home'&&<HomePage state={state} t={t} go={setPage} msgText={msgText} toast={toast}/>} {page==='accounts'&&<Accounts state={state} t={t} refresh={refresh} toast={toast}/>}
 {page==='players'&&<PlayersPage key={'players:'+(subTab||'')} tab={subTab} state={state} t={t} toast={toast}/>}
-{page==='draft'&&<DraftPage state={state} t={t} toast={toast}/>}{/* @strip(match) */}
+{page==='draft'&&<DraftPage state={state} t={t} toast={toast}/>}
 {page==='autoplay'&&<AutoPlay state={state} t={t} refresh={refresh} toast={toast} go={setPage}/>}
 {page==='autotrade'&&<AutoTradePage state={state} t={t} refresh={refresh} toast={toast} msgText={msgText} Modal={Modal}/>}{/* @strip(match) */}
 {page==='cardfactory'&&<CardFactoryPage state={state} t={t} toast={toast} msgText={msgText}/>}{/* @strip(match) */}
-{page==='market'&&<Market state={state} t={t} refresh={refresh} toast={toast}/>}{/* @strip(match) */}
+{page==='market'&&<Market state={state} t={t} refresh={refresh} toast={toast}/>}
 {page==='tournament'&&<Tournament state={state} t={t} refresh={refresh} toast={toast}/>}
-{page==='trade'&&<TradingHall state={state} t={t} refresh={refresh} toast={toast}/>}{/* @strip(match) */}
+{page==='trade'&&<TradingHall state={state} t={t} refresh={refresh} toast={toast}/>}
 {page==='cards'&&<CardsBook state={state} t={t} refresh={refresh} toast={toast} msgText={msgText}/>}
 {page==='equipment'&&<EquipmentPage state={state} t={t} toast={toast} msgText={msgText}/>}
-{page==='bag'&&<BagPage key={'bag:'+(subTab||'')} tab={subTab} state={state} t={t} toast={toast}/>}{/* @strip(match) */}
-{/*@only(match) {page==='bag'&&<div className="page bag-page"><div className="page-title"><div><h1>{t.bagPage}</h1></div></div><InjuryTab state={state} t={t} toast={toast}/></div>} */}
+{page==='bag'&&<BagPage key={'bag:'+(subTab||'')} tab={subTab} state={state} t={t} toast={toast}/>}
 {page==='hunter'&&<HunterPage key={'hunter:'+(subTab||'')} tab={subTab} state={state} t={t} toast={toast} scout={<Scout state={state} t={t} refresh={refresh} toast={toast}/>}/>}{/* @strip(basic) */}
 {/*@only(basic) {page==='hunter'&&<Scout state={state} t={t} refresh={refresh} toast={toast}/>} */}
  {page==='activity'&&<Activity state={state} t={t} refresh={refresh} toast={toast}/>} {page==='settings'&&<Settings state={state} t={t} refresh={refresh} toast={toast} openGuide={()=>setPage('guide')}/>} {page==='guide'&&<GuidePage t={t}/>} 
@@ -3158,7 +3160,7 @@ return()=>{active=false;off?.();offHotkey?.();clearTimeout(heldTimer);document.r
 {page==='daily'&&<DailyPage key={'daily:'+(subTab||'')} tab={subTab} state={state} t={t} toast={toast} refresh={refresh}/>}
 {page==='social'&&<SocialPage state={state} t={t} toast={toast}/>}
 {page==='tktransfer'&&<TkTransferPage state={state} t={t} toast={toast}/>}{/* @strip(match) */}
-{page==='office'&&<OfficePage state={state} t={t} toast={toast}/>}{/* @strip(match) */}
+{page==='office'&&<OfficePage state={state} t={t} toast={toast}/>}
 </PageBoundary></main>{toastState&&<div className={`toast ${toastState.type}`}>{toastState.message}</div>}{abMissed&&<Modal title={t.abMissedTitle} onClose={()=>setAbMissed(null)} width={560}><div style={{display:'grid',gap:8,fontSize:12}}><span className="muted-text">{t.abMissedHint}</span><div className="ab-missed-list">{abMissed.map(m=><div key={`${m.id}|${m.at}`} className="ab-missed-item"><b>{m.name}</b><span>{fmtNumber(m.price)} {m.currency}{m.salary!=null?` · ${t.salary} ${fmtNumber(m.salary)}`:''}</span><em className="warn-text">{lang==='tr'?m.reasonTr:m.reasonEn}</em><small className="muted-text">{new Date(m.at).toLocaleTimeString()}</small></div>)}</div><div className="modal-actions"><button className="btn ghost" onClick={()=>setAbMissed(null)}>OK</button><button className="btn primary" onClick={()=>{setAbMissed(null);setPage('autobuy')}}>{t.abMissedGo}</button></div></div></Modal>}{injuredAlert&&<Modal title={t.injuredTitle} onClose={()=>setInjuredAlert(null)} width={520}><div style={{display:'grid',gap:10,fontSize:12}}><span>{t.injuredText}</span><div style={{padding:'10px 12px',border:'1px solid #f2d0cc',borderRadius:9,background:'#fff7f5',color:'#8f3128',display:'grid',gap:4}}>{injuredAlert.map(x=><span key={x.id}><b>{x.accountName||x.accountId}</b> · {(String(x.message).match(/injured starter ([^·]*)/i)||[])[1]||''}</span>)}</div><div className="modal-actions"><button className="btn ghost" onClick={()=>setInjuredAlert(null)}>{t.close}</button><button className="btn primary" onClick={()=>{setInjuredAlert(null);setPage('anesthesia')}}>{t.goAnesthesia}</button></div></div></Modal>}{alertState&&<Modal title={alertState.taskName==='Tower'?t.towerStopped:t.autoPlayStopped} onClose={()=>setAlertState(null)} width={520}><div style={{display:'grid',gap:10,fontSize:12,color:'#445067'}}><b style={{fontSize:14,color:'#b13b30'}}>{alertState.accountName||t.account}</b><span>{alertState.taskName==='Tower'?t.towerSalaryCap:t.salaryCapWarning}</span><div style={{padding:'10px 12px',border:'1px solid #f2d0cc',borderRadius:9,background:'#fff7f5',color:'#8f3128',fontWeight:700}}>{String(alertState.message||'').replace(/^Quick Play stopped:\s*/i,'')}</div><div className="modal-actions"><button className="btn primary" onClick={()=>setAlertState(null)}>{t.close}</button></div></div></Modal>}</div>;
 }
 

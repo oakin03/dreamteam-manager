@@ -555,12 +555,21 @@ class ProfessionalService extends ProvingBase {
     return { completed: Boolean(h.hofSeason.isCompleted), teams: (h.teams || []).map(t => ({ id: t.teamUserId, name: t.displayName || '?', defeated: t.status === 'DEFEATED', playable: t.status === 'AVAILABLE' || !t.status })) };
   }
 
-  // The HOF opponent chosen on the page (it can be picked while the run goes on). Without one
-  // the account waits while other accounts of the run still play, then ends as "needPick".
+  // The HOF opponent: the one chosen on the page (it can be picked while the run goes on), else
+  // (user 2026-12-31: "oto modu olsun") the weakest team not beaten yet, by offense + defense, so
+  // the account goes from the weakest to the strongest by itself. HOF is the only stage where the
+  // player picks: Honor Way / Legacy Way are "ordered" in the game client (only the next team).
+  // 'manual' on the page = wait for a pick; with no team left to play the account ends as "needPick".
   async _waitPick(id, teams, signal) {
+    const open = () => teams.filter(t => t.playable && !t.defeated);
+    const power = t => (Number(t.off) || 0) + (Number(t.def) || 0);
     const chosen = () => {
       const pick = this.store.getSettings?.()?.proHofPicks?.[id] || this.run.accounts[id].target;
-      return teams.find(t => t.id === pick && t.playable && !t.defeated) || null;
+      const picked = open().find(t => t.id === pick);
+      if (picked) return picked;
+      if (pick === 'manual') return null;
+      // strength unknown for a team: it goes last (a weak one is never skipped for an unknown one)
+      return open().sort((a, b) => (power(a) || Infinity) - (power(b) || Infinity))[0] || null;
     };
     let logged = false;
     for (;;) {
@@ -747,10 +756,6 @@ class ProfessionalService extends ProvingBase {
         const g = await this._q(gs, 'season:generatePlayoffs', { userId }, 'season:generatePlayoffsSuccess', signal, 30000);
         if (g?.success === false) throw new Error(g.error || 'Playoffs could not be created.');
         this._log(id, 'success', 'playoffsReady', {}, 'Season complete · playoffs created');
-      } else if (info.stage === 'eliminated') {
-        this._log(id, 'warning', 'eliminated', {}, 'Eliminated from the playoffs');
-        await make('playoffs:reset', 'playoffs:resetSuccess', { userId });
-        this._log(id, 'info', 'playoffReset', {}, 'Playoffs reset · back to the regular season');
       } else if (info.stage === 'seasonOver') {
         await make('season:reset', 'season:resetSuccess', { userId });
         this._log(id, 'info', 'seasonReset', {}, 'Season reset · a new season starts');
@@ -779,6 +784,14 @@ class ProfessionalService extends ProvingBase {
       let info = await this._advance(id, gs, userId, await this._stage(id, gs, userId, signal), signal);
       this._row(id, { stage: info.stage, left: info.left });
       for (;;) {
+        // out of the playoffs (not in the top 8 after 82 games, or a series lost): the game goes on
+        // only after a season reset, which the user confirms on the page (user 2026-12-31); the
+        // playoff reset alone brought the account back to "eliminated" (H7U6E 10 times on 12-30)
+        if (info.stage === 'eliminated') {
+          this._row(id, { status: 'eliminated' });
+          this._log(id, 'warning', 'eliminated', {}, 'Eliminated from the playoffs · reset it on the Professional tab to go on');
+          return;
+        }
         if (['champion', 'legacyDone'].includes(info.stage)) {
           this._row(id, { status: info.stage });
           this._log(id, 'success', info.stage, {}, { champion: 'Playoffs won · Hall of Fame is next', legacyDone: 'Legacy Way completed' }[info.stage]);

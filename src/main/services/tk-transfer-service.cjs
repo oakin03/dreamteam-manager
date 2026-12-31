@@ -330,6 +330,7 @@ class TkTransferService {
     const info = new Map();             // side → anonymous listings + roster (read with the TK)
     const apks = new Map();             // side → APK
     let lastSide = null;
+    let apkRefused = 0;                 // rounds in a row the game refused a buy for APK
     for (let round = 0; round < MAX_ROUNDS; round++) {
       await this._hold(signal);
       if (this.run.transferred >= config.targetTk) return { reason: 'target' };
@@ -380,6 +381,14 @@ class TkTransferService {
         .filter(x => x.tk >= t.value && x.ro.total < R.ROSTER_MAX && !x.ro.ids.has(t.playerId))
         .sort((a, b) => b.tk - a.tk)[0]?.id || null;
       const withReceiver = (picks, from) => picks.filter(t => !t.handoff || (t.to = receiverFor(t, from)));
+      // only what main's APK pays for (in order, as they are bought)
+      const affordable = picks => { let apk = mainBal.apk; return picks.filter(t => (apk >= t.price ? ((apk -= t.price), true) : false)); };
+      // main's APK is below every usable listing → stop now; the sides were read one by one (signed in)
+      // only to find main could not pay (user 2026-12-31)
+      const cheapest = Math.min(...[...info.entries()].filter(([id]) => !blocked.has(id)).flatMap(([, x]) => usable(x.listings)
+        .filter(t => t.status === 'LISTED' && t.currency === 'APK' && t.price <= config.maxApk && t.value >= config.minSalary && !mainRoster.ids.has(t.playerId))
+        .map(t => t.price)));
+      if (Number.isFinite(cheapest) && !(mainBal.apk >= cheapest)) return { reason: 'apk' };
       let did = false;
       let apkShort = false;
       for (const side of sides) {
@@ -398,6 +407,7 @@ class TkTransferService {
             blocked.add(side.id);
             continue;
           }
+          if (!affordable(can).length) { apkShort = true; continue; } // no sign-in for what main cannot pay
         }
         // only the side being used signs in
         if (!side.c) {
@@ -423,16 +433,23 @@ class TkTransferService {
           this._resume(side.id);
           continue;
         }
-        // only what main's APK pays for
-        let apk = mainBal.apk;
-        picks = picks.filter(t => (apk >= t.price ? ((apk -= t.price), true) : false));
-        if (!picks.length) { apkShort = true; continue; }
+        picks = affordable(picks);
+        if (!picks.length) {
+          apkShort = true;
+          try { side.c.close(); } catch {}
+          conns.delete(side.id);
+          this._resume(side.id);
+          continue;
+        }
         lastSide = side.id;
         const r = await this._round(config, main, side, picks, signal, { conns, receiverFor, onReceived: id => { blocked.delete(id); balances.delete(id); } });
         for (const tk of r.failed || []) bad.add(tk);
         if (r.bought > 0) did = true;
         else if (!r.apkOut && r.failed?.length) { did = true; break; } // read again, without the refused listing
-        if (r.apkOut && !r.bought) { apkShort = true; continue; }
+        // the game says main's APK is short: read main's APK again (next round) instead of signing in
+        // the next sides; twice in a row → stop
+        if (r.apkOut) { if (++apkRefused >= 2) return { reason: 'apk' }; did = true; break; }
+        apkRefused = 0;
         if (this.run.transferred >= config.targetTk) return { reason: 'target' };
         break; // re-read balances and the TK order after every round
       }

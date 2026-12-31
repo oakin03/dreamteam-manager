@@ -96,12 +96,13 @@ class TradeGameAccount {
     return Number(info?.funds);
   }
 
-  async sell(playerId, price, currency) {
+  // `signal: null` lists even after Stop (a player taken off the market goes back on it)
+  async sell(playerId, price, currency, { signal = this.signal } = {}) {
     const paymentMode = currency === 'TIX' ? 'TICKET' : 'APK_TICKET';
     for (let attempt = 0; ; attempt++) {
-      const r = await this.conn.call('market:sellPlayer', { userId: this.userId, playerId, price: Number(price), paymentMode }, 'market:sellResult', { signal: this.signal, timeoutMs: TIMEOUT_MS });
+      const r = await this.conn.call('market:sellPlayer', { userId: this.userId, playerId, price: Number(price), paymentMode }, 'market:sellResult', { signal, timeoutMs: TIMEOUT_MS });
       const wait = waitOf(r);
-      if (r?.success === false && Number.isFinite(wait) && attempt < 4) { await sleep(wait * 1000 + 250, this.signal); continue; }
+      if (r?.success === false && Number.isFinite(wait) && attempt < 4) { await sleep(wait * 1000 + 250, signal); continue; }
       return r;
     }
   }

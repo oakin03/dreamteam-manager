@@ -42,7 +42,8 @@ function fakeGame() {
     const cookie = options.extraHeaders?.Cookie || null;
     const of = uid => (g.states[uid] ||= passState(3));
     g.cookies.push(cookie);
-    s.emit = () => true;
+    let registered = false;
+    s.emit = event => { if (event === 'register') setImmediate(() => { registered = Boolean(cookie); EventEmitter.prototype.emit.call(s, 'registrationSuccess', { success: true }); }); return true; };
     s.timeout = () => ({ emit: (event, p, cb) => setImmediate(() => {
       if (event === 'battlePass:get') { g.reads.push(p.userId); cb(null, { success: true, state: of(p.userId) }); }
       else if (event === 'battlePass:claim') {
@@ -52,6 +53,7 @@ function fakeGame() {
         for (const r of st.rewards) if (ids.includes(r.id)) r.claimed = true;
         cb(null, ids.length ? { success: true, claimedIds: ids, state: st } : { success: false, message: 'Nothing to claim' });
       } else if (event === 'getUserMails') cb(null, { success: true, mails: g.mails });
+      else if (event === 'claimMailItems' && !registered) cb(null, { success: false, message: 'Not authorized' });
       else if (event === 'claimMailItems') { g.mails.forEach(m => { m.isClaimed = true; }); cb(null, { success: true }); }
       else cb(null, { success: false });
     }) });

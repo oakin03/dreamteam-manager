@@ -2,6 +2,10 @@ import React, { memo, useState } from 'react';
 import { byAccountOrder } from './AccountGroups';
 import { useWindowRows, PadRow } from './useWindowRows';
 import { filOf } from '../i18n-fil';
+import { isMatch } from '../edition';
+
+// Match and Cards has no "Hedefte karta çevir" (user 2026-12-31)
+const MODES = isMatch ? ['auto', 'manual'] : ['auto', 'manual', 'cards'];
 const api = window.dreamteam;
 
 // Pazar · İlanlar: the picked listings go to one account and are listed there at the same price
@@ -40,7 +44,7 @@ export default function ListingMove({ t, state, chosen, busy, toast, onDone }) {
   const x = TEXT[t.lang] || TEXT.en;
   const lm = state.listingMove || {};
   const [targetId, setTargetId] = useState('');
-  const [mode, setMode] = useState(() => { try { return localStorage.getItem('market.moveMode') || 'auto'; } catch { return 'auto'; } });
+  const [mode, setMode] = useState(() => { try { const m = localStorage.getItem('market.moveMode'); return MODES.includes(m) ? m : 'auto'; } catch { return 'auto'; } });
   const pickMode = m => { setMode(m); try { localStorage.setItem('market.moveMode', m); } catch {} };
   const run = lm.run;
   const rep = run || lm.lastReport;
@@ -57,7 +61,7 @@ export default function ListingMove({ t, state, chosen, busy, toast, onDone }) {
         <option value="">{x.pick}</option>
         {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
       </select>
-      <div className="currency-toggle">{['auto', 'manual', 'cards'].map(m => <button type="button" key={m} className={mode === m ? 'on' : ''} disabled={busy || lm.running} onClick={() => pickMode(m)}>{x[m]}</button>)}</div>
+      <div className="currency-toggle">{MODES.map(m => <button type="button" key={m} className={mode === m ? 'on' : ''} disabled={busy || lm.running} onClick={() => pickMode(m)}>{x[m]}</button>)}</div>
       {lm.running ? <>
           {lm.paused ? <button className="btn primary" onClick={() => api.market.moveResume().catch(e => toast(e.message, 'error'))}>{x.resume}</button>
             : <button className="btn" onClick={() => api.market.movePause().catch(e => toast(e.message, 'error'))}>{x.pause}</button>}

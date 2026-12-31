@@ -40,7 +40,7 @@ function fakeGame({ season = 'none', played = 0, left = 2, propsUsed = 0, cards 
         if (event === 'playoff:loadEast') local('playoff:loadEastSuccess', { playoff: state.playoffs ? { brackets: state.playoffs } : null });
         if (event === 'playoff:loadWest') local('playoff:loadWestSuccess', { playoff: null });
         if (event === 'prof:refillProps') { state.propsUsed++; state.cards--; state.left += 2; local('refillPropsSuccess', { success: true }); }
-        if (event === 'getTeamInfo') local('teamInfoData', { success: true, userId: p.userId, teamName: p.userId, players: { starters: [{ offense: 100, defense: 90 }], bench: [{ offense: 10, defense: 5, equippedItems: { a: { offenseBoost: 3 } } }] } });
+        if (event === 'getTeamInfo') { const x = state.power?.[p.userId] || 0; local('teamInfoData', { success: true, userId: p.userId, teamName: p.userId, players: { starters: [{ offense: 100 + x, defense: 90 }], bench: [{ offense: 10, defense: 5, equippedItems: { a: { offenseBoost: 3 } } }] } }); }
       });
       return true;
     };
@@ -118,7 +118,7 @@ test('Professional creates the playoffs after game 82 and plays the open series 
   assert.ok(logs.some(l => l.code === 'pf.playoffsReady'));
 });
 
-test('Professional plays the Hall of Fame opponent the user chose and waits for a new pick after a win', async () => {
+test('Professional plays the Hall of Fame opponent the user chose first, then goes on by itself', async () => {
   const game = fakeGame({ season: 'on', left: 2, results: [false, true], hof: [{ id: 'h1', name: 'Bulls 96' }, { id: 'h2', name: 'Lakers 01' }] });
   const { d, settings } = deps(game);
   const svc = new ProfessionalService(d);
@@ -127,24 +127,39 @@ test('Professional plays the Hall of Fame opponent the user chose and waits for 
   assert.deepEqual(svc.info.a1.teams.map(t => [t.id, t.off, t.def]), [['h1', 113, 95], ['h2', 113, 95]]);
   await svc.runAndWait({ a1: 'h2' });
   assert.deepEqual(game.state.matches.map(m => [m.event, m.p.opponentId, m.p.matchType]), [['playHOFMatch', 'h2', 'HOF'], ['playHOFMatch', 'h2', 'HOF']]);
-  assert.equal(settings().professionalReport.rows[0].status, 'needPick');
+  assert.equal(settings().professionalReport.rows[0].status, 'done');
 });
 
-test('Professional without a chosen HOF opponent plays nothing', async () => {
+test('Professional HOF automatic: the weakest team not beaten first, a lost game against the same team again, then the next weakest (user 2026-12-31)', async () => {
+  const game = fakeGame({ season: 'on', left: 4, results: [true, false, true, true], hof: [{ id: 'h1', name: 'Strong' }, { id: 'h2', name: 'Weak' }, { id: 'h3', name: 'Mid' }] });
+  game.state.power = { h1: 60, h2: 0, h3: 20 };
+  const { d } = deps(game);
+  await new ProfessionalService(d).runAndWait({ a1: true });
+  assert.deepEqual(game.state.matches.map(m => m.p.opponentId), ['h2', 'h3', 'h3', 'h1']);
+});
+
+test('Professional HOF "I pick by hand": plays nothing and asks for a pick', async () => {
   const game = fakeGame({ hof: [{ id: 'h1', name: 'Bulls 96' }] });
   const { d, logs } = deps(game);
+  d.store.saveSettings({ proHofPicks: { a1: 'manual' } });
   await new ProfessionalService(d).runAndWait({ a1: true });
   assert.equal(game.state.matches.length, 0);
   assert.ok(logs.some(l => l.code === 'pf.needPick'));
 });
 
-test('Professional resets the playoffs after an elimination and goes back to the regular season', async () => {
+test('Professional out of the playoffs: stops as eliminated, no automatic reset (it came back to "eliminated" every time), the reset is the user\'s', async () => {
   const playoffs = [{ round: 'FIRST_ROUND', status: 'COMPLETED', team1: { id: 'u1' }, team2: { id: 'p2' }, games: [1, 2, 3, 4].map(n => ({ id: 'g' + n, status: 'COMPLETED', winnerId: 'p2' })) }];
   const game = fakeGame({ season: 'on', played: 82, left: 1, results: [true], playoffs });
-  const { d, logs } = deps(game);
-  await new ProfessionalService(d).runAndWait({ a1: true });
-  assert.equal(game.state.resets, 1);
-  assert.ok(logs.some(l => l.code === 'pf.playoffReset'));
+  const { d, logs, settings } = deps(game);
+  const svc = new ProfessionalService(d);
+  await svc.runAndWait({ a1: true });
+  assert.ok(!game.state.resets, 'no playoff reset');
+  assert.equal(game.state.matches.length, 0);
+  assert.equal(settings().professionalReport.rows[0].status, 'eliminated');
+  assert.ok(logs.some(l => l.code === 'pf.eliminated'));
+  // "Yes, reset": a new season, it plays again
+  await svc.resetProgress(['a1']);
+  await svc.runAndWait({ a1: true });
   assert.deepEqual(game.state.matches.map(m => m.p.scheduleId), ['s1']);
 });
 

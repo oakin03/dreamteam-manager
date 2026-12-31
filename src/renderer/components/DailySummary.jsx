@@ -41,11 +41,11 @@ const fill = (s, v) => String(s).replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
 // sections of tiles: [label key, stat key | [stat keys] (shown "a / b"), money?]
 const SECTIONS = [
   ['matches', [['quickPlay', 'quickPlay'], ['pvp', 'pvp'], ['tower', ['towerWins', 'towerLosses']], ['goUp', 'goUp'], ['boss', ['bossPlayed', 'bossWon']], ['ascent', ['ascentPlayed', 'ascentWon']], ['pro', ['proPlayed', 'proWon']], ['secret', ['secretPlayed', 'secretWon']], ['tournamentRegistered', 'tournamentRegistered'], ['tournament', ['tournamentWon', 'tournamentLost']], ['rotationMatches', 'rotationMatches'], ['rotationSubs', 'rotationSubs']]],
-  ['market', [['sales', 'sales', true], ['listed', 'listed'], ['relisted', 'relisted'], ['removed', 'removed'], ['fired', 'fired'], ['marketScans', 'marketScans'], ['hallScans', 'hallScans']]], // @strip(match)
+  ['market', [['sales', 'sales', true], ['listed', 'listed'], ['relisted', 'relisted'], ['removed', 'removed'], ['fired', 'fired'], ['marketScans', 'marketScans'], ['hallScans', 'hallScans']]],
   ['trade', [['bought', 'bought', true], ['hunterBought', 'hunterBought', true], ['atSigned', 'atSigned'], ['atConverted', 'atConverted'], ['boughtConverted', 'boughtConverted'], ['atTrades', 'atTrades'], ['tkRounds', 'tkRounds'], ['apkTransfers', 'apkTransfers', true], ['friendsAdded', 'friendsAdded']]], // @strip(match)
-  ['draft', [['draftRooms', 'draftRooms'], ['draftPicks', 'draftPicks'], ['autoDraftPools', 'autoDraftPools'], ['draftCarded', 'draftCarded'], ['draftToMain', 'draftToMain']]], // @strip(match)
-  ['cards', [['synth', ['synthOk', 'synthFail']], ['big3', 'big3'], ['skillShuffles', 'skillShuffles'], ['skillsLearned', 'skillsLearned'], ['cardsOpened', 'cardsOpened']]], // @strip(match)
-  //@only(match) ['cards', [['synth', ['synthOk', 'synthFail']]]],
+  //@only(match) ['trade', [['bought', 'bought', true], ['hunterBought', 'hunterBought', true], ['boughtConverted', 'boughtConverted']]],
+  ['draft', [['draftRooms', 'draftRooms'], ['draftPicks', 'draftPicks'], ['autoDraftPools', 'autoDraftPools'], ['draftCarded', 'draftCarded'], ['draftToMain', 'draftToMain']]],
+  ['cards', [['synth', ['synthOk', 'synthFail']], ['big3', 'big3'], ['skillShuffles', 'skillShuffles'], ['skillsLearned', 'skillsLearned'], ['cardsOpened', 'cardsOpened']]],
   ['equipment', [['eqCrafted', 'eqCrafted'], ['eqEnhance', ['eqEnhanced', 'eqEnhanceFailed']], ['eqConverted', 'eqConverted'], ['eqDismantled', 'eqDismantled'], ['eqSets', 'eqSets']]], // @strip(match)
   ['daily', [['quiz', 'quiz'], ['dailyReward', 'dailyReward'], ['dailyRewardDone', 'dailyRewardDone'], ['dailySlot', 'dailySlot'], ['signIn', 'signIn'], ['friendly', 'friendly'], ['groupMatch', 'groupMatch'], ['taskRewards', 'taskRewards'], ['passRewards', 'passRewards'], ['donated', 'donated', 'amount'], ['stadiumLevels', 'stadiumLevels']]], // @strip(match)
   //@only(match) ['daily', [['quiz', 'quiz'], ['dailyReward', 'dailyReward'], ['dailyRewardDone', 'dailyRewardDone'], ['dailySlot', 'dailySlot'], ['signIn', 'signIn'], ['friendly', 'friendly'], ['groupMatch', 'groupMatch'], ['taskRewards', 'taskRewards'], ['donated', 'donated', 'amount'], ['stadiumLevels', 'stadiumLevels']]],
@@ -53,7 +53,7 @@ const SECTIONS = [
   //@only(match) ['accounts', [['accountsCreated', 'accountsCreated'], ['injuries', ['injuries', 'injuriesCleared']], ['chatSent', 'chatSent'], ['gameOutages', 'gameOutages']]]
 ];
 const COLS = [['quickPlay', 'colQp'], ['pvp', 'colPvp'], ['towerWins', 'colTower'], ['goUp', 'colGoUp'], ['draftPicks', 'colDraft'], ['listed', 'colListed'], ['bought', 'colBought'], ['sales', 'colSales'], ['quiz', 'colQuiz'], ['dailyReward', 'colReward']]; // @strip(match)
-//@only(match) const COLS = [['quickPlay', 'colQp'], ['pvp', 'colPvp'], ['towerWins', 'colTower'], ['goUp', 'colGoUp'], ['quiz', 'colQuiz'], ['dailyReward', 'colReward']];
+//@only(match) const COLS = [['quickPlay', 'colQp'], ['pvp', 'colPvp'], ['towerWins', 'colTower'], ['goUp', 'colGoUp'], ['draftPicks', 'colDraft'], ['listed', 'colListed'], ['bought', 'colBought'], ['sales', 'colSales'], ['quiz', 'colQuiz'], ['dailyReward', 'colReward']];
 
 function money(st) {
   const s = st?.sums || {};

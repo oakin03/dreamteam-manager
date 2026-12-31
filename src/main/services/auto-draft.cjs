@@ -109,14 +109,16 @@ class AutoDraftService {
       dummyCheapCards: saved.dummyCheapCards !== false,
       cheapAsCard: Boolean(saved.cheapAsCard),
       cheapPrice: Number(saved.cheapPrice) > 0 ? Number(saved.cheapPrice) : 70,
-      stokOnly: Boolean(saved.stokOnly)
+      stokOnly: Boolean(saved.stokOnly),
+      // user 2026-12-31: every chosen account drafts once (one attempt) and is left alone after
+      oneEach: Boolean(saved.oneEach)
     };
   }
   saveConfig(patch = {}) {
     const s = this.store.getSettings();
     const cur = this.config();
     const next = { ...cur, ...patch };
-    this.store.saveSettings({ ...s, autoDraft: { accountIds: next.accountIds, priority: next.priority, fallback: next.fallback, sideOnly: next.sideOnly, cheapAsCard: Boolean(next.cheapAsCard), cheapPrice: Number(next.cheapPrice) > 0 ? Math.round(Number(next.cheapPrice)) : 70, stokOnly: Boolean(next.stokOnly), dummyMode: next.dummyMode === 'normal' ? 'normal' : 'own', dummyMinPrice: Number(next.dummyMinPrice) > 0 ? Math.round(Number(next.dummyMinPrice)) : 2200, dummyListPrice: Number(next.dummyListPrice) > 0 ? Math.round(Number(next.dummyListPrice)) : 20, dummyListCurrency: next.dummyListCurrency === 'TIX' ? 'TIX' : 'APK', dummyCheapCards: next.dummyCheapCards !== false } });
+    this.store.saveSettings({ ...s, autoDraft: { accountIds: next.accountIds, priority: next.priority, fallback: next.fallback, sideOnly: next.sideOnly, cheapAsCard: Boolean(next.cheapAsCard), cheapPrice: Number(next.cheapPrice) > 0 ? Math.round(Number(next.cheapPrice)) : 70, stokOnly: Boolean(next.stokOnly), oneEach: Boolean(next.oneEach), dummyMode: next.dummyMode === 'normal' ? 'normal' : 'own', dummyMinPrice: Number(next.dummyMinPrice) > 0 ? Math.round(Number(next.dummyMinPrice)) : 2200, dummyListPrice: Number(next.dummyListPrice) > 0 ? Math.round(Number(next.dummyListPrice)) : 20, dummyListCurrency: next.dummyListCurrency === 'TIX' ? 'TIX' : 'APK', dummyCheapCards: next.dummyCheapCards !== false } });
     this.onChanged();
     return this.config();
   }
@@ -133,7 +135,7 @@ class AutoDraftService {
     const cfg = this.saveConfig(patch);
     const ids = cfg.accountIds.filter(id => this._accounts().some(a => a.id === id) && this._userId(id));
     if (!ids.length) throw new Error('Choose at least one account.');
-    this.run = { status: 'running', startedAt: new Date(this.now()).toISOString(), accountIds: ids, rooms: {}, accounts: Object.fromEntries(ids.map(id => [id, { state: 'waiting', slot: null, picks: [] }])), picked: 0, attemptsAt: 0 };
+    this.run = { status: 'running', startedAt: new Date(this.now()).toISOString(), accountIds: ids, rooms: {}, accounts: Object.fromEntries(ids.map(id => [id, { state: 'waiting', slot: null, picks: [] }])), picked: 0, attemptsAt: 0, oneEach: Boolean(cfg.oneEach) };
     this._requeueLeftovers();
     await this.draft.watch();
     this._log('info', 'ad.start', { count: ids.length }, `Auto Draft started · ${ids.length} account(s)`);
@@ -179,11 +181,13 @@ class AutoDraftService {
     await this._openRooms();
     this._processPending();
     // done: nobody has attempts left and none of ours is still in a room
-    const left = run.accountIds.filter(id => (this.draft.attempts[id]?.draftAttempts ?? 1) > 0);
+    const left = run.accountIds.filter(id => (this.draft.attempts[id]?.draftAttempts ?? 1) > 0 && !this._usedOne(id));
     if (!left.length && !run.accountIds.some(id => this.draft.joined.has(id))) this.stop('done');
   }
 
   _attempts(id) { return this.draft.attempts[id]?.draftAttempts ?? 0; }
+  // "one attempt each": an account that joined a room (it stays there until the draft ends) is done
+  _usedOne(id) { return Boolean(this.run?.oneEach && this.run.accounts?.[id]?.used); }
   _inSlot(id) {
     if (this.draft.joined.has(id)) return true;
     const uid = this._userId(id);
@@ -217,7 +221,7 @@ class AutoDraftService {
     if (n <= 0) return out;
     const hi = id => (this._level(id) || 0) >= 30;
     const cands = this.run.accountIds
-      .filter(id => !not.includes(id) && (dummy == null || this._ownDummy(id) === dummy) && !this.reserved.has(id) && this._attempts(id) > 0 && !this._inSlot(id) && !this.isBusy(id) && this._fits(id, slot) && (lv30 !== 'only' || hi(id)))
+      .filter(id => !not.includes(id) && (dummy == null || this._ownDummy(id) === dummy) && !this.reserved.has(id) && this._attempts(id) > 0 && !this._usedOne(id) && !this._inSlot(id) && !this.isBusy(id) && this._fits(id, slot) && (lv30 !== 'only' || hi(id)))
       .sort((a, b) => (lv30 === 'first' ? hi(b) - hi(a) : hi(a) - hi(b)));
     // roster checks a few at a time (each is one short anonymous read)
     for (let i = 0; i < cands.length && out.length < n; i += ROSTER_CHECKS) {
@@ -267,6 +271,7 @@ class AutoDraftService {
         await this.draft.join(id, room.slot);
         room.ours.push(id);
         this.run.accounts[id].state = 'inRoom';
+        this.run.accounts[id].used = (this.run.accounts[id].used || 0) + 1;
         if (first && i === 0) this._log('info', 'ad.joined', { slot: room.slot }, `Joined draft room ${room.slot} first · looking at the players`, id);
       } catch (error) {
         this.run.accounts[id].state = 'waiting';
@@ -465,7 +470,7 @@ class AutoDraftService {
   async _roomEnded(room, { quiet = false } = {}) {
     room.ended = true;
     for (const id of room.ours) {
-      if (this.run.accounts[id]) { this.run.accounts[id].state = 'waiting'; this.run.accounts[id].slot = null; }
+      if (this.run.accounts[id]) { this.run.accounts[id].state = this._usedOne(id) ? 'oneDone' : 'waiting'; this.run.accounts[id].slot = null; }
       const rows = (this.draft.snapshot().drafted?.[id] || []).filter(r => r.auto && r.slot === room.slot);
       // normally handed on right after the pick already; anything missed is queued now
       for (const kind of ['cards', 'spender', 'fire', 'list']) {

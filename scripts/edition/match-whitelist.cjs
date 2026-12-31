@@ -5,8 +5,9 @@
 // Pages: Ana Sayfa, Hesaplar, Auto Play, Günlük İşler, Kartlar, Çanta (only Anestezi, all of it),
 // Turnuva (+ Canlı, Seviye kontrolü, OTS), Scout Avcısı (+ Scout), Ekipman (+ Skills), Aktivite, Ayarlar,
 // Rehber (user 2026-12-11), Oyuncular (+ Kadrolar, Değer Tahmini; no Auto Buy buttons) and Sosyal
-// (+ Battle Pass) (user 2026-12-18). Left out: Auto Trade, Kart Fabrikası, Auto Buy, Ofis, TK/APK aktarımı,
-// Draft, the rest of Çanta, Pazar, Trading Hall and the owner's license panel.
+// (+ Battle Pass) (user 2026-12-18); Ofis, Draft, all of Çanta, Pazar (no "Hedefte karta çevir") and Trading
+// Hall (user 2026-12-31). Left out: Auto Trade, Kart Fabrikası, Auto Buy, TK/APK aktarımı, Müşteri and the
+// owner's license panel.
 // Checks (build-public.cjs match, also in --check mode, and tests/match-edition.test.cjs):
 //   - the require graph of main.cjs / preload.cjs and the import graph of main.jsx, both AFTER the
 //     match markers are applied, are exactly these lists (a new require stops the build until it is
@@ -27,7 +28,8 @@ const MAIN = [
   'src/main/edition.cjs',
   'src/main/license-gate.cjs',
   'src/main/license-config.cjs',
-  ...['account-profile-service', 'account-records', 'activate-service', 'activity', 'ascent-days', 'autoplay-stop', 'batch-summary',
+  ...['account-profile-service', 'account-records', 'activate-service', 'activity', 'alliance-service', 'guild-tasks', 'auto-draft', 'bag-service', 'big3-auto',
+    'draft-service', 'labor-service', 'listing-move', 'shop-service', 'trading-hall-service', 'ascent-days', 'autoplay-stop', 'batch-summary',
     'browser-service', 'cards-service', 'chat-service', 'cheer-service', 'credentials', 'daily-batch', 'daily-reward-service',
     'daily-routine-service', 'daily-slot-service', 'daily-summary', 'data-cleanup', 'friend-network', 'game-events', 'game-health',
     'game-sessions', 'game-socket', 'customer-guard', 'goup-service', 'http-login', 'injury-guard', 'injury-service', 'inventory-read', 'license', 'market-pages', 'market-service', 'match-control', 'rotation-plan',
@@ -53,8 +55,11 @@ const RENDERER = [
   'src/renderer/i18n/fil.json',
   'src/renderer/legacy-messages.mjs',
   'src/renderer/state-patch.mjs',
+  'src/renderer/trading-sort.mjs',
   'src/shared/features.json',
-  ...['AccountAvatar.jsx', 'AccountGroups.jsx', 'AccountRoles.jsx', 'AccountsOpen.jsx', 'ActivateTab.jsx', 'AutoPlayStopBar.jsx', 'AutoPlayPkTab.jsx',
+  ...['AllianceTab.jsx', 'BagLabor.jsx', 'BagPage.jsx', 'BagShop.jsx', 'Big3AutoTab.jsx', 'DraftPage.jsx', 'ListingMove.jsx', 'MarketCountTab.jsx',
+    'MultiPick.jsx', 'OfficePage.jsx',
+    'AccountAvatar.jsx', 'AccountGroups.jsx', 'AccountRoles.jsx', 'AccountsOpen.jsx', 'ActivateTab.jsx', 'AutoPlayStopBar.jsx', 'AutoPlayPkTab.jsx',
     'BagInjury.jsx', 'BattlePassTab.jsx', 'CardsPage.jsx', 'PlayersPage.jsx', 'RostersTab.jsx', 'SocialPage.jsx', 'ValuePredictPage.jsx', 'CardsBook.jsx', 'NetRoutes.jsx', 'DailyPage.jsx', 'DailySummary.jsx', 'GuidePage.jsx', 'HomePage.jsx', 'InjuryMark.jsx', 'PvpPage.jsx',
     'PvpPanel.jsx', 'RatingBadge.jsx', 'ResetProgress.jsx', 'RotationPanel.jsx', 'SettingsExtras.jsx', 'SignupPanel.jsx', 'SortTable.jsx', 'useWindowRows.jsx',
     'SynthesisTab.jsx', 'OtsTab.jsx', 'BuyParts.jsx', 'EndTime.jsx', 'EquipmentBulk.jsx', 'EquipmentPage.jsx', 'HunterPage.jsx', 'PricingTab.jsx', 'SkillsTab.jsx', 'TournamentLevelTab.jsx', 'TournamentLiveTab.jsx', 'TowerPage.jsx', 'guide-en.js', 'guide-tr.js', 'roleColors.js', 'ui.jsx', 'useDismiss.js'].map(C)
@@ -67,38 +72,23 @@ const STRIPPED = f => /\.(cjs|js|jsx|mjs)$/.test(f);
 // None of these may be in the stripped staged source (main + renderer + task) of this edition.
 const FORBIDDEN = [
   // left-out services (as required: services/<name>) and their classes (as made: new <Class>( )
-  ...['alliance-service', 'apk-transfer-service', 'auto-draft', 'auto-trade-engine', 'bag-service', 'big3-auto',
-    'card-factory-service', 'draft-service', 'labor-service', 'license-admin', 'mcp-sync',
-    'shop-service', 'split-roles', 'tk-transfer-service',
-    'trading-hall-service', 'watch-alerts'].map(n => `services/${n}`),
-  ...['AllianceService', 'ApkTransferService', 'AutoDraftService', 'AutoTradeEngine', 'BagService', 'Big3Auto', 'CardFactoryService',
-    'CardFactoryMulti', 'DraftService', 'LaborService', 'ShopService',
-    'TkTransferService', 'TradingHallService'].map(n => `new ${n}(`),
+  ...['apk-transfer-service', 'auto-trade-engine', 'card-factory-service', 'license-admin', 'mcp-sync',
+    'split-roles', 'tk-transfer-service', 'watch-alerts'].map(n => `services/${n}`),
+  ...['ApkTransferService', 'AutoTradeEngine', 'CardFactoryService', 'CardFactoryMulti', 'TkTransferService'].map(n => `new ${n}(`),
   // left-out pages / tabs
-  ...['AllianceTab', 'ApkTransferTab', 'AutoBuyPage', 'AutoTradePage', 'BagLabor', 'BagPage', 'BagShop', 'Big3AutoTab',
-    'CardFactoryPage', 'DraftPage', 'MultiPick', 'OfficePage', 'TkTransferPage', 'TradeAccountModal'],
-  // their IPC channels (as the source writes them) and the renderer API objects. (alliance:, big3: and
-  // market: are left out of this list: the game's own socket events use them too, e.g. the daily
-  // donation, Big 3 Magic Team and the injured player's sale)
-  ...['auto-trade', 'apk', 'tk', 'office', 'draft', 'auto-draft',
-    'labor', 'bag', 'shop', 'market', 'card-factory', 'trade'].map(p => `ipcMain.handle('${p}:`),
-  ...['auto-trade', 'apk', 'tk', 'office', 'draft', 'auto-draft',
-    'labor', 'bag', 'shop', 'market', 'card-factory', 'trade'].map(p => `ipcRenderer.invoke('${p}:`),
+  ...['ApkTransferTab', 'AutoBuyPage', 'AutoTradePage', 'CardFactoryPage', 'TkTransferPage'],
+  // their IPC channels (as the source writes them) and the renderer API objects
+  ...['auto-trade', 'apk', 'tk', 'card-factory'].map(p => `ipcMain.handle('${p}:`),
+  ...['auto-trade', 'apk', 'tk', 'card-factory'].map(p => `ipcRenderer.invoke('${p}:`),
   'onAutoTradeHotkey',
-  ...['autoTrade', 'cardFactory', 'tkTransfer', 'apkTransfer', 'market', 'trade',
-    'office', 'alliance', 'big3', 'draft', 'autoDraft', 'bag', 'shop', 'labor']
-    .map(n => `api.${n}.`),
-  // the scheduled jobs of left-out systems (the market jobs)
-  "'market-claim'", "'market-relist'",
+  ...['autoTrade', 'cardFactory', 'tkTransfer', 'apkTransfer'].map(n => `api.${n}.`),
   // the owner license panel and its token
   'licenseAdmin', 'LicenseAdmin', 'LicensePanel', 'ADMIN_TOKEN', 'license-admin-secret'
 ];
 // None of these may be in the built page (dist/assets/*.js): left-out pages' IPC channels.
 // (channel names as the minified bundle writes a string: "market:…")
 const FORBIDDEN_BUNDLE = [
-  ...['auto-trade:', 'card-factory:', 'tk:', 'apk:', 'market:', 'draft:', 'auto-draft:',
-    'office:', 'alliance:', 'big3:', 'bag:', 'labor:',
-    'trade:', 'market-claim', 'market-relist'].map(c => `"${c}`),
+  ...['auto-trade:', 'card-factory:', 'tk:', 'apk:'].map(c => `"${c}`),
   'licenseAdmin', 'LicensePanel'
 ];
 

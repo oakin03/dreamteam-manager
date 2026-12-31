@@ -200,3 +200,17 @@ test('auto draft / Dummy: with "take the cheapest" off a Dummy takes nothing whe
   s.saveConfig({ dummyCheapCards: true });
   assert.equal(s._choose({ ours: ['d1'] }, 'd1', { players: [pl('x', 900), pl('c1', 50)], picked: [] }).kind, 'cards');
 });
+
+test('auto draft: "use one attempt each" — an account that joined one draft never joins again', async () => {
+  const { s, joins } = liveService({ a: 25, b: 26 }, { slots: [
+    { slotNumber: 3, users: [], hasStarted: false, cooldownRemaining: 0 },
+    { slotNumber: 5, users: [], hasStarted: false, cooldownRemaining: 0 }
+  ] });
+  s.run.oneEach = true;
+  s.run.accounts.a.used = 1;
+  await s._openRooms();
+  await settle(50);
+  assert.deepEqual(joins.map(j => j[1]), ['b'], 'only the account that has not drafted yet joins');
+  s.run.oneEach = false;
+  assert.equal(s._usedOne('a'), false, 'without the option the account keeps drafting');
+});

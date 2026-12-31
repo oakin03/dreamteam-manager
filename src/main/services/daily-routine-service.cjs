@@ -240,7 +240,8 @@ class DailyRoutineService {
   // ("12 succeeded, 3 failed · Reason: …") through this.batch (user 2026-12-03).
   _log(account, level, code, params, message) {
     if (code === 'dr.done') this.batch.ok(account.name);
-    else if (/^dr\.\w+Failed$/.test(code) || code === 'dr.failed') this.batch.fail(account.name, params?.error);
+    // a party that could not be joined is not the account failing: it tries the next one
+    else if ((/^dr\.\w+Failed$/.test(code) && code !== 'dr.gmJoinFailed') || code === 'dr.failed') this.batch.fail(account.name, params?.error);
     else if (code === 'dr.partial') this.batch.fail(account.name, params?.failed);
     // errors are never "counted-only" in the Activity service: count them here, the summary names them
     if (level === 'error') { this.activity.tally?.(code, account.name, params); return; }
@@ -981,7 +982,9 @@ class DailyRoutineService {
             // over the salary cap: every party (and our own) says the same, stop here
             if (CAP_RE.test(reasonOf(r))) throw new Error(reasonOf(r));
             // filled / closed by someone else a moment before: expected with many accounts (2026-11-24: 111)
-            if (/is full|no longer open|not found|not open/i.test(reasonOf(r))) continue;
+            // or started searching meanwhile ("That party is already searching or in a match": ~10k a
+            // day, counted as 490 failed accounts in the 12-31 summary although the accounts went on)
+            if (/is full|no longer open|not found|not open|already searching|in a match/i.test(reasonOf(r))) continue;
             this._log(account, 'warning', 'dr.gmJoinFailed', { leader: p.leaderName || '?', error: reasonOf(r) }, `Could not join the party of ${p.leaderName || '?'}: ${reasonOf(r)}`);
           }
           if (!party) {

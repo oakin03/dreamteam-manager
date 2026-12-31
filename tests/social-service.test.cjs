@@ -32,9 +32,11 @@ function fakeGame() {
     const local = (...a) => EventEmitter.prototype.emit.apply(s, a);
     const cookie = options.extraHeaders?.Cookie || null;
     state.cookies.push(cookie);
+    let registered = false;
     s.emit = (event, p) => {
       setImmediate(() => {
         if (cookie) state.writes.push({ event, p });
+        if (event === 'register') { registered = Boolean(cookie); local('registrationSuccess', { success: true }); }
         if (event === 'getFriendsList') local('friendsListUpdate', { friends: state.friends });
         if (event === 'getFriendRequests') local('friendRequestsUpdate', { requests: state.requests });
         if (event === 'getUnreadMessageCounts') local('unreadMessageCounts', { success: true, totalUnread: state.unread.reduce((a, u) => a + u.unreadCount, 0), unreadCounts: state.unread });
@@ -49,6 +51,8 @@ function fakeGame() {
       if (event === 'getUserMails') cb(null, { success: true, mails: state.mails });
       // the game's friends panel since 2026-11-05: everything in one answer
       else if (event === 'getFriendsBootstrap') cb(null, { success: true, friends: state.friends, requests: state.requests, sent: [{ id: 'fs9', friend: { id: 'x', teamName: 'Waiting' } }], blocked: [{ blocked: { id: 'b1', teamName: 'Spammer' } }] });
+      // since 2026-12-28 the game gives mail rewards only on a registered socket
+      else if (event === 'claimMailItems' && !registered) cb(null, { success: false, message: 'Not authorized' });
       else if (event === 'claimMailItems') { const m = state.mails.find(x => x.id === p.mailId); if (m) m.isClaimed = true; cb(null, { success: !!m, message: 'ok' }); }
       else cb(null, { success: false });
     }) });

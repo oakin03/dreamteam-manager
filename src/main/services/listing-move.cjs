@@ -436,7 +436,9 @@ class ListingMove {
 
   async _putBack(src, it, why) {
     // not cut short by Stop: a player taken off the market goes back on it
-    const back = await this._waitOut(() => src.sell(it.playerId, it.price, it.currency).catch(e => ({ success: false, message: e.message })), null);
+    // (12-31: Stop aborted the relist too, "Aborted (it is in the roster)", twice; the sell call
+    // carried the run's signal)
+    const back = await this._waitOut(() => src.sell(it.playerId, it.price, it.currency, { signal: null }).catch(e => ({ success: false, message: e.message })), null);
     this._item(it, { status: back?.success ? 'restored' : 'failed', error: back?.success ? `${why} · listed again on ${it.source}` : `${why} · and it could not be listed again on ${it.source}: ${back?.message || 'refused'} (it is in the roster)` });
   }
 
