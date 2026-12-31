@@ -2492,6 +2492,7 @@ function registerIpc() {
   ipcMain.handle('equipment:exclusive-craft', async (_event, opts) => equipment.batchExclusiveCraft(opts || {}));
   ipcMain.handle('equipment:convert-batch', async (_event, opts) => equipment.batchConvert(opts || {}));
   ipcMain.handle('equipment:refine-batch', async (_event, opts) => equipment.batchRefine(opts || {}));
+  ipcMain.handle('equipment:enchant-batch', async (_event, opts) => equipment.batchEnchant(opts || {}));
   ipcMain.handle('equipment:dismantle', async (_event, opts) => equipment.batchDismantle(opts || {}));
   ipcMain.handle('equipment:many', async (_event, opts) => equipment.strengthenMany(opts || {}));
   ipcMain.handle('equipment:equip', async (_event, { playerId, inventoryId }) => equipment.equip(playerId, inventoryId));

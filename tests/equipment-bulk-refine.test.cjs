@@ -66,3 +66,23 @@ test('Exclusive choices: never random; a player with own Exclusive pieces missin
   assert.equal(r[0].units[1].auto, null); // the user chooses (not the best player by himself)
   assert.deepEqual(r[0].candidates.map(c => c.playerId).sort(), ['bron', 'melo']);
 });
+
+// Bulk enchant (user 2026-12-31): the refine order, enchantable rarities only; an account stops when its scrolls run out
+test('bulk enchant: refine order with Epic / Legendary / Mythic only; stops on the first piece out of scrolls', async () => {
+  const { enchantBatchOrder, EquipmentService } = require('../src/main/services/equipment-service.cjs');
+  const raw = {
+    players: [{ playerId: 'p1', jerseyInventoryId: 'L-worn' }],
+    inventory: [piece('E1', 'EPIC'), piece('L-bag', 'LEGENDARY'), piece('L-worn', 'LEGENDARY'), piece('X', 'LEGENDARY', 0, { exclusivePlayerId: 'p9' }), piece('M', 'MYTHIC'), piece('R', 'RARE')]
+  };
+  assert.deepEqual(enchantBatchOrder(raw, 'EPIC', { worn: false }).map(g => g.id), ['M', 'X', 'L-worn', 'L-bag', 'E1']);
+  assert.deepEqual(enchantBatchOrder(raw, 'EPIC', { worn: true }).map(g => g.id), ['L-worn']);
+  const eq = Object.create(EquipmentService.prototype);
+  eq.raw = raw;
+  const seen = [];
+  const outcome = { M: ['already', 30, 0], X: ['ok', 25, 4], 'L-worn': ['noScroll', 12, 2] };
+  eq._enchantTo = async (id, goal, maxTries, signal, row) => { seen.push([id, goal, maxTries]); const [r, pct, tries] = outcome[id]; row.result = r; row.tries = tries; return pct; };
+  const res = await eq._enchantTier('EPIC', 20, 7, false, new AbortController().signal);
+  assert.deepEqual(seen.map(s => s[0]), ['M', 'X', 'L-worn'], 'stops after scrolls run out');
+  assert.equal(seen[0][2], 7);
+  assert.deepEqual(res, { pieces: 5, reached: 2, already: 1, scrolls: 6, scrollOut: true });
+});

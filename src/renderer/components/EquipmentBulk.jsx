@@ -49,6 +49,9 @@ const TEXT = {
     cvMax: 'En fazla', cvAll: 'Hepsi', cvRun: 'Dönüştür ({n} hesap)', cvAsk: 'Seçili {n} hesapta Fabric\'ler Refine Stone\'a dönüştürülecek ({w}). Devam edilsin mi?', cvRow: '{s} taş', cvNone: 'dönüştürülecek yok',
     rfTitle: 'Toplu refine', rfHint: 'Seçili hesapların hepsinde aynı anda, seçtiğin kalitede ve üstündeki ekipmanlar hedef refine seviyesine kadar refine edilir. Sıra: önce Mythic, bitince ya da yoksa Exclusive, sonra Legendary; Epic seçilirse en sona Epic. Her grupta önce oyunculara takılı olanlar, sonra refine seviyesi yüksek olanlar. Ore bitince o hesap durur.',
     rfMin: 'En düşük kalite', rfTarget: 'Hedef refine', rfWorn: 'Sadece oyunculara takılı olanlar', rfRun: 'Refine ({n} hesap)', rfAsk: 'Seçili {n} hesapta {r} ve üstü ekipmanlar ({w}) refine {p} seviyesine çıkarılacak (Ore harcanır, yüksek seviyelerde başarısız deneme seviyeyi düşürebilir). Devam edilsin mi?', rfWhichWorn: 'takılı olanlar', rfWhichAll: 'çanta dahil hepsi',
+    enTitle: 'Toplu enchant', enHint: 'Seçili hesapların hepsinde aynı anda, seçtiğin kalitede ve üstündeki Epic / Legendary / Mythic ekipmanlar enchant yüzdesi hedefe ulaşana kadar enchant edilir (her deneme 1 Scroll of Enhancement harcar, değerler rastgele değişir). Sıra refine ile aynı: önce Mythic, sonra Exclusive, Legendary, Epic; her grupta önce oyunculara takılı olanlar. Bir parçaya en fazla belirlediğin kadar scroll harcanır; scroll bitince o hesap durur.',
+    enTarget: 'Hedef %', enTries: 'Parça başına en fazla scroll', enRun: 'Enchant ({n} hesap)', enAsk: 'Seçili {n} hesapta {r} ve üstü ekipmanlar ({w}) %{p} enchant olana kadar enchant edilecek (parça başına en fazla {s} scroll; değerler rastgele değişir, düşebilir de). Devam edilsin mi?',
+    enRow: '{a}/{p} parça %{t} · {s} scroll', enScroll: 'scroll bitti', enGroups: { MYTHIC: 'Mythic', EXCLUSIVE: 'Exclusive', LEGENDARY: 'Legendary', EPIC: 'Epic' },
     rfRow: '{a}/{p} parça refine {t}', rfOre: 'Ore bitti', rfGroups: { MYTHIC: 'Mythic', EXCLUSIVE: 'Exclusive', LEGENDARY: 'Legendary', EPIC: 'Epic' },
     disTitle: 'Toplu dismantle', disHint: 'Seçili hesapların hepsinde aynı anda, çantadaki (takılı olmayan) ekipmanlardan İKİ sınırın da altında kalanlar parçalanır. Örnek: +7 ve Epic seçilirse en fazla +6 ve en fazla Rare olanlar gider; +8 Rare ya da +5 Epic kalır. Takılı ekipmana dokunulmaz.',
     disPlus: '+ sınırı (bu ve üstü kalır)', disRarity: 'Nadirlik sınırı (bu ve üstü kalır)', disWhat: 'Parçalanacak: en fazla +{p} ve en fazla {r}', disRun: 'Dismantle ({n} hesap)', disAsk: 'Seçili {n} hesapta en fazla +{p} ve en fazla {r} olan, takılı olmayan bütün ekipmanlar parçalanacak. Bu işlem geri alınamaz. Emin misin?', disYes: 'Evet, parçala',
@@ -85,6 +88,9 @@ const TEXT = {
     cvMax: 'Max', cvAll: 'All', cvRun: 'Convert ({n} accounts)', cvAsk: 'On the {n} chosen account(s) Fabric will be converted to Refine Stone ({w}). Go on?', cvRow: '{s} stone(s)', cvNone: 'nothing to convert',
     rfTitle: 'Bulk refine', rfHint: 'On every chosen account at the same time, the gear at the chosen quality or better is refined up to the target refine level. Order: Mythic first, then (when done or none) Exclusive, then Legendary; with Epic chosen, Epic comes last. In each group the pieces players wear go first, then the higher refine levels. An account stops when its Ore runs out.',
     rfMin: 'Lowest quality', rfTarget: 'Target refine', rfWorn: 'Only pieces players wear', rfRun: 'Refine ({n} accounts)', rfAsk: 'On the {n} chosen account(s) the {r}-and-up gear ({w}) will be refined to level {p} (Ore is used; at high levels a failed try can lower the level). Go on?', rfWhichWorn: 'worn pieces', rfWhichAll: 'all, bag included',
+    enTitle: 'Bulk enchant', enHint: 'On every chosen account at the same time, the Epic / Legendary / Mythic gear at the chosen quality or better is enchanted until its enchant % reaches the target (every try uses 1 Scroll of Enhancement; the values change randomly). The order is the refine one: Mythic first, then Exclusive, Legendary, Epic; in each group the pieces players wear first. At most the chosen number of scrolls is used on a piece; an account stops when its scrolls run out.',
+    enTarget: 'Target %', enTries: 'Max scrolls per piece', enRun: 'Enchant ({n} accounts)', enAsk: 'On the {n} chosen account(s) the {r}-and-up gear ({w}) will be enchanted until it reaches {p}% (at most {s} scroll(s) a piece; the values change randomly and can drop too). Go on?',
+    enRow: '{a}/{p} piece(s) at {t}% · {s} scroll(s)', enScroll: 'out of scrolls', enGroups: { MYTHIC: 'Mythic', EXCLUSIVE: 'Exclusive', LEGENDARY: 'Legendary', EPIC: 'Epic' },
     rfRow: '{a}/{p} piece(s) at refine {t}', rfOre: 'out of Ore', rfGroups: { MYTHIC: 'Mythic', EXCLUSIVE: 'Exclusive', LEGENDARY: 'Legendary', EPIC: 'Epic' },
     disTitle: 'Bulk dismantle', disHint: 'On every chosen account at the same time, the bag pieces (not worn) below BOTH limits are dismantled. Example: with +7 and Epic, pieces up to +6 and up to Rare go; a +8 Rare or a +5 Epic stays. Worn gear is never touched.',
     disPlus: '+ limit (this and above stay)', disRarity: 'Rarity limit (this and above stay)', disWhat: 'Dismantled: up to +{p} and up to {r}', disRun: 'Dismantle ({n} account(s))', disAsk: 'On the {n} chosen account(s) every piece not worn, up to +{p} and up to {r}, will be dismantled. This cannot be undone. Are you sure?', disYes: 'Yes, dismantle',
@@ -414,6 +420,38 @@ export function RefineBatch({ state, t, toast, accountId, batch, busy }) {
     </div>
     {ask && <div className="panel eq-confirm"><span>{fill(x.rfAsk, { n: ids.length, r: x.rfGroups[rarity], p, w: worn ? x.rfWhichWorn : x.rfWhichAll })}</span><button className="btn ghost" onClick={() => setAsk(false)}>{x.cancel}</button><button className="btn primary" onClick={run}>{x.outYes}</button></div>}
     {mine && batch.results?.length > 0 && <div className="eq-batch-result"><b>{x.result}</b><div>{batch.results.map((r, i) => <span key={i} className={`eq-batch-row ${r.result === 'done' && !r.oreOut && r.reached === r.pieces ? 'ok' : r.result === 'error' ? 'bad' : ''}`}>{r.account}: {r.result === 'done' ? fill(x.rfRow, { a: r.reached || 0, p: r.pieces || 0, t: p }) : (x.outRes[r.result] || r.result)}{r.oreOut ? ` · ${x.rfOre}` : ''}{r.detail ? ` (${r.detail})` : ''}</span>)}</div></div>}
+  </div>;
+}
+
+// Bulk enchant (user 2026-12-31): the refine batch's twin on the Enchant tab.
+export function EnchantBatch({ state, t, toast, accountId, batch, busy }) {
+  const x = useX(t);
+  const accounts = state.accounts || [];
+  const [ids, setIds] = useState(() => (accountId ? [accountId] : []));
+  const [rarity, setRarity] = useState('LEGENDARY');
+  const [target, setTarget] = useState('20');
+  const [tries, setTries] = useState('10');
+  const [worn, setWorn] = useState(true);
+  const [ask, setAsk] = useState(false);
+  const running = Boolean(batch?.running);
+  const mine = batch?.mode === 'enchantBatch';
+  const p = Math.floor(Number(target)), s = Math.floor(Number(tries));
+  const ok = p >= 1 && p <= 100 && s >= 1 && s <= 1000;
+  const run = () => { setAsk(false); api.equipment.enchantBatch({ accountIds: ids, rarity, target: p, maxTries: s, worn }).catch(e => toast(e.message, 'error')); };
+  return <div className="panel eq-form">
+    <b>{x.enTitle}</b>
+    <p className="eq-hint">{x.enHint}</p>
+    <div className="eq-row">
+      <AccountPicker accounts={accounts} ids={ids} setIds={setIds} x={x} storeKey="eq-enchant-batch" disabled={running} />
+      <label><span>{x.rfMin}</span><select value={rarity} disabled={running} onChange={e => setRarity(e.target.value)}>{Object.entries(x.enGroups).map(([k, v]) => <option key={k} value={k}>{RARITY_EMOJI[k] || '⭐'} {v}</option>)}</select></label>
+      <label><span>{x.enTarget}</span><input type="number" min="1" max="100" value={target} disabled={running} onChange={e => setTarget(e.target.value)} /></label>
+      <label><span>{x.enTries}</span><input type="number" min="1" max="1000" value={tries} disabled={running} onChange={e => setTries(e.target.value)} /></label>
+      <label className="eq-check"><input type="checkbox" checked={worn} disabled={running} onChange={e => setWorn(e.target.checked)} />{x.rfWorn}</label>
+      {running ? <><span className="pill warn"><i />{fill(x.progress, { done: batch.done, total: batch.total, account: batch.account || '' })}</span><button className="btn danger-soft" onClick={() => api.equipment.batchStop()}>{x.stop}</button></>
+        : <button className="btn primary" disabled={busy || !ids.length || !ok} onClick={() => setAsk(true)}>{fill(x.enRun, { n: ids.length })}</button>}
+    </div>
+    {ask && <div className="panel eq-confirm"><span>{fill(x.enAsk, { n: ids.length, r: x.enGroups[rarity], p, s, w: worn ? x.rfWhichWorn : x.rfWhichAll })}</span><button className="btn ghost" onClick={() => setAsk(false)}>{x.cancel}</button><button className="btn primary" onClick={run}>{x.outYes}</button></div>}
+    {mine && batch.results?.length > 0 && <div className="eq-batch-result"><b>{x.result}</b><div>{batch.results.map((r, i) => <span key={i} className={`eq-batch-row ${r.result === 'done' && !r.scrollOut && r.reached === r.pieces ? 'ok' : r.result === 'error' ? 'bad' : ''}`}>{r.account}: {r.result === 'done' ? fill(x.enRow, { a: r.reached || 0, p: r.pieces || 0, t: p, s: r.scrolls || 0 }) : (x.outRes[r.result] || r.result)}{r.scrollOut ? ` · ${x.enScroll}` : ''}{r.detail ? ` (${r.detail})` : ''}</span>)}</div></div>}
   </div>;
 }
 

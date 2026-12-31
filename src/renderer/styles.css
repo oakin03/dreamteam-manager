@@ -1399,3 +1399,28 @@ tr.b3-broken td{background:color-mix(in srgb, var(--bg-fff0ee) 70%, transparent)
 .role-pick{display:inline-flex;gap:6px;align-items:center;margin-right:8px;flex-wrap:wrap}.role-pick select{height:30px;min-width:150px}.role-pick-bar{display:flex;align-items:center;padding:8px 12px;margin-bottom:10px}
 .cp-fields.cp-row{flex-direction:row;flex-wrap:wrap;align-items:flex-end;gap:12px;margin-bottom:10px}.cp-row label{flex:0 1 190px}.cp-row label:last-child{flex:1 1 240px}.cp-pull input[type=number]{height:34px;width:90px}.cp-pull select.cp-rating{min-width:110px}.tk-fields label.switchline{display:flex;align-items:center;gap:8px;align-self:center}.tk-fields input[type=checkbox]{width:auto;height:auto;padding:0}.role-pick-bar .role-pick{margin:0}.role-pick select,.pg-bar select{height:30px;border:1px solid var(--d-line);border-radius:8px;padding:0 8px;background:var(--d-surface);color:var(--d-ink);font-size:12px;font-weight:700}
 .cp-fields input:not([type=checkbox]),.cp-fields select,.cp-floor,.cp-list-head input{border:1px solid var(--d-line);border-radius:7px;background:var(--d-surface);color:var(--d-ink);padding:0 8px}.cp-fields input:not([type=checkbox]),.cp-fields select{height:32px}
+
+/* account pickers (user 2026-12-31): group chips look like the single account chips beside them, and the
+   role pick is one tidy segmented control (menu | Only this role | All but this role) */
+.grp-chip{height:30px;box-sizing:border-box;border-radius:8px;padding:0 10px;gap:6px;font-size:12px;font-weight:700;border:1px solid var(--bd-d0d5dd);background:var(--bg-ffffff);color:var(--fg-475467);vertical-align:middle;align-self:center}
+.grp-chip.on{border-color:var(--bd-273f82);background:var(--bg-eef2ff);color:var(--fg-273f82)}
+.grp-chip>button{color:inherit;font-weight:700;font-size:12px;height:100%}
+.grp-chip>button b{font-weight:700}
+.grp-chip small{font-weight:600}
+.grp-chip input{margin:0}
+.role-pick{display:inline-flex;flex-wrap:nowrap;align-items:stretch;gap:0;height:30px;box-sizing:border-box;margin:0 12px 0 0;padding:0;border:1px solid var(--bd-d0d5dd);border-radius:8px;overflow:hidden;background:var(--bg-ffffff);vertical-align:middle;align-self:center;position:relative}
+.role-pick::after{content:'';position:absolute;right:-8px;top:4px;bottom:4px;width:1px;background:var(--bd-d0d5dd)}
+.role-pick{overflow:visible}
+.role-pick select,.pg-bar .role-pick select{height:100%;min-width:140px;border:0;border-right:1px solid var(--bd-d0d5dd);border-radius:8px 0 0 8px;background:transparent;color:var(--fg-475467);font-size:12px;font-weight:700;padding:0 8px;margin:0}
+.role-pick .chip{height:100%;margin:0;border:0;border-radius:0;background:transparent;color:var(--fg-475467);font-size:12px;font-weight:700;padding:0 10px;box-shadow:none}
+.role-pick .chip+.chip{border-left:1px solid var(--bd-d0d5dd)}
+.role-pick .chip:last-child{border-radius:0 8px 8px 0}
+.role-pick .chip:hover:not(:disabled){background:var(--bg-eef2ff);color:var(--fg-273f82)}
+/* Auto Play on narrower screens (user 2026-12-31: the page ran off the side): the Günlük cell's pills
+   stack instead of standing side by side, the plan's "share day / night" line wraps instead of
+   running under the time box */
+.ap-page .daily-cell{flex-wrap:wrap;white-space:normal;gap:4px 8px;min-width:0}
+.ap-plan-resume{white-space:normal;flex-wrap:wrap}
+.ap-plan-resume input[type=time]{flex:none}
+@media(max-width:1500px){.ap-page .task-cell{min-width:150px}.ap-page th:has(.switchline){white-space:normal}.ap-page th .switchline{white-space:normal}.ap-page .ap-acc{flex-wrap:wrap;gap:4px 8px}}
+.ap-plan-resume{flex-wrap:nowrap;align-items:center}.ap-plan-resume>span{flex:0 1 auto;min-width:0}.ap-plan-resume>input[type=checkbox]{flex:none}

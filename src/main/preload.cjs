@@ -485,6 +485,7 @@ contextBridge.exposeInMainWorld('dreamteam', {
     exclusiveCraft: (opts) => ipcRenderer.invoke('equipment:exclusive-craft', opts),
     convertBatch: (opts) => ipcRenderer.invoke('equipment:convert-batch', opts),
     refineBatch: (opts) => ipcRenderer.invoke('equipment:refine-batch', opts),
+    enchantBatch: (opts) => ipcRenderer.invoke('equipment:enchant-batch', opts),
     many: (opts) => ipcRenderer.invoke('equipment:many', opts),
     equip: (playerId, inventoryId) => ipcRenderer.invoke('equipment:equip', { playerId, inventoryId }),
     unequip: (playerId, slot) => ipcRenderer.invoke('equipment:unequip', { playerId, slot }),

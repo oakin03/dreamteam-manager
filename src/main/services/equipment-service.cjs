@@ -813,7 +813,7 @@ EquipmentService.prototype._refineTo = async function _refineTo(id, goal, signal
   return g.refine;
 };
 
-EquipmentService.prototype._enchantTo = async function _enchantTo(id, goal, maxTries, signal, row) {
+EquipmentService.prototype._enchantTo = async function _enchantTo(id, goal, maxTries, signal, row, { quiet = false } = {}) {
   let g = this._gear(id);
   if (!['EPIC', 'LEGENDARY', 'MYTHIC'].includes(g.rarity)) { row.result = 'notEnchantable'; return g.enchantPct; }
   if (g.enchantPct >= goal) { row.result = 'already'; return g.enchantPct; }
@@ -833,7 +833,7 @@ EquipmentService.prototype._enchantTo = async function _enchantTo(id, goal, maxT
   if (row.result === 'ok' && g.enchantPct < goal) row.result = 'notReached';
   await this._loadInventory(signal);
   g = this._gear(id);
-  this._log(g.enchantPct >= goal ? 'success' : 'warning', 'eq.enchantDone', { name: g.name, pct: g.enchantPct, tries }, `${g.name} enchant ${g.enchantPct}% · ${tries} scroll(s)`);
+  if (!quiet) this._log(g.enchantPct >= goal ? 'success' : 'warning', 'eq.enchantDone', { name: g.name, pct: g.enchantPct, tries }, `${g.name} enchant ${g.enchantPct}% · ${tries} scroll(s)`);
   return g.enchantPct;
 };
 
@@ -1391,6 +1391,28 @@ EquipmentService.prototype._refineTier = async function _refineTier(min, goal, w
   return res;
 };
 
+// Bulk enchant (user 2026-12-31, like bulk refine): Epic / Legendary / Mythic pieces at the chosen
+// quality or better, in the refine order (Mythic → Exclusive → Legendary → Epic, worn first), are
+// enchanted until their % reaches the target or `maxTries` scrolls are used on a piece. An account
+// stops when its scrolls run out.
+const ENCHANTABLE = ['EPIC', 'LEGENDARY', 'MYTHIC'];
+function enchantBatchOrder(raw, min, opts) { return refineBatchOrder(raw, min, opts).filter(g => ENCHANTABLE.includes(String(g.rarity).toUpperCase())); }
+EquipmentService.prototype._enchantTier = async function _enchantTier(min, goal, maxTries, worn, signal) {
+  if (!this.raw) await this._loadInventory(signal);
+  const order = enchantBatchOrder(this.raw, min, { worn });
+  const res = { pieces: order.length, reached: 0, already: 0, scrolls: 0, scrollOut: false };
+  for (const g of order) {
+    if (signal.aborted) throw abortError();
+    const row = { result: 'ok' };
+    const pct = await this._enchantTo(g.id, goal, maxTries, signal, row, { quiet: true });
+    res.scrolls += row.tries || 0;
+    if (pct >= goal) res.reached++;
+    if (row.result === 'already') res.already++;
+    if (row.result === 'noScroll') { res.scrollOut = true; break; }
+  }
+  return res;
+};
+
 // Bulk convert (user 2026-12-28): Fabric → Refine Stone (5:1) per rarity, up to the chosen number
 // of conversions ('all' = every full 5 the bag has), 100 a write as the game allows.
 // `limits` = { RARITY: n | 'all' }; 0 / missing = that rarity is left alone.
@@ -1586,6 +1608,26 @@ EquipmentService.prototype.batchRefine = async function batchRefine({ accountIds
   return results;
 };
 
+EquipmentService.prototype.batchEnchant = async function batchEnchant({ accountIds = [], rarity, target, maxTries = 10, worn = true } = {}) {
+  const min = String(rarity || '').toUpperCase();
+  if (!REFINE_GROUPS.includes(min)) throw new Error('Choose the quality.');
+  const goal = Math.floor(Number(target));
+  if (!(goal >= 1 && goal <= 100)) throw new Error('Enter a target %.');
+  const tries = Math.floor(Number(maxTries));
+  if (!(tries >= 1 && tries <= 1000)) throw new Error('Enter the scrolls per piece.');
+  const label = titleCase(min);
+  this.activity.add({ level: 'info', accountId: null, accountName: '', taskName: 'Equipment', code: 'eq.enchantBatchStart', params: { rarity: label, target: goal, tries, accounts: accountIds.length }, message: `Bulk enchant: ${label} and up to ${goal}% on ${accountIds.length} account(s) · at most ${tries} scroll(s) a piece` });
+  const results = await this._batchEach('enchantBatch', accountIds, 'enchant', (eq, signal) => eq._enchantTier(min, goal, tries, Boolean(worn), signal));
+  const done = results.filter(x => x.result === 'done');
+  const pieces = done.reduce((n, x) => n + (x.pieces || 0), 0);
+  const reached = done.reduce((n, x) => n + (x.reached || 0), 0);
+  const scrolls = done.reduce((n, x) => n + (x.scrolls || 0), 0);
+  const scrollOut = done.filter(x => x.scrollOut).length;
+  const errors = results.filter(x => x.result === 'error').length;
+  this.activity.add({ level: errors ? 'warning' : 'success', accountId: null, accountName: '', taskName: 'Equipment', code: 'eq.enchantBatchDone', params: { target: goal, accounts: done.length, pieces, reached, scrolls, scrollOut, errors }, message: `Bulk enchant ${goal}%: ${done.length} account(s) · ${reached}/${pieces} piece(s) at ${goal}% · ${scrolls} scroll(s) used · scrolls ran out on ${scrollOut} · ${errors} error(s)` });
+  return results;
+};
+
 EquipmentService.prototype.batchConvert = async function batchConvert({ accountIds = [], limits = {} } = {}) {
   const clean = {};
   for (const r of RARITIES) { const v = limits?.[r]; if (v === 'all') clean[r] = 'all'; else if (Math.floor(Number(v)) > 0) clean[r] = Math.floor(Number(v)); }
@@ -1618,4 +1660,4 @@ EquipmentService.prototype.batchExclusiveCraft = async function batchExclusiveCr
   return results;
 };
 
-module.exports = { EquipmentService, refineBatchOrder, convertPlan, rarityCap, setUpgradeTargets, exclusiveChoices, outfitPlan, outfitNeed, outfitNeeds, gradeScore, starterEnhanceOrder, gearScore, enhanceStoneCost, stonesToClimb, MAX_ENHANCE_LEVEL, materialSummary, gearRows, recipeRows, collectionRows, planCollection, rosterRows, materialPlan, dismantlePick, RARITIES };
+module.exports = { EquipmentService, refineBatchOrder, enchantBatchOrder, convertPlan, rarityCap, setUpgradeTargets, exclusiveChoices, outfitPlan, outfitNeed, outfitNeeds, gradeScore, starterEnhanceOrder, gearScore, enhanceStoneCost, stonesToClimb, MAX_ENHANCE_LEVEL, materialSummary, gearRows, recipeRows, collectionRows, planCollection, rosterRows, materialPlan, dismantlePick, RARITIES };
